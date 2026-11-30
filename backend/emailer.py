@@ -1416,6 +1416,102 @@ async def send_payment_link(order: dict, url: str) -> bool:
     )
 
 
+def render_payment_nudge_html(order: dict, url: str, facts: dict, step: int = 1) -> str:
+    """Automated reminder to finish an unpaid order (growth.run_automations,
+    rules in payment_nudge_core). Built to pull the reader back to the order —
+    urgency, the books, a one-click button — with ONLY true urgency: every
+    "only N left", "N readers bought this", delivery date and link expiry is
+    read from our data at send time (payment_nudge_core.nudge_facts). Nothing
+    is reserved by an unpaid order, so it never says "held for you"."""
+    esc = lambda v: _html.escape(str(v or ""))
+    who = esc((order.get("full_name") or "there").split(" ")[0])
+    items = facts.get("items") or []
+    one = len(items) == 1
+    if step == 1:
+        headline = f"{who}, your order is one step from done."
+        intro = ("You were checking out a moment ago and the payment didn&#8217;t complete, so nothing has been charged. "
+                 f"{'Your book is' if one else 'Your books are'} one click away &mdash; your details are already filled in.")
+        cta = "Finish my order"
+    else:
+        headline = f"Still want {'it' if one else 'them'}, {who}?"
+        intro = ("Your order is still open, but we don&#8217;t hold copies for unpaid orders &mdash; once they sell, "
+                 "they&#8217;re gone until the next print run. Finish in one click while they&#8217;re in stock.")
+        cta = "Complete my order now"
+    rows = []
+    for it in items:
+        badges = []
+        if not it.get("available"):
+            badges.append(f'<span style="color:{BRAND_RED};font-weight:700;">Just sold out &mdash; reply and we&#8217;ll tell you when it&#8217;s back</span>')
+        if it.get("low"):
+            badges.append(f'<span style="color:{BRAND_RED};font-weight:700;">&#9888; Only {int(it["low"])} left in stock</span>')
+        if it.get("popular"):
+            badges.append(f'<span style="color:#B45309;font-weight:700;">&#128293; {int(it["popular"])} readers bought this in the last 30 days</span>')
+        cover = media_url(it.get("cover") or "")
+        img = (f'<img src="{esc(cover)}" alt="" width="64" style="display:block;width:64px;height:auto;border:0;">' if cover else "")
+        price = f"&#8377;{float(it.get('price') or 0):,.0f}" if it.get("price") else ""
+        rows.append(
+            f'<tr><td width="76" valign="top" style="padding:12px 0;">{img}</td>'
+            f'<td valign="top" style="padding:12px 0 12px 12px;font-size:15px;color:{BRAND_NAVY};">'
+            f'<div style="font-family:Georgia,serif;font-size:17px;line-height:1.3;">{esc(it.get("title"))}</div>'
+            + (f'<div style="font-size:12px;color:{BRAND_GREY};padding-top:2px;">{esc(it.get("author"))}</div>' if it.get("author") else "")
+            + f'<div style="font-size:13px;padding-top:4px;">{int(it.get("quantity") or 1)} &times; {price}</div>'
+            + "".join(f'<div style="font-size:13px;padding-top:4px;">{b}</div>' for b in badges)
+            + "</td></tr>")
+    total = f"{float(order.get('total') or 0):,.0f}"
+    perks = [f"&#10003; <b>Free delivery</b>" + (f" &mdash; arrives by <b>{esc(facts['delivered_by'])}</b> if you order today" if facts.get("delivered_by") else ""),
+             "&#10003; Pay by UPI, card or net banking &mdash; secured by Razorpay",
+             "&#10003; Nothing has been charged yet"]
+    return f"""\
+<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+<body style="margin:0;padding:0;background-color:#F5F7FA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:{BRAND_NAVY};">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#F5F7FA;padding:40px 16px;">
+  <tr><td align="center">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="560" style="max-width:560px;background-color:#FFFFFF;border:1px solid #E5E7EB;">
+      <tr><td style="background-color:{BRAND_NAVY};padding:24px 36px;color:#FFFFFF;">
+        <div style="font-family:Georgia,serif;font-size:22px;">Oakbridge <span style="color:{BRAND_AMBER};">Publishing</span></div>
+        <div style="font-family:monospace;text-transform:uppercase;letter-spacing:2px;font-size:11px;margin-top:6px;color:rgba(255,255,255,0.6);">Order {esc(order.get('order_number'))} &middot; awaiting payment</div>
+      </td></tr>
+      <tr><td style="padding:32px 36px 4px;">
+        <h1 style="margin:0;font-family:Georgia,serif;font-weight:normal;font-size:25px;line-height:1.25;">{headline}</h1>
+        <p style="margin:12px 0 0;font-size:15px;line-height:1.6;color:{BRAND_GREY};">{intro}</p>
+      </td></tr>
+      <tr><td style="padding:22px 36px 0;">
+        <a href="{url}" style="display:inline-block;background-color:{BRAND_RED};color:#FFFFFF;text-decoration:none;font-size:16px;font-weight:700;padding:15px 34px;">{cta} &rarr;</a>
+      </td></tr>
+      <tr><td style="padding:18px 36px 0;">
+        <table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-top:1px solid #E5E7EB;">{''.join(rows)}</table>
+        <div style="border-top:1px solid #E5E7EB;padding-top:12px;font-family:Georgia,serif;font-size:20px;">Total &#8377;{total}</div>
+      </td></tr>
+      <tr><td style="padding:18px 36px 0;">
+        <div style="background:#F5F7FA;border:1px solid #E5E7EB;padding:14px 18px;font-size:14px;line-height:1.9;">{'<br>'.join(perks)}</div>
+      </td></tr>
+      <tr><td style="padding:22px 36px 0;" align="center">
+        <a href="{url}" style="display:inline-block;background-color:{BRAND_NAVY};color:#FFFFFF;text-decoration:none;font-size:15px;font-weight:600;padding:13px 30px;">{cta}</a>
+      </td></tr>
+      <tr><td style="padding:22px 36px 32px;">
+        <div style="border-top:1px solid #E5E7EB;padding-top:18px;font-size:12px;line-height:1.7;color:{BRAND_GREY};">
+          This link opens your order on any device and works until {esc(facts.get('link_until'))}.
+          If a payment method failed, another usually works &mdash; UPI, a different card or net banking.<br>
+          Changed your mind? Ignore this &mdash; nothing is charged and the order simply lapses. Questions? Just reply.
+        </div>
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body></html>
+"""
+
+
+async def send_payment_nudge(order: dict, url: str, facts: dict, step: int, subject: str) -> bool:
+    """Automated unpaid-order reminder #1 / #2 (growth.run_automations)."""
+    to = order.get("email")
+    if not to:
+        return False
+    import email_manager as em
+    return await send_email(to=to, subject=subject, html=render_payment_nudge_html(order, url, facts, step),
+                            kind="payment_reminder", ctx=em.order_ctx(order))
+
+
 # ====== Dispatch: the courier has it ======
 #
 # Couriers change their URL schemes without warning, so a wrong link is worse

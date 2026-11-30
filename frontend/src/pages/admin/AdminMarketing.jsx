@@ -932,7 +932,7 @@ function Growth({ onOpen }) {
     };
     const saveAuto = async (key, patch) => {
         const next = { ...auto.config[key], ...patch };
-        if (patch.enabled !== undefined && !window.confirm(`${patch.enabled ? "Switch on" : "Switch off"} the ${key === "abandoned" ? "abandoned-checkout" : "review-request"} email?`)) return;
+        if (patch.enabled !== undefined && !window.confirm(`${patch.enabled ? "Switch on" : "Switch off"} the ${{ abandoned: "abandoned-checkout", review: "review-request", nudge: "payment reminder" }[key]} email${key === "nudge" ? "s" : ""}?`)) return;
         try { const r = await mkSaveAutomations({ [key]: next }); setAuto({ ...auto, config: r.config }); toast.success("Saved."); } catch (e) { toast.error(formatApiError(e)); }
     };
     const runPreview = async () => { try { setPreview(await mkAutomationsPreview()); } catch (e) { toast.error(formatApiError(e)); } };
@@ -1017,25 +1017,26 @@ function Growth({ onOpen }) {
             <Panel title="Automated emails">
                 {!auto ? <p className="text-sm text-[#4B5563]">Loading…</p> : (
                     <div className="space-y-4 text-sm">
-                        {[["abandoned", "Abandoned checkout", "Reached payment but didn't pay. One reminder per order with their books and a “Complete my order” button — only to people who agreed to marketing emails, at most once a week."],
+                        {[["nudge", "Payment reminders (unpaid orders)", "Two reminders to finish an unpaid order — about 1 hour and 24 hours after it was placed — each with a one-click pay link and only TRUE urgency: “only N left in stock”, “N readers bought this in the last 30 days”, the delivery date if they order today. Sent as order emails (wording and on/off also in Email Manager → Payment reminder). Never to anyone who unsubscribed or bounced. While on, the abandoned-checkout email below is not sent for the same order."],
+                            ["abandoned", "Abandoned checkout", "Reached payment but didn't pay. One reminder per order with their books and a “Complete my order” button — only to people who agreed to marketing emails, at most once a week."],
                             ["review", "Review request", "After an order is marked delivered: one email asking for a review of the books they haven't reviewed yet. Not to anyone who unsubscribed or bounced."]].map(([k, title, desc]) => (
                             <div key={k} className="border border-[#E5E7EB] p-3" data-testid={`mk-auto-${k}`}>
                                 <div className="flex flex-wrap items-center gap-3">
                                     <b className="text-[#002B5C]">{title}</b>
                                     <span className={`text-[10px] font-mono uppercase border px-1.5 py-0.5 ${auto.config[k].enabled ? "border-[#15803D] text-[#15803D]" : "text-[#6B7280]"}`}>{auto.config[k].enabled ? "On" : "Off"}</span>
-                                    <span className="text-xs text-[#6B7280]">{auto.stats?.[k]?.sent || 0} sent</span>
-                                    {auto.stats?.[k]?.sent > 0 && <button type="button" className="text-xs underline" onClick={() => onOpen(auto.stats[k].campaign_id)}>Report</button>}
+                                    <span className="text-xs text-[#6B7280]">{auto.stats?.[k]?.sent || 0} {k === "nudge" ? "orders reminded" : "sent"}{k === "nudge" && auto.stats?.nudge ? ` · ${auto.stats.nudge.paid_after || 0} paid after` : ""}</span>
+                                    {auto.stats?.[k]?.sent > 0 && auto.stats[k].campaign_id && <button type="button" className="text-xs underline" onClick={() => onOpen(auto.stats[k].campaign_id)}>Report</button>}
                                     {su && <button type="button" className={`${btn} border ml-auto`} onClick={() => saveAuto(k, { enabled: !auto.config[k].enabled })}>{auto.config[k].enabled ? "Switch off" : "Switch on"}</button>}
                                 </div>
                                 <p className="text-xs text-[#4B5563] mt-1">{desc}</p>
-                                {k === "abandoned"
+                                {k === "nudge" ? null : k === "abandoned"
                                     ? <label className="text-xs mt-2 flex items-center gap-2">Send after <input type="number" min="1" max="24" className={`${inp} w-16`} disabled={!su} defaultValue={auto.config.abandoned.delay_hours} onBlur={(e) => su && Number(e.target.value) !== auto.config.abandoned.delay_hours && saveAuto("abandoned", { delay_hours: Number(e.target.value) })} /> hours</label>
                                     : <label className="text-xs mt-2 flex items-center gap-2">Send <input type="number" min="3" max="30" className={`${inp} w-16`} disabled={!su} defaultValue={auto.config.review.days_after_delivery} onBlur={(e) => su && Number(e.target.value) !== auto.config.review.days_after_delivery && saveAuto("review", { days_after_delivery: Number(e.target.value) })} /> days after delivery</label>}
                             </div>
                         ))}
                         <button type="button" className="underline text-xs" onClick={runPreview} data-testid="mk-auto-preview">How many would go out right now?</button>
-                        {preview && <div className="text-xs bg-[#F5F7FA] p-2">Abandoned checkout: {preview.abandoned.sent} · Review request: {preview.review.sent}
-                            {Object.entries({ ...preview.abandoned.skipped, ...preview.review.skipped }).map(([k, n]) => ` · skipped ${n}: ${k}`).join("")}</div>}
+                        {preview && <div className="text-xs bg-[#F5F7FA] p-2">Payment reminders: {preview.nudge?.sent || 0} · Abandoned checkout: {preview.abandoned.sent} · Review request: {preview.review.sent}
+                            {Object.entries({ ...(preview.nudge?.skipped || {}), ...preview.abandoned.skipped, ...preview.review.skipped }).map(([k, n]) => ` · skipped ${n}: ${k}`).join("")}</div>}
                         {!su && <p className="text-xs text-[#6B7280]">Only a superadmin can switch these on or off.</p>}
                     </div>
                 )}

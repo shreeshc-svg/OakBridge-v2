@@ -38,7 +38,10 @@ log = logging.getLogger(__name__)
 SITE = mk.SITE
 AUTO_KEY = "mk_automations"
 AUTO_DEFAULTS = {"abandoned": {"enabled": False, "delay_hours": 2},
-                 "review": {"enabled": False, "days_after_delivery": 10}}
+                 "review": {"enabled": False, "days_after_delivery": 10},
+                 # Payment reminders for unpaid orders (payment_nudge_core):
+                 # off until switched on — see the consent note at nudge_pass.
+                 "nudge": {"enabled": False}}
 AUTO_CAMPAIGNS = {
     "abandoned": {"id": "auto-abandoned", "name": "Automation: abandoned checkout",
                   "subject": "{{first_name|You}}, your books are waiting"},
@@ -510,6 +513,7 @@ async def get_automations() -> dict:
 class AutomationsBody(BaseModel):
     abandoned: Optional[dict] = None
     review: Optional[dict] = None
+    nudge: Optional[dict] = None
 
 
 @admin_router.get("/automations")
@@ -519,6 +523,12 @@ async def adm_automations():
     for k, c in AUTO_CAMPAIGNS.items():
         stats[k] = {"sent": await db.mk_sends.count_documents({"campaign_id": c["id"], "status": {"$in": ["sent", "bounced", "complained"]}}),
                     "campaign_id": c["id"]}
+    # Payment reminders go as order emails (Email Manager "payment_reminder"),
+    # not campaign sends: counted from the orders they were sent for, with how
+    # many of those orders were paid afterwards — the number that matters.
+    sent = {"$or": [{"payment_nudge1_at": {"$regex": "^\\d"}}, {"payment_nudge2_at": {"$regex": "^\\d"}}]}
+    stats["nudge"] = {"sent": await db.orders.count_documents(sent),
+                      "paid_after": await db.orders.count_documents({**sent, "payment_status": "paid"})}
     return {"config": cfg, "stats": stats}
 
 
@@ -529,6 +539,8 @@ async def adm_save_automations(body: AutomationsBody, user: dict = Depends(requi
         a = body.abandoned
         cur["abandoned"] = {"enabled": bool(a.get("enabled", cur["abandoned"]["enabled"])),
                             "delay_hours": max(1, min(int(a.get("delay_hours", cur["abandoned"]["delay_hours"]) or 2), 24))}
+    if body.nudge is not None:
+        cur["nudge"] = {"enabled": bool(body.nudge.get("enabled", cur["nudge"]["enabled"]))}
     if body.review is not None:
         r = body.review
         cur["review"] = {"enabled": bool(r.get("enabled", cur["review"]["enabled"])),
@@ -601,16 +613,24 @@ async def run_automations(dry_run: bool = False, force: bool = False) -> dict:
     count even for an automation that is switched off (the preview)."""
     cfg = await get_automations()
     now = _now()
-    out = {"abandoned": {"sent": 0, "skipped": {}}, "review": {"sent": 0, "skipped": {}}}
+    out = {"abandoned": {"sent": 0, "skipped": {}}, "review": {"sent": 0, "skipped": {}}, "nudge": {"sent": 0, "skipped": {}}}
 
     def skip(kind, why):
         out[kind]["skipped"][why] = out[kind]["skipped"].get(why, 0) + 1
+
+    if cfg["nudge"]["enabled"] or force:
+        await nudge_pass(now, out, skip, dry_run=dry_run)
 
     if cfg["abandoned"]["enabled"] or force:
         since = (now - timedelta(hours=48)).isoformat()
         async for o in db.orders.find({"created_at": {"$gte": since}, "payment_status": {"$ne": "paid"},
                                        "abandoned_email_at": {"$exists": False}}, {"_id": 0}):
             if not gc.abandoned_due(o, now, cfg["abandoned"]["delay_hours"]):
+                continue
+            if cfg["nudge"]["enabled"]:
+                # The payment reminders cover this order (with its one-click
+                # pay link); a third email about the same order is too many.
+                skip("abandoned", "covered by payment reminders")
                 continue
             email = (o.get("email") or "").strip().lower()
             # Bought since (a second attempt that worked)? Then nothing to remind.
@@ -706,10 +726,85 @@ async def run_automations(dry_run: bool = False, force: bool = False) -> dict:
     return out
 
 
+async def nudge_pass(now: datetime, out: dict, skip, *, dry_run: bool = False) -> None:
+    """Payment reminders #1 (~1 h) and #2 (~24 h) for unpaid orders — rules
+    and the true-urgency facts in payment_nudge_core, email in emailer.
+
+    CONSENT: these are about the person's OWN order — no recommendations, no
+    offers — and go as order emails (Email Manager, where they can also be
+    switched off), so they don't wait for the marketing tick the
+    abandoned-checkout email needs. That reading of the DPDP Act should be
+    confirmed by counsel before the automation is switched on; it ships OFF.
+    Somebody who unsubscribed, complained or bounced is still never emailed.
+    Hourly job, so #1 lands 1–2 h after the order."""
+    import payment_nudge_core as pn
+    if not dry_run:
+        # Only when sending: payments pulls in the Razorpay client, which the
+        # preview ("how many would go out?") has no need for.
+        import emailer
+        from payments import PAYMENT_LINK_TTL_DAYS, make_payment_token
+    since = (now - pn.WINDOW).isoformat()
+    orders = await db.orders.find({"created_at": {"$gte": since}, "payment_status": {"$nin": ["paid", "refunded"]},
+                                   "payment_nudge2_at": {"$exists": False}}, {"_id": 0}).to_list(500)
+    if not orders:
+        return
+    ids = {i.get("book_id") for o in orders for i in (o.get("items") or []) if i.get("book_id")}
+    books = {b["id"]: b async for b in db.books.find({"id": {"$in": list(ids)}}, {"_id": 0, "id": 1, "title": 1, "author": 1, "stock": 1,
+                                                                                    "coming_soon": 1, "pod": 1, "cover_image": 1})}
+    sold30 = {}
+    async for a in db.orders.aggregate([
+            {"$match": {"payment_status": "paid", "created_at": {"$gte": (now - timedelta(days=30)).isoformat()}}},
+            {"$unwind": "$items"}, {"$match": {"items.book_id": {"$in": list(ids)}}},
+            {"$group": {"_id": "$items.book_id", "n": {"$sum": "$items.quantity"}}}]):
+        sold30[a["_id"]] = a.get("n") or 0
+    st = await db.settings.find_one({"key": "pdp_delivery"}, {"_id": 0, "value": 1}) or {}
+    delivery = st.get("value") or "4–7 business days"
+    for o in orders:
+        step = pn.nudge_step(o, now)
+        if not step:
+            continue
+        flag = f"payment_nudge{step}_at"
+        email = (o.get("email") or "").strip().lower()
+        # Paid since with a second order? Then this one needs no chasing.
+        if await db.orders.find_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}, "payment_status": "paid",
+                                     "created_at": {"$gt": o.get("created_at") or ""}}, {"_id": 1}):
+            if not dry_run:
+                await db.orders.update_one({"id": o["id"]}, {"$set": {"payment_nudge1_at": "skipped: paid later",
+                                                                      "payment_nudge2_at": "skipped: paid later"}})
+            skip("nudge", "paid with a later order")
+            continue
+        c = await db.mk_contacts.find_one({"email_norm": core.normalise_email(email)}, {"_id": 0})
+        if c and not _mailable(c, need_consent=False):
+            if not dry_run:
+                await db.orders.update_one({"id": o["id"]}, {"$set": {flag: "skipped: unsubscribed or bounced"}})
+            skip("nudge", "unsubscribed or bounced")
+            continue
+        facts = pn.nudge_facts(o, books, sold30, delivery, now, 0 if dry_run else PAYMENT_LINK_TTL_DAYS)
+        if not facts["any_available"]:
+            if not dry_run:
+                await db.orders.update_one({"id": o["id"]}, {"$set": {flag: "skipped: sold out"}})
+            skip("nudge", "every book sold out")
+            continue
+        if dry_run:
+            out["nudge"]["sent"] += 1
+            continue
+        # Claimed first, so a second worker can never send it twice.
+        claim = await db.orders.update_one({"id": o["id"], flag: {"$exists": False}}, {"$set": {flag: _iso()}})
+        if claim.modified_count != 1:
+            continue
+        url = f"{SITE}/pay/{o['id']}?t={make_payment_token(o['id'])}"
+        subject = pn.nudge_subject(step, facts, (o.get("full_name") or "").split(" ")[0], o.get("order_number") or "")
+        if await emailer.send_payment_nudge(o, url, facts, step, subject):
+            out["nudge"]["sent"] += 1
+        else:
+            await db.orders.update_one({"id": o["id"]}, {"$set": {flag: "skipped: send failed"}})
+            skip("nudge", "send failed")
+
+
 @_jobs.handler("mk_auto")
 async def _job_auto(p: dict) -> None:
     r = await run_automations()
-    if r["abandoned"]["sent"] or r["review"]["sent"]:
+    if r["abandoned"]["sent"] or r["review"]["sent"] or r["nudge"]["sent"]:
         log.info("growth automations: %s", r)
 
 

@@ -73,6 +73,10 @@ KINDS: list[dict] = [
     {"key": "payment_link", "label": "Payment link (try another way to pay)", "group": "Orders", "trigger": "Sent from Admin → Orders, or when an order is marked bounced", "locked": False,
      "note": "I've kept order {order_number} open for you. If you have a question before paying — delivery time, "
              "a bulk quantity, a GST invoice in your institution's name — reply and I'll answer it first."},
+    {"key": "payment_reminder", "label": "Payment reminder (unpaid order, automatic)", "group": "Orders",
+     "trigger": "About 1 hour and 24 hours after an unpaid order — when switched on in Marketing → Growth", "locked": False,
+     "note": "If something stopped you at payment — a failed UPI, a question about delivery or a GST invoice — "
+             "reply here and I'll sort it out before you pay."},
     {"key": "dispatched", "label": "Dispatched (with tracking)", "group": "Orders", "trigger": "Order marked Shipped with a tracking number", "locked": False,
      "note": "Your parcel is with our courier now, {first_name}. If the tracking hasn't moved in two working days, "
              "or anything arrives damaged, reply to this email — you won't need to explain twice."},
@@ -472,6 +476,11 @@ def sample(kind: str) -> tuple[str, str, dict]:
         "payment_failed": ("Your payment didn't go through", lambda: emailer.render_order_failed_html({**order, "status": "failed"}, "")),
         "order_last_chance": ("Last chance: your books are waiting — OB-10482", lambda: emailer.render_last_chance_html(order, "https://rzp.io/sample")),
         "payment_link": ("Your payment didn’t go through — try another way — OB-10482", lambda: emailer.render_payment_link_html(order, "https://rzp.io/sample")),
+        "payment_reminder": ("Ananya, only 3 left of Compulsory English 6/e — your order is one step away",
+                             lambda: emailer.render_payment_nudge_html(order, "https://www.oakbridge.in/pay/sample", {
+                                 "items": [{**i, "available": True, "low": 3 if n == 0 else None, "popular": 14 if n == 0 else None}
+                                           for n, i in enumerate(order["items"])],
+                                 "delivered_by": "Fri, 4 Dec", "link_until": "Mon, 7 Dec"}, 1)),
         "dispatched": ("Your Oakbridge order has been dispatched — OB-10482", lambda: emailer.render_order_dispatched_html({**order, "status": "shipped", "courier": "DTDC", "tracking_id": "D1234567890"}, "")),
         "status_update": ("Your Oakbridge order OB-10482 — processing", lambda: emailer.render_order_status_update_html({**order, "status": "processing"}, "")),
         "delivered": ("Your Oakbridge order OB-10482 — delivered", lambda: emailer.render_order_status_update_html({**order, "status": "delivered"}, "")),
