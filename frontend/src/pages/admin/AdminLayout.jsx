@@ -1,6 +1,6 @@
 import React from "react";
 import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
-import { LogOut, ExternalLink, Menu, X } from "lucide-react";
+import { LogOut, ExternalLink, Menu, X, ChevronDown } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { Toaster } from "../../components/ui/sonner";
 import { fetchSettings } from "../../lib/api";
@@ -9,7 +9,19 @@ import NoIndex from "../../components/NoIndex";
 import HrmShortcut from "../../components/HrmShortcut";
 import BackToTop from "../../components/BackToTop";
 import { useHrmAccess } from "../../lib/hrmAccess";
-import { applyNavOrder } from "../../lib/adminNav";
+import { applyNavOrder, groupedNav, linkActive } from "../../lib/adminNav";
+
+// Which sidebar groups are open, per browser. Storage can be missing or
+// blocked (private windows): then groups simply start closed.
+const OPEN_KEY = "oakbridge_admin_nav_open";
+const readOpen = () => {
+    try {
+        const v = JSON.parse(localStorage.getItem(OPEN_KEY) || "[]");
+        return Array.isArray(v) ? v : [];
+    } catch {
+        return [];
+    }
+};
 
 export default function AdminLayout() {
     const { user, logout } = useAuth();
@@ -58,26 +70,64 @@ export default function AdminLayout() {
         };
     }, [navOpen]);
 
-    const current = orderedLinks.find((l) =>
-        l.end ? loc.pathname === l.to : loc.pathname.startsWith(l.to),
-    );
+    const current = orderedLinks.find((l) => linkActive(l, loc.pathname));
 
+    /*
+     * Grouped sidebar (Dec 2026): Dashboard and Users on top, the rest in
+     * collapsible groups (lib/adminNav NAV_GROUPS). Several can be open at
+     * once; which are open is remembered per browser. The group holding the
+     * page you're on is always open, so the current link is never hidden.
+     */
+    const sections = React.useMemo(() => groupedNav(navOrder, (l) => canPath(user, l.to)), [navOrder, user]);
+    const [openGroups, setOpenGroups] = React.useState(readOpen);
+    const toggleGroup = (key) =>
+        setOpenGroups((cur) => {
+            const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+            try {
+                localStorage.setItem(OPEN_KEY, JSON.stringify(next));
+            } catch {
+                /* storage blocked: still toggles for this visit */
+            }
+            return next;
+        });
+    const linkEl = (l, inGroup = false) => (
+        <NavLink
+            key={l.to}
+            to={l.to}
+            end={l.end}
+            data-testid={`admin-nav-${l.label.toLowerCase().replace(/\s+/g, "-")}`}
+            className={({ isActive }) =>
+                `flex items-center gap-3 ${inGroup ? "pl-9 pr-4 py-2.5" : "px-4 py-3"} text-sm border-l-2 transition-colors ${isActive ? "border-[#F59E0B] bg-white/5 text-white" : "border-transparent text-white/70 hover:text-white hover:bg-white/5"}`
+            }
+        >
+            <l.icon size={inGroup ? 14 : 16} strokeWidth={1.5} />
+            {l.label}
+        </NavLink>
+    );
     const navList = (
-        <nav className="space-y-1">
-            {orderedLinks.map((l) => (
-                <NavLink
-                    key={l.to}
-                    to={l.to}
-                    end={l.end}
-                    data-testid={`admin-nav-${l.label.toLowerCase().replace(/\s+/g, "-")}`}
-                    className={({ isActive }) =>
-                        `flex items-center gap-3 px-4 py-3 text-sm border-l-2 transition-colors ${isActive ? "border-[#F59E0B] bg-white/5 text-white" : "border-transparent text-white/70 hover:text-white hover:bg-white/5"}`
-                    }
-                >
-                    <l.icon size={16} strokeWidth={1.5} />
-                    {l.label}
-                </NavLink>
-            ))}
+        <nav className="space-y-1" data-testid="admin-nav">
+            {sections.map((sct) => {
+                if (sct.type === "link") return linkEl(sct.link);
+                const here = sct.links.some((l) => linkActive(l, loc.pathname));
+                const open = here || openGroups.includes(sct.key);
+                return (
+                    <div key={sct.key} data-testid={`admin-nav-group-${sct.key}`}>
+                        <button
+                            type="button"
+                            onClick={() => !here && toggleGroup(sct.key)}
+                            aria-expanded={open}
+                            title={here ? "Open — you're on a page in this group" : undefined}
+                            className={`w-full flex items-center gap-3 px-4 py-3 text-sm border-l-2 transition-colors ${here ? "border-[#F59E0B]/60 text-white" : "border-transparent text-white/70 hover:text-white hover:bg-white/5"}`}
+                        >
+                            <sct.icon size={16} strokeWidth={1.5} />
+                            <span className="flex-1 text-left">{sct.label}</span>
+                            {!open && <span className="font-mono text-[10px] text-white/40">{sct.links.length}</span>}
+                            <ChevronDown size={14} strokeWidth={1.5} className={`transition-transform ${open ? "rotate-180" : ""}`} />
+                        </button>
+                        {open && <div className="space-y-0.5 pb-1">{sct.links.map((l) => linkEl(l, true))}</div>}
+                    </div>
+                );
+            })}
         </nav>
     );
 

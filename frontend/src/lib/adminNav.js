@@ -18,7 +18,7 @@ import {
     Navigation,
     Briefcase,
     Clapperboard,
-    Tablet, ShieldAlert, Warehouse, MessageCircle, Megaphone, MailCheck } from "lucide-react";
+    Tablet, ShieldAlert, Warehouse, MessageCircle, Megaphone, MailCheck, Globe, Library } from "lucide-react";
 
 /**
  * The admin sidebar, in default order — the single source of truth.
@@ -86,3 +86,49 @@ export const applyNavOrder = (savedOrder) => {
     });
     return out;
 };
+
+/**
+ * The sidebar in collapsible groups (Dec 2026). Dashboard and Users stay
+ * visible at the top; everything else sits in a group the admin opens and
+ * closes. Every ADMIN_NAV entry is in exactly one place here
+ * (scripts/test-admin-nav-groups.mjs holds that), so a new section that isn't
+ * placed fails the test instead of silently vanishing from the sidebar.
+ *
+ * The saved order (admin_nav_order, super admins only) still applies — it
+ * orders the links INSIDE each group; the groups themselves keep this order.
+ */
+export const NAV_TOP = ["/admin", "/admin/users"];
+export const NAV_GROUPS = [
+    { key: "orders", label: "Orders & Stock", icon: ShoppingBag, items: ["/admin/orders", "/admin/inventory", "/admin/warehouse"] },
+    { key: "catalogue", label: "Catalogue", icon: Library, items: ["/admin/books", "/admin/ebooks", "/admin/packs", "/admin/hampers", "/admin/authors"] },
+    { key: "marketing", label: "Marketing", icon: Megaphone, items: ["/admin/marketing", "/admin/marketing/emails", "/admin/whatsapp", "/admin/coupons", "/admin/waitlists"] },
+    { key: "website", label: "Website", icon: Globe, items: ["/admin/pages", "/admin/page-bookstore", "/admin/page-book", "/admin/navigation", "/admin/media", "/admin/media-gallery", "/admin/careers", "/admin/legal"] },
+    { key: "inbox", label: "Inbox", icon: Inbox, items: ["/admin/messages", "/admin/submissions", "/admin/spam"] },
+    { key: "admin", label: "Admin", icon: Settings, items: ["/admin/audit", "/admin/settings"] },
+];
+
+/**
+ * Sidebar sections in display order: top links, then each group with its
+ * links in the saved order. `allow(link)` drops what this person can't open;
+ * a group left empty is dropped. Ungrouped sections (none today) go last so
+ * nothing ever disappears.
+ */
+export const groupedNav = (savedOrder, allow = () => true) => {
+    const ordered = applyNavOrder(savedOrder).filter(allow);
+    const byTo = Object.fromEntries(ordered.map((l) => [l.to, l]));
+    const placed = new Set([...NAV_TOP, ...NAV_GROUPS.flatMap((g) => g.items)]);
+    const out = NAV_TOP.filter((to) => byTo[to]).map((to) => ({ type: "link", link: byTo[to] }));
+    NAV_GROUPS.forEach((g) => {
+        const links = ordered.filter((l) => g.items.includes(l.to));
+        if (links.length) out.push({ type: "group", ...g, links });
+    });
+    ordered.filter((l) => !placed.has(l.to)).forEach((l) => out.push({ type: "link", link: l }));
+    return out;
+};
+
+/** The saved order flattened the way the sidebar shows it (top, then each group). */
+export const flatNavOrder = (savedOrder) =>
+    groupedNav(savedOrder).flatMap((sct) => (sct.type === "link" ? [sct.link.to] : sct.links.map((l) => l.to)));
+
+/** Is this link the page we're on? Same rule NavLink uses (`end` = exact). */
+export const linkActive = (l, pathname) => (l.end ? pathname === l.to : pathname === l.to || pathname.startsWith(`${l.to}/`));

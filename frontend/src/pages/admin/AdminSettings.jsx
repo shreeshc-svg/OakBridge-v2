@@ -3,7 +3,9 @@ import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import { ArrowUp, ArrowDown } from "lucide-react";
 import { fetchSettings, adminSetSetting } from "../../lib/api";
-import { ADMIN_NAV, applyNavOrder } from "../../lib/adminNav";
+import { ADMIN_NAV, groupedNav, flatNavOrder } from "../../lib/adminNav";
+import { useAuth } from "../../context/AuthContext";
+import { isSuperadmin } from "../../lib/rbac";
 
 
 /**
@@ -29,6 +31,7 @@ const Field = ({ label, k, type = "text", hint, s, set }) => (
 );
 
 export default function AdminSettings() {
+    const { user } = useAuth();
     const [s, setS] = useState(null);
     const [saving, setSaving] = useState(false);
 
@@ -42,16 +45,22 @@ export default function AdminSettings() {
 
     const set = (k, v) => setS((cur) => ({ ...cur, [k]: v }));
 
-    // Admin sidebar order: merge saved order with any new/missing items.
+    // Admin sidebar order, super admins only (the server refuses anyone else:
+    // rbac.SUPERADMIN_ONLY_SETTING_KEYS). Since the sidebar went into groups
+    // (lib/adminNav NAV_GROUPS) a link moves up or down WITHIN its group; the
+    // groups keep their fixed order. Same helpers the sidebar uses, so what
+    // you arrange here is exactly what renders.
     const savedNav = Array.isArray(s.admin_nav_order) ? s.admin_nav_order : [];
-    // Same helper the sidebar uses, so the numbers here are exactly what renders.
-    const navOrder = applyNavOrder(savedNav).map((l) => l.to);
+    const navOrder = flatNavOrder(savedNav);
+    const navSections = groupedNav(savedNav);
     const navLabel = (to) => ADMIN_NAV.find((x) => x.to === to)?.label || to;
-    const moveNav = (i, dir) => {
+    const moveNav = (groupLinks, i, dir) => {
         const j = i + dir;
-        if (j < 0 || j >= navOrder.length) return;
+        if (j < 0 || j >= groupLinks.length) return;
+        const a = navOrder.indexOf(groupLinks[i].to);
+        const b = navOrder.indexOf(groupLinks[j].to);
         const n = [...navOrder];
-        [n[i], n[j]] = [n[j], n[i]];
+        [n[a], n[b]] = [n[b], n[a]];
         set("admin_nav_order", n);
     };
     const saveNavOrder = async () => {
@@ -162,6 +171,7 @@ export default function AdminSettings() {
                     </div>
                 </div>
 
+                {isSuperadmin(user?.role) && (
                 <div className="border border-[#E5E7EB] bg-white p-6" data-testid="admin-nav-order">
                     <div className="flex items-center justify-between">
                         <h2 className="font-serif text-xl text-[#002B5C]">Admin sidebar order</h2>
@@ -170,19 +180,33 @@ export default function AdminSettings() {
                         </button>
                     </div>
                     <p className="text-[11px] text-[#4B5563] mt-1">
-                        Rearrange the links in this admin sidebar. Reload the page after saving to see the new order.
+                        Rearrange the links inside each sidebar group (super admins only). Reload the page after saving to see the new order.
                     </p>
-                    <div className="mt-4 space-y-1.5 max-w-md">
-                        {navOrder.map((to, i) => (
-                            <div key={to} className="flex items-center gap-2 border border-[#E5E7EB] px-3 py-1.5">
-                                <span className="font-mono text-xs text-[#4B5563] w-5">{String(i + 1).padStart(2, "0")}</span>
-                                <span className="flex-1 text-sm text-[#002B5C]">{navLabel(to)}</span>
-                                <button onClick={() => moveNav(i, -1)} disabled={i === 0} aria-label="Up" className="text-[#4B5563] hover:text-[#002B5C] disabled:opacity-25"><ArrowUp size={14} strokeWidth={1.5} /></button>
-                                <button onClick={() => moveNav(i, 1)} disabled={i === navOrder.length - 1} aria-label="Down" className="text-[#4B5563] hover:text-[#002B5C] disabled:opacity-25"><ArrowDown size={14} strokeWidth={1.5} /></button>
-                            </div>
-                        ))}
+                    <div className="mt-4 space-y-4 max-w-md">
+                        {navSections.map((sct) => {
+                            const links = sct.type === "link" ? [sct.link] : sct.links;
+                            return (
+                                <div key={sct.type === "link" ? sct.link.to : sct.key}>
+                                    {sct.type === "group" && <div className="overline !text-[10px] mb-1">{sct.label}</div>}
+                                    <div className="space-y-1.5">
+                                        {links.map((l, i) => (
+                                            <div key={l.to} className="flex items-center gap-2 border border-[#E5E7EB] px-3 py-1.5">
+                                                <span className="flex-1 text-sm text-[#002B5C]">{navLabel(l.to)}</span>
+                                                {sct.type === "group" && (
+                                                    <>
+                                                        <button onClick={() => moveNav(links, i, -1)} disabled={i === 0} aria-label="Up" className="text-[#4B5563] hover:text-[#002B5C] disabled:opacity-25"><ArrowUp size={14} strokeWidth={1.5} /></button>
+                                                        <button onClick={() => moveNav(links, i, 1)} disabled={i === links.length - 1} aria-label="Down" className="text-[#4B5563] hover:text-[#002B5C] disabled:opacity-25"><ArrowDown size={14} strokeWidth={1.5} /></button>
+                                                    </>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            );
+                        })}
                     </div>
                 </div>
+                )}
 
                 <div className="border border-[#E5E7EB] bg-white p-6" data-testid="authors-layout-settings">
                     <h2 className="font-serif text-xl text-[#002B5C]">Authors page layout</h2>
