@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { ShoppingBag, Menu, X, User, LogOut, Search, Heart } from "lucide-react";
 import { useWishlist } from "../lib/wishlist";
+import { navPill } from "../lib/navPill";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 import CartSheet from "./CartSheet";
@@ -205,7 +206,7 @@ export default function Header() {
                         which meant a maximised 1280px window fell ~15px short once the
                         scrollbar was subtracted from the viewport — so the full nav
                         silently collapsed to the hamburger on common laptop screens. */}
-                    <nav className="hidden lg:flex items-center gap-3 xl:gap-5">
+                    <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1">
                         {navItems.map((n) =>
                             hasGiftFlyout(n) ? (
                                 <GiftingTrigger key={n.to} label={n.label} to={n.to} fly={fly} />
@@ -216,9 +217,7 @@ export default function Header() {
                                     key={n.to}
                                     to={n.to}
                                     data-testid={`nav-${n.label.toLowerCase().replace(/\s+/g, "-")}`}
-                                    className={({ isActive }) =>
-                                        `text-[13px] xl:text-sm font-medium whitespace-nowrap transition-colors ${isActive ? "text-[#002B5C]" : "text-[#4B5563] hover:text-[#002B5C]"}`
-                                    }
+                                    className={({ isActive }) => navPill(isActive)}
                                 >
                                     {n.label}
                                 </NavLink>

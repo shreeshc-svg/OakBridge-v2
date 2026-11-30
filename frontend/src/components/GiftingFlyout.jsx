@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useBootState } from "../lib/boot";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { navPill, onSection } from "../lib/navPill";
 import { listHampers, formatINR, mediaUrl } from "../lib/api";
 
 /**
@@ -172,6 +173,7 @@ function HamperCard({ h }) {
 
 /** The nav item. Goes inside <nav>. */
 export function GiftingTrigger({ label = "Gifting", to = "/gifting", fly }) {
+    const { pathname } = useLocation();
     return (
         <div
             className="relative flex items-center"
@@ -190,9 +192,7 @@ export function GiftingTrigger({ label = "Gifting", to = "/gifting", fly }) {
                 aria-haspopup={fly.hasPanel ? "true" : undefined}
                 aria-expanded={fly.hasPanel ? fly.open : undefined}
                 aria-controls={fly.hasPanel ? "gifting-flyout-panel" : undefined}
-                className={`text-[13px] xl:text-sm font-medium whitespace-nowrap transition-colors ${
-                    fly.open ? "text-[#002B5C]" : "text-[#4B5563] hover:text-[#002B5C]"
-                }`}
+                className={navPill(fly.open || onSection(pathname, to))}
             >
                 {label}
             </Link>
