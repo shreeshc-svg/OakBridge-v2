@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { X, Truck } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { formatINR } from "../lib/api";
 
@@ -25,8 +25,37 @@ const endsOn = (iso) => {
     }
 };
 
+/**
+ * "Free delivery on every order" — Dec 2026. Read from the live settings
+ * (free_ship_threshold, pdp_delivery) so it can never promise what checkout
+ * doesn't do: a threshold > 0 says "over ₹X"; the days follow Settings.
+ * Settings are boot state (CartContext), so the prerender and the first
+ * render agree.
+ */
+export function freeLine(settings, short = false) {
+    if (!settings) return "";
+    const thr = Number(settings.free_ship_threshold ?? 0);
+    const days = String(settings.pdp_delivery || "").trim();
+    const what = !Number.isFinite(thr) || thr <= 0 ? "Free delivery on every order" : `Free delivery on orders over ${formatINR(thr)}`;
+    if (short) return what;
+    return `${what}, anywhere in India${days ? ` · ${days}` : ""}`;
+}
+
+export function FreeDeliveryStrip() {
+    const { promo, settings } = useCart();
+    const text = freeLine(settings);
+    // A running promotion shows its own strip, with this line appended to it.
+    if (!text || (promo && promo.banner)) return null;
+    return (
+        <div data-testid="free-delivery-strip" className="bg-[#002B5C] text-white text-[12px] md:text-[13px] px-4 py-1.5 text-center leading-snug">
+            <Truck size={14} strokeWidth={1.5} className="inline -mt-0.5 mr-1.5 text-[#F59E0B]" aria-hidden="true" />
+            {text}
+        </div>
+    );
+}
+
 export function PromoStrip() {
-    const { promo } = useCart();
+    const { promo, settings } = useCart();
     const [closed, setClosed] = useState(true);
     useEffect(() => {
         try { setClosed(sessionStorage.getItem(DISMISS) === promo?.id); } catch { setClosed(false); }
@@ -39,6 +68,8 @@ export function PromoStrip() {
             <span className="mx-1.5 opacity-60">·</span>
             <span>{promo.message ? <><span className="hidden md:inline">{promo.message} — </span>{promo.offer}</> : promo.offer}</span>
             <span className="hidden sm:inline opacity-70"> · ends {endsOn(promo.ends_at)}</span>
+            {/* One line, not two strips: the free-delivery promise rides along. */}
+            {freeLine(settings) && <span className="hidden lg:inline opacity-80"> · {freeLine(settings, true)}</span>}
             <button type="button" aria-label="Close" onClick={() => { setClosed(true); try { sessionStorage.setItem(DISMISS, promo.id); } catch { /* */ } }}
                 className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center opacity-70 hover:opacity-100">
                 <X size={14} />

@@ -8,6 +8,7 @@ import Home from "@/pages/Home";
 import Catalog from "@/pages/Catalog";
 import BookDetail from "@/pages/BookDetail";
 import Cart from "@/pages/Cart";
+import Wishlist from "@/pages/Wishlist";
 import Checkout from "@/pages/Checkout";
 import OrderConfirmation from "@/pages/OrderConfirmation";
 import About from "@/pages/About";
@@ -60,6 +61,7 @@ const AdminWarehouse = lazy(() => import("@/pages/admin/AdminWarehouse"));
 const AdminWhatsApp = lazy(() => import("@/pages/admin/AdminWhatsApp"));
 const AdminMarketing = lazy(() => import("@/pages/admin/AdminMarketing"));
 const AdminEmails = lazy(() => import("@/pages/admin/AdminEmails"));
+const AdminWishlists = lazy(() => import("@/pages/admin/AdminWishlists"));
 const WarehouseApp = lazy(() => import("@/pages/warehouse/WarehouseApp"));
 const HrmApp = lazy(() => import("@/pages/hrm/HrmApp"));
 const AdminSubmissions = lazy(() => import("@/pages/admin/AdminSubmissions"));
@@ -110,6 +112,15 @@ function App() {
                                     every render branch carries the tag — see
                                     components/NoIndex.jsx for why this lives here
                                     and not inside the page components. */}
+                                <Route
+                                    path="/wishlist"
+                                    element={
+                                        <>
+                                            <NoIndex title="Your wishlist" />
+                                            <Wishlist />
+                                        </>
+                                    }
+                                />
                                 <Route
                                     path="/cart"
                                     element={
@@ -286,6 +297,7 @@ function App() {
                                 <Route path="warehouse" element={lazyPage(AdminWarehouse)} />
                                 <Route path="whatsapp" element={lazyPage(AdminWhatsApp)} />
                                 <Route path="marketing/emails" element={lazyPage(AdminEmails)} />
+                                <Route path="marketing/wishlists" element={lazyPage(AdminWishlists)} />
                                 <Route path="marketing" element={lazyPage(AdminMarketing)} />
                                 <Route path="submissions" element={lazyPage(AdminSubmissions)} />
                                 <Route path="spam" element={lazyPage(AdminSpam)} />

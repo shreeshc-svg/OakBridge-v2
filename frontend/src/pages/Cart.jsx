@@ -158,7 +158,7 @@ export default function Cart() {
                                 <div className="flex justify-between">
                                     <dt className="text-[#4B5563]">Shipping</dt>
                                     <dd className="font-mono text-[#002B5C]">
-                                        {shipping === 0 ? "Free" : formatINR(shipping)}
+                                        {shipping === 0 ? <span className="text-[#15803D] font-semibold">FREE</span> : formatINR(shipping)}
                                     </dd>
                                 </div>
                                 <div className="flex justify-between">

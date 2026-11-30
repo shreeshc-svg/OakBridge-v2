@@ -18,7 +18,7 @@ import {
     Navigation,
     Briefcase,
     Clapperboard,
-    Tablet, ShieldAlert, Warehouse, MessageCircle, Megaphone, MailCheck, Globe, Library } from "lucide-react";
+    Tablet, ShieldAlert, Warehouse, MessageCircle, Megaphone, MailCheck, Globe, Library, Heart } from "lucide-react";
 
 /**
  * The admin sidebar, in default order — the single source of truth.
@@ -46,6 +46,8 @@ export const ADMIN_NAV = [
     // Lives under /admin/marketing/… so the Marketing permission covers it
     // (lib/rbac sectionForPath -> "marketing"; backend /api/admin/marketing/emails).
     { to: "/admin/marketing/emails", label: "Email Manager", icon: MailCheck },
+    // Under /admin/marketing/… for the same reason: the Marketing permission covers it.
+    { to: "/admin/marketing/wishlists", label: "Wishlists", icon: Heart },
     { to: "/admin/coupons", label: "Coupons & Promotions", icon: Tag },
     { to: "/admin/pages", label: "Pages", icon: LayoutTemplate },
     { to: "/admin/page-bookstore", label: "Bookstore Page", icon: LayoutTemplate },
@@ -101,7 +103,7 @@ export const NAV_TOP = ["/admin", "/admin/users"];
 export const NAV_GROUPS = [
     { key: "orders", label: "Orders & Stock", icon: ShoppingBag, items: ["/admin/orders", "/admin/inventory", "/admin/warehouse"] },
     { key: "catalogue", label: "Catalogue", icon: Library, items: ["/admin/books", "/admin/ebooks", "/admin/packs", "/admin/hampers", "/admin/authors"] },
-    { key: "marketing", label: "Marketing", icon: Megaphone, items: ["/admin/marketing", "/admin/marketing/emails", "/admin/whatsapp", "/admin/coupons", "/admin/waitlists"] },
+    { key: "marketing", label: "Marketing", icon: Megaphone, items: ["/admin/marketing", "/admin/marketing/emails", "/admin/marketing/wishlists", "/admin/whatsapp", "/admin/coupons", "/admin/waitlists"] },
     { key: "website", label: "Website", icon: Globe, items: ["/admin/pages", "/admin/page-bookstore", "/admin/page-book", "/admin/navigation", "/admin/media", "/admin/media-gallery", "/admin/careers", "/admin/legal"] },
     { key: "inbox", label: "Inbox", icon: Inbox, items: ["/admin/messages", "/admin/submissions", "/admin/spam"] },
     { key: "admin", label: "Admin", icon: Settings, items: ["/admin/audit", "/admin/settings"] },

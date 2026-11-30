@@ -26,6 +26,8 @@ import { metaDescription, bookSeoTitle, editionLabel, bookFormatUrl, ratingLd } 
 import { preorderState, useCountdown, formatLaunchDate, formatLaunchTimes } from "../lib/preorder";
 import { podActive, dispatchWindow, fmtPodDay } from "../lib/pod";
 import DeliveryEstimate from "../components/DeliveryEstimate";
+import WishlistHeart from "../components/WishlistHeart";
+import EditionAlert from "../components/EditionAlert";
 import StickyBuyBar from "../components/StickyBuyBar";
 
 // Trust badges under the price. Admin-managed via Settings key `pdp_badges`;
@@ -1011,6 +1013,11 @@ export default function BookDetail() {
                     {!oos && !preorder.active && !pod && (
                         <DeliveryEstimate text={settings?.pdp_delivery ?? "3–7 business days"} freeShipping={Number(settings?.free_ship_threshold ?? 1500) === 0} />
                     )}
+                    {/* Wishlist heart + "email me when a new edition is out" (Dec 2026). */}
+                    <div className="mt-4" data-testid="pdp-wishlist">
+                        <WishlistHeart book={book} size={18} withLabel className="border border-[#E5E7EB] px-3 py-2 hover:border-[#CC0033]" />
+                        <EditionAlert book={book} />
+                    </div>
                     {pod && (
                         <div data-testid="pod-info" className="mt-4 max-w-md border border-[#F59E0B] bg-[#FFF8EB] p-3 text-sm text-[#002B5C]">
                             <div className="flex items-center gap-2">

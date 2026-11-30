@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { ShoppingBag, Menu, X, User, LogOut, Search } from "lucide-react";
+import { ShoppingBag, Menu, X, User, LogOut, Search, Heart } from "lucide-react";
+import { useWishlist } from "../lib/wishlist";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 import CartSheet from "./CartSheet";
@@ -73,6 +74,9 @@ export default function Header() {
     // from localStorage. Show the build's answer on the hydrating render.
     const hydrated = useHydrated();
     const badgeCount = hydrated ? count : 0;
+    // Wishlist count: same rule — the build renders none.
+    const wishIds = useWishlist();
+    const wishCount = hydrated ? wishIds.length : 0;
     const fly = useGiftingFlyout();
     /*
      * Which nav link drops the hamper panel.
@@ -224,6 +228,19 @@ export default function Header() {
 
                     <div className="flex items-center gap-2 flex-shrink-0">
                         <SearchBox className="hidden md:block w-36 lg:w-40 xl:w-52" />
+                        <Link
+                            to="/wishlist"
+                            data-testid="header-wishlist"
+                            className="relative p-2 hover:bg-[#F5F7FA] transition-colors"
+                            aria-label={wishCount ? `Wishlist, ${wishCount} saved` : "Wishlist"}
+                        >
+                            <Heart size={18} strokeWidth={1.5} />
+                            {wishCount > 0 && (
+                                <span className="absolute -top-0.5 -right-0.5 bg-[#002B5C] text-white text-[10px] font-mono min-w-[16px] h-[16px] px-1 flex items-center justify-center">
+                                    {wishCount}
+                                </span>
+                            )}
+                        </Link>
                         <button
                             onClick={() => setIsOpen(true)}
                             data-testid="open-cart-button"

@@ -29,7 +29,7 @@ const ctx = strip(readFileSync(join(SRC, "context", "CartContext.jsx"), "utf8"))
 check(/promoOff >= couponOff \? "promo" : "coupon"/.test(ctx), "better of coupon / promotion, tie to the promotion (as the server)");
 check(/if \(isPrerender\(\)\) return;\s*try \{\s*const c = JSON\.parse\(localStorage\.getItem\(PROMO_KEY\)/.test(ctx), "never baked into the prerender");
 const layout = readFileSync(join(SRC, "components", "Layout.jsx"), "utf8");
-check(/<PromoStrip \/>\s*<Header \/>/.test(layout), "banner strip above the header on every page");
+check(/<PromoStrip \/>\s*(<FreeDeliveryStrip \/>\s*)?<Header \/>/.test(layout), "banner strip above the header on every page (the free-delivery strip sits beside it, Dec 2026)");
 const co = readFileSync(join(SRC, "pages", "Checkout.jsx"), "utf8");
 check(co.includes("<PromoCartLine coupon={coupon} onRemoveCoupon={clearCoupon} />"), "checkout shows the occasion's line");
 check(readFileSync(join(SRC, "pages", "BookDetail.jsx"), "utf8").includes("<PromoBadge book={book} />"), "book page badge");

@@ -1,4 +1,6 @@
-import { PromoStrip } from "./PromoBits";
+import { PromoStrip, FreeDeliveryStrip } from "./PromoBits";
+import { useAuth } from "../context/AuthContext";
+import { syncWishlist } from "../lib/wishlist";
 import React from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import Header from "./Header";
@@ -32,9 +34,16 @@ export default function Layout() {
     React.useEffect(() => {
         trackPageview(loc.pathname + loc.search);
     }, [loc.pathname, loc.search]);
+    // Wishlist: merge the browser's hearts into the account at sign-in, clear
+    // them at sign-out (lib/wishlist.js). `null` = still finding out.
+    const { user } = useAuth();
+    React.useEffect(() => {
+        if (user !== null) syncWishlist(user || null);
+    }, [user]);
     return (
         <div className="min-h-screen flex flex-col bg-[#FFFFFF]">
             <PromoStrip />
+            <FreeDeliveryStrip />
             <Header />
             <main className="flex-1">
                 <Outlet />

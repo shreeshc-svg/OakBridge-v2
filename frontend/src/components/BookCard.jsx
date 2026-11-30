@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import WishlistHeart from "./WishlistHeart";
 import { Link } from "react-router-dom";
 import { Star, Truck, BookOpen, Clock } from "lucide-react";
 import { toast } from "sonner";
@@ -74,6 +75,10 @@ export default function BookCard({ book, index = 0, compact = false, toEbook = f
      * every tile behaved before this switch existed.
      */
     const showDelivery = settings?.plp_delivery_enabled !== false;
+    // "Free · 4–7 days" when delivery is free on every order (Dec 2026). Full
+    // tiles only: a compact tile shares this row with the eBook link and has
+    // no width to spare. Settings are boot state, so no hydration mismatch.
+    const freeAll = settings && Number(settings.free_ship_threshold ?? 0) <= 0;
 
     /*
      * The eBook mark needs three things to be true, and reads them from three
@@ -490,6 +495,8 @@ export default function BookCard({ book, index = 0, compact = false, toEbook = f
                      * or it would stretch across the padding and read as a much
                      * wider control than it looks.
                      */
+                    <span className="inline-flex items-center gap-3">
+                    <WishlistHeart book={book} size={compact ? 14 : 16} className="-m-1.5 p-1.5" />
                     <button
                         onClick={() => addItem(book)}
                         data-testid={`${preorder.active ? "preorder" : pod ? "pod" : "add-to-cart"}-${book.id}`}
@@ -503,6 +510,7 @@ export default function BookCard({ book, index = 0, compact = false, toEbook = f
                         </span>
                         {pod && showPodNew && <span className="ml-1 align-middle bg-[#F59E0B] text-[#002B5C] text-[8px] font-bold uppercase tracking-wider px-1 py-px">New</span>}
                     </button>
+                    </span>
                 )}
             </div>
 
@@ -597,7 +605,7 @@ export default function BookCard({ book, index = 0, compact = false, toEbook = f
                             className={`flex items-center gap-1.5 text-[#4B5563] ${oos ? "invisible" : ""}`}
                         >
                             <Truck size={compact ? 11 : 12} strokeWidth={1.5} className="flex-shrink-0" />
-                            {deliveryShort}
+                            {freeAll && !compact ? <><span className="text-[#15803D] font-medium">Free</span> · {deliveryShort}</> : deliveryShort}
                         </span>
                     ) : (
                         !(ebookOnPlp && !oos) && <span aria-hidden="true">&nbsp;</span>
