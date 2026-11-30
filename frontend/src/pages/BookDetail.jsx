@@ -28,6 +28,7 @@ import { podActive, dispatchWindow, fmtPodDay } from "../lib/pod";
 import DeliveryEstimate from "../components/DeliveryEstimate";
 import WishlistHeart from "../components/WishlistHeart";
 import EditionAlert from "../components/EditionAlert";
+import FeaturedIn from "../components/FeaturedIn";
 import StickyBuyBar from "../components/StickyBuyBar";
 
 // Trust badges under the price. Admin-managed via Settings key `pdp_badges`;
@@ -1029,6 +1030,7 @@ export default function BookDetail() {
                     <div className="mt-4" data-testid="pdp-wishlist">
                         <WishlistHeart book={book} size={18} withLabel className="border border-[#E5E7EB] px-3 py-2 hover:border-[#CC0033]" />
                         <EditionAlert book={book} />
+                        <FeaturedIn bookId={book.id} />
                     </div>
                     {pod && (
                         <div data-testid="pod-info" className="mt-4 max-w-md border border-[#F59E0B] bg-[#FFF8EB] p-3 text-sm text-[#002B5C]">

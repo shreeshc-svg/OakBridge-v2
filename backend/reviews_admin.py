@@ -26,6 +26,7 @@ false claim about a real person.
 """
 from __future__ import annotations
 
+import html
 import re
 from datetime import datetime, timezone
 from typing import List, Optional
@@ -160,10 +161,18 @@ def suggest_quotes(description: str) -> list:
     """Quotations found WORD FOR WORD in a book's own description, with the
     attribution that follows them if there is one. Only suggestions: the admin
     confirms each before it shows."""
+    # Descriptions come from the Title Master and the old site: HTML tags and
+    # entities (&nbsp;) are text here, not markup (seen live, Dec 2026).
+    text = re.sub(r"<[^>]+>", " ", html.unescape(description or "")).replace("\xa0", " ")
     out = []
-    for m in QUOTE_RE.finditer(description or ""):
+    for m in QUOTE_RE.finditer(text):
         quote = " ".join(m.group(1).split()).strip(" .…")
-        who = _cut_attribution(" ".join((m.group(2) or "").split())).strip(" ,.")
+        who = _cut_attribution(" ".join((m.group(2) or "").split())).strip(" ,.-–—")
+        # A name, not a sentence: short, few words. Anything else is left
+        # blank for the admin to fill ("Discusses the manner of …" is not a
+        # person — seen live on Transfer Pricing in India).
+        if len(who) > 80 or len(who.split()) > 12:
+            who = ""
         if len(quote) >= 40:
             out.append({"quote": quote, "name": who, "role": ""})
     return out[:5]

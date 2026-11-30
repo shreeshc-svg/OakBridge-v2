@@ -243,3 +243,121 @@ async def adm_export():
                                       r["title"], r["at"][:10], r.get("status", ""), r.get("source", ""))])
     return Response(content=buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="wishlists.csv"'})
+
+
+# ------------------------------------------------------------ new editions ---
+# Admin → Marketing → Wishlists → New editions. The admin links a new edition
+# to the one it replaces (suggestions: same author, same title once edition
+# marks are taken off), then presses "Send alerts" once the new edition can be
+# bought. Each person who asked gets ONE email; their signup is then marked
+# sent, so a second press can never mail them twice. Only people who ticked
+# "email me when a new edition is out" — never everyone who bought the old one.
+_ED = re.compile(r"\(?\b\d{1,2}\s*/\s*e\b\)?|\b\d{1,2}(?:st|nd|rd|th)\s+(?:edition|ed\.?)\b|\bedition\b|[®™]|\(\d{4}[-–]\d{2,4}\)", re.I)
+
+
+def title_key(t: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", _ED.sub(" ", (t or "").lower())).split())
+
+
+def _year(b: dict) -> int:
+    try:
+        return int(b.get("publication_year") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def edition_suggestions(books: list) -> list:
+    """Pairs (newer, older) with the same author and the same title once
+    edition marks are removed — never two formats of one edition."""
+    groups: dict = {}
+    for b in books:
+        k = (title_key(b.get("title")), " ".join((b.get("author") or "").lower().split()))
+        if k[0]:
+            groups.setdefault(k, []).append(b)
+    out = []
+    for g in groups.values():
+        if len(g) < 2:
+            continue
+        g = sorted(g, key=lambda b: (_year(b), -(b.get("release_rank") or 10**6)), reverse=True)
+        new = g[0]
+        for old in g[1:]:
+            if new.get("format_group") and new.get("format_group") == old.get("format_group"):
+                continue
+            if new.get("new_edition_of") == old["id"]:
+                continue
+            out.append({"new_id": new["id"], "new_title": new["title"], "old_id": old["id"], "old_title": old["title"],
+                        "why": f"same title and author{' · ' + str(_year(new)) + ' vs ' + str(_year(old)) if _year(new) and _year(old) else ''}"})
+    return out
+
+
+@admin_router.get("/editions")
+async def adm_editions():
+    books = await db.books.find({"enabled": {"$ne": False}, "product_type": {"$nin": ["hamper", "pack"]}},
+                                {"_id": 0, "id": 1, "title": 1, "author": 1, "publication_year": 1, "release_rank": 1, "format_group": 1,
+                                 "new_edition_of": 1, "stock": 1, "coming_soon": 1, "pod": 1, "edition_alerts_sent_at": 1}).to_list(5000)
+    by = {b["id"]: b for b in books}
+    links = []
+    for b in books:
+        old = by.get(b.get("new_edition_of") or "")
+        if not b.get("new_edition_of"):
+            continue
+        waiting = await db.edition_alerts.count_documents({"book_id": b["new_edition_of"], "status": "active"})
+        links.append({"new_id": b["id"], "new_title": b["title"], "old_id": b["new_edition_of"], "old_title": (old or {}).get("title", "(removed)"),
+                      "waiting": waiting, "buyable": bool((isinstance(b.get("stock"), (int, float)) and b["stock"] > 0) or b.get("coming_soon") or b.get("pod")),
+                      "sent_at": b.get("edition_alerts_sent_at", "")})
+    return {"links": links, "suggestions": edition_suggestions(books)}
+
+
+class EditionLink(BaseModel):
+    new_id: str
+    old_id: str = ""
+
+
+@admin_router.put("/editions")
+async def adm_link_edition(body: EditionLink, user: dict = Depends(require_admin)):
+    if body.old_id and body.old_id == body.new_id:
+        raise HTTPException(status_code=400, detail="A book can't be a new edition of itself.")
+    for i in [body.new_id] + ([body.old_id] if body.old_id else []):
+        if not await db.books.find_one({"id": i}, {"_id": 1}):
+            raise HTTPException(status_code=404, detail="Book not found")
+    if body.old_id:
+        await db.books.update_one({"id": body.new_id}, {"$set": {"new_edition_of": body.old_id}})
+    else:
+        await db.books.update_one({"id": body.new_id}, {"$unset": {"new_edition_of": ""}})
+    from audit import audit_log
+    await audit_log(db, "NEW_EDITION_LINKED" if body.old_id else "NEW_EDITION_UNLINKED", email=user.get("email", ""), role=user.get("role", ""),
+                    meta={"new": body.new_id, "old": body.old_id})
+    return {"ok": True}
+
+
+@admin_router.post("/editions/{new_id}/send")
+async def adm_send_edition_alerts(new_id: str, user: dict = Depends(require_admin)):
+    new = await db.books.find_one({"id": new_id}, {"_id": 0})
+    if not new or not new.get("new_edition_of"):
+        raise HTTPException(status_code=400, detail="Link this book to the edition it replaces first.")
+    if not ((isinstance(new.get("stock"), (int, float)) and new["stock"] > 0) or new.get("coming_soon") or new.get("pod")):
+        raise HTTPException(status_code=409, detail="The new edition can't be bought yet (no stock, no pre-order) — send when it can.")
+    old = await db.books.find_one({"id": new["new_edition_of"]}, {"_id": 0}) or {"title": "the earlier edition"}
+    from emailer import send_email
+    site = __import__("os").environ.get("SITE_URL", "https://www.oakbridge.in").rstrip("/")
+    url = f"{site}/books/{new_id}?utm_source=oakbridge&utm_medium=email&utm_campaign=new-edition"
+    from emailer import render_new_edition_html
+    html = render_new_edition_html(new, old, url)
+    sent = failed = 0
+    async for a in db.edition_alerts.find({"book_id": new["new_edition_of"], "status": "active"}, {"_id": 0}):
+        # Claimed first: a second press (or a second admin) can't mail twice.
+        claim = await db.edition_alerts.update_one({"id": a["id"], "status": "active"},
+                                                   {"$set": {"status": "sent", "sent_at": _now(), "sent_for": new_id}})
+        if claim.modified_count != 1:
+            continue
+        if await send_email(to=a["email"], subject=f"New edition: {new.get('title', '')}", html=html, kind="new_edition_alert",
+                            ctx={"books": new.get("title", "")}):
+            sent += 1
+        else:
+            failed += 1
+            await db.edition_alerts.update_one({"id": a["id"]}, {"$set": {"status": "active"}, "$unset": {"sent_at": "", "sent_for": ""}})
+    await db.books.update_one({"id": new_id}, {"$set": {"edition_alerts_sent_at": _now()}})
+    from audit import audit_log
+    await audit_log(db, "NEW_EDITION_ALERTS_SENT", email=user.get("email", ""), role=user.get("role", ""),
+                    meta={"new": new_id, "old": new["new_edition_of"], "sent": sent, "failed": failed})
+    return {"ok": True, "sent": sent, "failed": failed}

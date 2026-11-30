@@ -304,6 +304,17 @@ async function getRoutes() {
         console.warn(`Sitemap book routes skipped (${e.message}).`);
     }
 
+    // Reading lists (backend/reading_lists.py): landing pages Google should
+    // index, so they are prerendered like book pages. Best-effort.
+    try {
+        const lists = await getJson(`${BACKEND}/api/reading-lists`);
+        dynamic.push("/reading-lists");
+        for (const l of lists) if (l && l.slug) dynamic.push(`/reading-lists/${l.slug}`);
+        console.log(`Discovered ${lists.length} reading-list routes.`);
+    } catch (e) {
+        console.warn(`Reading-list routes skipped (${e.message}).`);
+    }
+
     // Authors are a nice-to-have: the index lists them all, so a failure here
     // costs some long-tail coverage but does not gut the catalogue.
     try {

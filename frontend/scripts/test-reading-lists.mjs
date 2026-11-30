@@ -1,0 +1,23 @@
+/* Reading lists + new editions wiring (Dec 2026). Run: node scripts/test-reading-lists.mjs */
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const code = (f) => readFileSync(join(ROOT, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+let failed = 0;
+const check = (c, l) => { console.log((c ? "ok   " : "FAIL ") + l); if (!c) failed++; };
+const app = code("src/App.js");
+check(/path="\/reading-lists" element=\{<ReadingLists \/>\}/.test(app) && /path="\/reading-lists\/:slug" element=\{<ReadingList \/>\}/.test(app), "public routes");
+check(/path="pages\/reading-lists" element=\{lazyPage\(AdminReadingLists\)\}/.test(app), "admin route (Pages permission)");
+const rl = code("src/pages/ReadingList.jsx");
+check(/useBootState\(`\$\{k\}:list`, null\)/.test(rl) && /bootHas\(`\$\{k\}:list`\)/.test(rl), "boot state: prerendered page hydrates without a mismatch");
+check(/itemListLd\(books/.test(rl) && /<Seo/.test(rl) && /NoIndex title="Reading list not found"/.test(rl), "SEO: book-list markup, own title; a missing list is noindex");
+const pr = code("scripts/prerender.js");
+check(/\/api\/reading-lists`\)/.test(pr) && /dynamic\.push\(`\/reading-lists\/\$\{l\.slug\}`\)/.test(pr), "prerendered");
+check(/<FeaturedIn bookId=\{book\.id\} \/>/.test(code("src/pages/BookDetail.jsx")) && /useEffect/.test(code("src/components/FeaturedIn.jsx")), "book page links to its lists (after mount)");
+const nav = code("src/lib/adminNav.js");
+check(/to: "\/admin\/pages", end: true/.test(nav) && /to: "\/admin\/pages\/reading-lists", label: "Reading lists"/.test(nav), "Website → Reading lists; Pages doesn't light up there");
+const wl = code("src/pages/admin/AdminWishlists.jsx");
+check(/\["editions", "New editions"\]/.test(wl) && /window\.confirm\(`Email \$\{l\.waiting\}/.test(wl) && /l\.waiting > 0 && l\.buyable &&/.test(wl), "New editions: send is confirmed, only when on sale and someone is waiting");
+console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");
+process.exit(failed ? 1 : 0);

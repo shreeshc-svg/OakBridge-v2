@@ -1512,6 +1512,28 @@ async def send_payment_nudge(order: dict, url: str, facts: dict, step: int, subj
                             kind="payment_reminder", ctx=em.order_ctx(order))
 
 
+def render_new_edition_html(new: dict, old: dict, url: str) -> str:
+    """The one-time "new edition is out" alert (wishlist.adm_send_edition_alerts)."""
+    esc = lambda v: _html.escape(str(v or ""))  # noqa: E731
+    cover = media_url(new.get("cover_image") or "")
+    img = f'<img src="{esc(cover)}" alt="" width="120" style="display:block;width:120px;height:auto;border:0;">' if cover else ""
+    price = f"&#8377;{float(new.get('price') or 0):,.0f}" if new.get("price") else ""
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+<body style="margin:0;background:#F5F7FA;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:{BRAND_NAVY};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:36px 16px;"><tr><td align="center">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border:1px solid #E5E7EB;">
+<tr><td style="background:{BRAND_NAVY};padding:24px 32px;color:#fff;font-family:Georgia,serif;font-size:22px;">Oakbridge <span style="color:{BRAND_AMBER};">Publishing</span></td></tr>
+<tr><td style="padding:30px 32px 6px;"><h1 style="margin:0;font-family:Georgia,serif;font-weight:normal;font-size:24px;">The new edition is out</h1>
+<p style="margin:10px 0 0;font-size:15px;line-height:1.6;color:{BRAND_GREY};">You asked us to tell you when a new edition of <b>{esc(old.get("title"))}</b> was published. Here it is:</p></td></tr>
+<tr><td style="padding:18px 32px;"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="130" valign="top">{img}</td>
+<td valign="top" style="padding-left:16px;"><div style="font-family:Georgia,serif;font-size:19px;line-height:1.3;">{esc(new.get("title"))}</div>
+<div style="font-size:13px;color:{BRAND_GREY};padding-top:4px;">{esc(new.get("author"))}</div>
+<div style="font-size:17px;font-weight:700;padding-top:8px;">{price}</div></td></tr></table></td></tr>
+<tr><td style="padding:4px 32px 30px;"><a href="{esc(url)}" style="display:inline-block;background:#CC0033;color:#fff;text-decoration:none;font-weight:700;padding:14px 30px;">See the new edition &rarr;</a>
+<p style="margin:22px 0 0;font-size:12px;line-height:1.7;color:{BRAND_GREY};">Free delivery on every order. This was a one-time alert — you won't get another about this book.</p></td></tr>
+</table></td></tr></table></body></html>"""
+
+
 # ====== Dispatch: the courier has it ======
 #
 # Couriers change their URL schemes without warning, so a wrong link is worse

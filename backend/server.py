@@ -877,6 +877,16 @@ async def sitemap():
                 f"<lastmod>{today}</lastmod><changefreq>weekly</changefreq></url>"
             )
 
+    # Reading lists (reading_lists.py): landing pages for a subject or audience.
+    try:
+        from reading_lists import ensure_seed
+        await ensure_seed()
+        urls.append(f"  <url><loc>{SITE_URL}/reading-lists</loc><changefreq>weekly</changefreq></url>")
+        async for rl in db.reading_lists.find({"enabled": True, "deleted": {"$ne": True}}, {"_id": 0, "slug": 1}):
+            urls.append(f"  <url><loc>{SITE_URL}/reading-lists/{escape(rl['slug'])}</loc><lastmod>{today}</lastmod><changefreq>weekly</changefreq></url>")
+    except Exception:  # noqa: BLE001 — the rest of the sitemap must still go out
+        logging.getLogger(__name__).exception("sitemap: reading lists skipped")
+
     # Author pages, filtered — NOT the whole roster.
     #
     # All are prerendered and indexable, but a sitemap is a recommendation, not
@@ -2208,6 +2218,9 @@ app.include_router(wishlist_public_router)
 app.include_router(wishlist_admin_router)
 from reviews_admin import router as reviews_admin_router  # noqa: E402  (Admin → Catalogue → Reviews)
 app.include_router(reviews_admin_router)
+from reading_lists import admin_router as reading_lists_admin_router, public_router as reading_lists_router  # noqa: E402
+app.include_router(reading_lists_router)
+app.include_router(reading_lists_admin_router)
 from warehouse import wh_router, wh_admin_router  # noqa: E402
 app.include_router(inventory_router)
 app.include_router(wh_router)

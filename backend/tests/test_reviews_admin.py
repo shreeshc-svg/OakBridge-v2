@@ -98,6 +98,9 @@ async def main():
     sug = R.suggest_quotes((await db.books.find_one({"id": "b1"}))["description"])
     check(len(sug) == 1 and sug[0]["quote"].startswith("a commendable work") and sug[0]["name"] == "Justice A Sharma",
           f"suggestion: the quote word for word, with its attribution ({sug})")
+    junk = R.suggest_quotes('Toppers say: “This book changed how I prepare for the mains examination entirely” &nbsp;&nbsp;— Manish Ranjan (AIR-287)<br>'
+                            ' “Discusses the manner of application and determination of ALP methods” - Discusses the manner of application and determination of ALP under various TP methods with the help of illustrations')
+    check([j["name"] for j in junk] == ["Manish Ranjan (AIR-287)", ""], f"HTML entities stripped; a sentence is not taken as a name ({junk})")
     e = (await R.adm_endorsements())["rows"]
     check([r["book_id"] for r in e] == ["b1"] and e[0]["suggestions"], "only books with quotes or suggestions are listed")
     try:

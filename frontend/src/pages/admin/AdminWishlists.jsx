@@ -51,11 +51,11 @@ export default function AdminWishlists() {
                 </div>
             )}
             <div className="flex gap-2 border-b border-[#E5E7EB]">
-                {[["books", "Most-wished books"], ["people", "People"]].map(([k, l]) => (
+                {[["books", "Most-wished books"], ["people", "People"], ["editions", "New editions"]].map(([k, l]) => (
                     <button key={k} type="button" onClick={() => setTab(k)} className={`px-3 py-2 text-sm border-b-2 -mb-px ${tab === k ? "border-[#F59E0B] text-[#002B5C]" : "border-transparent text-[#6B7280]"}`}>{l}</button>
                 ))}
             </div>
-            {tab === "books" ? (
+            {tab === "editions" ? <NewEditions /> : tab === "books" ? (
                 !sum ? <p className="text-sm text-[#4B5563]">Loading…</p> : !sum.rows.length ? <p className="text-sm text-[#4B5563]">No saved books yet.</p> : (
                     <table className="w-full text-sm bg-white border border-[#E5E7EB]" data-testid="wish-books">
                         <thead><tr className="text-left text-xs text-[#6B7280] border-b border-[#E5E7EB]"><th className="p-2">Book</th><th className="p-2 text-right">Saved</th><th className="p-2 text-right">Alert signups</th><th className="p-2 text-right">On shelf</th></tr></thead>
@@ -87,6 +87,60 @@ export default function AdminWishlists() {
                     )}
                 </div>
             )}
+        </div>
+    );
+}
+
+/*
+ * New editions: link a new edition to the one it replaces, then send the
+ * one-time alert to everyone who asked (backend/wishlist.py). Nothing is sent
+ * until you press Send, and only when the new edition can be bought.
+ */
+function NewEditions() {
+    const [d, setD] = useState(null);
+    const load = () => api.get("/admin/marketing/wishlists/editions").then((r) => setD(r.data)).catch((e) => toast.error(formatApiError(e)));
+    useEffect(() => { load(); }, []);
+    const link = async (new_id, old_id) => { try { await api.put("/admin/marketing/wishlists/editions", { new_id, old_id }); toast.success(old_id ? "Linked." : "Unlinked."); load(); } catch (e) { toast.error(formatApiError(e)); } };
+    const send = async (l) => {
+        if (!window.confirm(`Email ${l.waiting} ${l.waiting === 1 ? "person" : "people"} that “${l.new_title}” is out? Each gets one email, once.`)) return;
+        try { const r = await api.post(`/admin/marketing/wishlists/editions/${l.new_id}/send`); toast.success(`Sent ${r.data.sent}${r.data.failed ? ` · ${r.data.failed} failed (will retry next time)` : ""}.`); load(); }
+        catch (e) { toast.error(formatApiError(e)); }
+    };
+    if (!d) return <p className="text-sm text-[#4B5563]">Loading…</p>;
+    return (
+        <div className="space-y-5">
+            <p className="text-sm text-[#4B5563] max-w-3xl">Link each new edition to the one it replaces. People who asked to hear about the old edition get one email when you press <b>Send alerts</b> — only once the new edition can be bought.</p>
+            {d.links.length > 0 && (
+                <table className="w-full text-sm bg-white border border-[#E5E7EB]" data-testid="edition-links">
+                    <thead><tr className="text-left text-xs text-[#6B7280] border-b border-[#E5E7EB]"><th className="p-2">New edition</th><th className="p-2">Replaces</th><th className="p-2 text-right">Waiting</th><th className="p-2"></th></tr></thead>
+                    <tbody>{d.links.map((l) => (
+                        <tr key={l.new_id} className="border-t border-[#F3F4F6]">
+                            <td className="p-2 text-[#002B5C]">{l.new_title}{!l.buyable && <span className="ml-2 text-xs text-[#CC0033]">not on sale yet</span>}</td>
+                            <td className="p-2">{l.old_title}</td>
+                            <td className="p-2 text-right font-mono">{l.waiting}</td>
+                            <td className="p-2 text-right whitespace-nowrap">
+                                {l.waiting > 0 && l.buyable && <button type="button" onClick={() => send(l)} className="bg-[#CC0033] text-white text-xs px-3 py-1 mr-2">Send alerts</button>}
+                                {l.sent_at && <span className="text-xs text-[#6B7280] mr-2">last sent {l.sent_at.slice(0, 10)}</span>}
+                                <button type="button" onClick={() => link(l.new_id, "")} className="text-xs underline">Unlink</button>
+                            </td>
+                        </tr>
+                    ))}</tbody>
+                </table>
+            )}
+            <div>
+                <div className="text-sm font-semibold text-[#002B5C]">Suggested links</div>
+                <p className="text-xs text-[#6B7280]">Same title and author once edition marks are removed. Check before linking.</p>
+                {!d.suggestions.length ? <p className="text-sm text-[#4B5563] mt-2">No suggestions.</p> : (
+                    <ul className="mt-2 bg-white border border-[#E5E7EB] divide-y divide-[#F3F4F6]">
+                        {d.suggestions.map((s) => (
+                            <li key={`${s.new_id}-${s.old_id}`} className="flex flex-wrap items-center gap-3 p-3 text-sm">
+                                <span className="flex-1"><b className="text-[#002B5C]">{s.new_title}</b> <span className="text-[#6B7280]">replaces</span> {s.old_title} <span className="text-xs text-[#6B7280]">({s.why})</span></span>
+                                <button type="button" onClick={() => link(s.new_id, s.old_id)} className="text-xs border border-[#002B5C] px-3 py-1">Link</button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
         </div>
     );
 }

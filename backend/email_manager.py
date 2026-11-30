@@ -73,6 +73,9 @@ KINDS: list[dict] = [
     {"key": "payment_link", "label": "Payment link (try another way to pay)", "group": "Orders", "trigger": "Sent from Admin → Orders, or when an order is marked bounced", "locked": False,
      "note": "I've kept order {order_number} open for you. If you have a question before paying — delivery time, "
              "a bulk quantity, a GST invoice in your institution's name — reply and I'll answer it first."},
+    {"key": "new_edition_alert", "label": "New edition is out (alert)", "group": "Cart & stock",
+     "trigger": "Admin → Marketing → Wishlists → New editions → Send alerts — only to people who asked", "locked": False,
+     "note": "You asked to hear when this came out. If you'd like to know what changed from the last edition, reply and I'll tell you."},
     {"key": "payment_reminder", "label": "Payment reminder (unpaid order, automatic)", "group": "Orders",
      "trigger": "About 1 hour and 24 hours after an unpaid order — when switched on in Marketing → Growth", "locked": False,
      "note": "If something stopped you at payment — a failed UPI, a question about delivery or a GST invoice — "
@@ -476,6 +479,10 @@ def sample(kind: str) -> tuple[str, str, dict]:
         "payment_failed": ("Your payment didn't go through", lambda: emailer.render_order_failed_html({**order, "status": "failed"}, "")),
         "order_last_chance": ("Last chance: your books are waiting — OB-10482", lambda: emailer.render_last_chance_html(order, "https://rzp.io/sample")),
         "payment_link": ("Your payment didn’t go through — try another way — OB-10482", lambda: emailer.render_payment_link_html(order, "https://rzp.io/sample")),
+        "new_edition_alert": ("New edition: Corporate Law Referencer 12/e",
+                              lambda: emailer.render_new_edition_html(
+                                  {"title": "Corporate Law Referencer 12/e", "author": "Dr Sumit Pahwa", "price": 3840},
+                                  {"title": "Corporate Law Referencer®"}, "https://www.oakbridge.in/books/sample")),
         "payment_reminder": ("Ananya, only 3 left of Compulsory English 6/e — your order is one step away",
                              lambda: emailer.render_payment_nudge_html(order, "https://www.oakbridge.in/pay/sample", {
                                  "items": [{**i, "available": True, "low": 3 if n == 0 else None, "popular": 14 if n == 0 else None}

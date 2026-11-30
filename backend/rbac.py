@@ -135,7 +135,9 @@ SECTION_PATHS: dict[str, set[str]] = {
     "careers": {"job-applications", "collections"},
     "media": {"media", "uploads"},
     "media-gallery": {"collections", "media", "uploads"},
-    "pages": {"site-content", "collections", "settings", "media", "uploads"},
+    "pages": {"site-content", "collections", "settings", "media", "uploads",
+              # Website → Reading lists (reading_lists.py).
+              "reading-lists"},
     "navigation": {"site-content", "collections"},
     "ebooks": {"site-content"},
     "page-bookstore": {"settings", "books"},
