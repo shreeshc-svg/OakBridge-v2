@@ -201,7 +201,14 @@ export default function ReviewsSection({ bookId }) {
                         </p>
                         <p className="mt-3 text-xs font-mono text-[#4B5563]">
                             — {r.user_name}
+                            {r.verified !== false && <span className="ml-2 text-[#15803D]">✓ Verified purchase</span>}
                         </p>
+                        {/* Oakbridge's public reply (Admin → Catalogue → Reviews). */}
+                        {r.reply?.text && (
+                            <div className="mt-3 border-l-2 border-[#002B5C] pl-3 text-sm text-[#002B5C]" data-testid={`review-reply-${r.id}`}>
+                                <span className="font-semibold">Oakbridge replied:</span> {r.reply.text}
+                            </div>
+                        )}
                     </article>
                 ))}
             </div>

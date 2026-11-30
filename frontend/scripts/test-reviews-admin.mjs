@@ -1,0 +1,21 @@
+/* Admin → Catalogue → Reviews + endorsements on the book page (Dec 2026). Run: node scripts/test-reviews-admin.mjs */
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
+const code = (f) => readFileSync(join(SRC, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+let failed = 0;
+const check = (c, l) => { console.log((c ? "ok   " : "FAIL ") + l); if (!c) failed++; };
+const nav = code("lib/adminNav.js");
+check(/to: "\/admin\/books", end: true/.test(nav) && /to: "\/admin\/books\/reviews", label: "Reviews"/.test(nav), "Reviews under /admin/books/… (Books permission); Books doesn't light up there");
+check(/path="books\/reviews" element=\{lazyPage\(AdminReviews\)\}/.test(code("App.js")), "admin route");
+const ar = code("pages/admin/AdminReviews.jsx");
+check(/isSuperadmin\(user\?\.role\) && <button type="button" onClick=\{\(\) => del\(r\)\}/.test(ar), "delete shown to super admins only");
+check(/window\.confirm\(`Permanently delete/.test(ar) && /window\.prompt\("Why hide this review\?/.test(ar), "delete confirmed; hiding asks why");
+check(/Found in this book&rsquo;s description — check who said it before using/.test(ar), "suggestions must be checked before use");
+const rs = code("components/ReviewsSection.jsx");
+check(/r\.reply\?\.text &&/.test(rs) && /Verified purchase/.test(rs), "book page: Oakbridge's reply and 'Verified purchase'");
+const pdp = code("pages/BookDetail.jsx");
+check(/data-testid="pdp-endorsements"/.test(pdp) && /book\.endorsements\.slice\(0, 3\)/.test(pdp), "endorsements on the book page (up to 3)");
+console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");
+process.exit(failed ? 1 : 0);

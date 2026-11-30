@@ -18,7 +18,7 @@ import {
     Navigation,
     Briefcase,
     Clapperboard,
-    Tablet, ShieldAlert, Warehouse, MessageCircle, Megaphone, MailCheck, Globe, Library, Heart } from "lucide-react";
+    Tablet, ShieldAlert, Warehouse, MessageCircle, Megaphone, MailCheck, Globe, Library, Heart, Star } from "lucide-react";
 
 /**
  * The admin sidebar, in default order — the single source of truth.
@@ -33,7 +33,10 @@ import {
  */
 export const ADMIN_NAV = [
     { to: "/admin", end: true, label: "Dashboard", icon: LayoutDashboard },
-    { to: "/admin/books", label: "Books", icon: BookOpen },
+    // `end`: Reviews lives at /admin/books/reviews (the Books permission covers
+    // it), and Books must not also light up there.
+    { to: "/admin/books", end: true, label: "Books", icon: BookOpen },
+    { to: "/admin/books/reviews", label: "Reviews", icon: Star },
     { to: "/admin/hampers", label: "Gift Hampers", icon: Gift },
     { to: "/admin/packs", label: "Packs", icon: Package },
     { to: "/admin/inventory", label: "Inventory", icon: PackageCheck },
@@ -102,7 +105,7 @@ export const applyNavOrder = (savedOrder) => {
 export const NAV_TOP = ["/admin", "/admin/users"];
 export const NAV_GROUPS = [
     { key: "orders", label: "Orders & Stock", icon: ShoppingBag, items: ["/admin/orders", "/admin/inventory", "/admin/warehouse"] },
-    { key: "catalogue", label: "Catalogue", icon: Library, items: ["/admin/books", "/admin/ebooks", "/admin/packs", "/admin/hampers", "/admin/authors"] },
+    { key: "catalogue", label: "Catalogue", icon: Library, items: ["/admin/books", "/admin/books/reviews", "/admin/ebooks", "/admin/packs", "/admin/hampers", "/admin/authors"] },
     { key: "marketing", label: "Marketing", icon: Megaphone, items: ["/admin/marketing", "/admin/marketing/emails", "/admin/marketing/wishlists", "/admin/whatsapp", "/admin/coupons", "/admin/waitlists"] },
     { key: "website", label: "Website", icon: Globe, items: ["/admin/pages", "/admin/page-bookstore", "/admin/page-book", "/admin/navigation", "/admin/media", "/admin/media-gallery", "/admin/careers", "/admin/legal"] },
     { key: "inbox", label: "Inbox", icon: Inbox, items: ["/admin/messages", "/admin/submissions", "/admin/spam"] },

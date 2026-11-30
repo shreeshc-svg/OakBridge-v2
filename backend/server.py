@@ -144,6 +144,9 @@ class Book(BaseModel):
     # the creation default and is no longer shown or marked up anywhere.
     review_count: int = 0
     rating_avg: Optional[float] = None
+    # Quotes from named people (Admin → Catalogue → Reviews → Endorsements,
+    # reviews_admin.py). Declared, or response_model would drop them.
+    endorsements: Optional[list] = None
     # Where else the book is sold ({store_id: https url}); see the "Also
     # available on" buttons on the book page. Declared or response_model drops it.
     store_links: dict = Field(default_factory=dict)
@@ -2203,6 +2206,8 @@ from wishlist import admin_router as wishlist_admin_router, customer_router as w
 app.include_router(wishlist_router)
 app.include_router(wishlist_public_router)
 app.include_router(wishlist_admin_router)
+from reviews_admin import router as reviews_admin_router  # noqa: E402  (Admin → Catalogue → Reviews)
+app.include_router(reviews_admin_router)
 from warehouse import wh_router, wh_admin_router  # noqa: E402
 app.include_router(inventory_router)
 app.include_router(wh_router)

@@ -695,6 +695,18 @@ export default function BookDetail() {
                         never surfaced outside the Specifications tab. */}
                     {/* Sold in formats: the switcher names the format, so the
                         binding badge below would only repeat it. */}
+                    {/* Endorsements: quotes from named people, entered in Admin →
+                        Catalogue → Reviews from a real source (reviews_admin.py). */}
+                    {Array.isArray(book.endorsements) && book.endorsements.length > 0 && (
+                        <div className="mt-6 space-y-3" data-testid="pdp-endorsements">
+                            {book.endorsements.slice(0, 3).map((e, i) => (
+                                <blockquote key={i} className="border-l-2 border-[#F59E0B] pl-4">
+                                    <p className="font-serif text-[#002B5C] leading-snug">&ldquo;{e.quote}&rdquo;</p>
+                                    <footer className="mt-1 text-xs text-[#4B5563]">— {e.name}{e.role ? `, ${e.role}` : ""}</footer>
+                                </blockquote>
+                            ))}
+                        </div>
+                    )}
                     <FormatSwitcher book={book} />
                     <div className="mt-4 flex items-center gap-3 flex-wrap">
                         {book.binding && !(book.formats?.length > 1) && (

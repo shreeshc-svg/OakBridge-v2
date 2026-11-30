@@ -274,6 +274,10 @@ class Review(BaseModel):
     title: str
     comment: str
     created_at: str
+    # Admin → Catalogue → Reviews (reviews_admin.py): Oakbridge's public reply,
+    # and the label every review earns — create_review only accepts a buyer.
+    reply: Optional[dict] = None
+    verified: bool = True
 
 
 class Author(BaseModel):
@@ -1082,7 +1086,8 @@ async def refresh_review_stats(book_id: Optional[str] = None) -> int:
     (create_review). With book_id, refreshes that one book (also to 0 when its
     last review is gone); without, every reviewed book (startup backfill).
     """
-    match = {"book_id": book_id} if book_id else {}
+    # A review hidden in Admin → Reviews no longer counts (reviews_admin.py).
+    match = {**({"book_id": book_id} if book_id else {}), "hidden": {"$ne": True}}
     n = 0
     seen = set()
     async for g in db.reviews.aggregate([
@@ -1102,7 +1107,8 @@ async def refresh_review_stats(book_id: Optional[str] = None) -> int:
 
 @extras_router.get("/books/{book_id}/reviews", response_model=List[Review])
 async def list_reviews(book_id: str):
-    reviews = await db.reviews.find({"book_id": book_id}, {"_id": 0}).sort([("created_at", -1)]).to_list(200)
+    # Hidden in Admin → Reviews: off the site, kept on record (reviews_admin.py).
+    reviews = await db.reviews.find({"book_id": book_id, "hidden": {"$ne": True}}, {"_id": 0}).sort([("created_at", -1)]).to_list(200)
     return reviews
 
 
