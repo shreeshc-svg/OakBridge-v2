@@ -214,6 +214,11 @@ class BookAdminUpdate(BaseModel):
     grade: Optional[str] = None
     binding: Optional[str] = None
     size: Optional[str] = None
+    # The CSV import sets the edition but an edit could not (the field was
+    # not accepted here and silently dropped — Pydantic ignores unknown
+    # fields). A 2nd edition imported as "1" stayed "1st edition" on its page
+    # and in search results (found 30 Nov 2026, Psychology Paper I 2015–2023).
+    edition: Optional[str] = None
     description: Optional[str] = None
     price: Optional[float] = None
     original_price: Optional[float] = None

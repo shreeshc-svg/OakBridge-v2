@@ -25,5 +25,7 @@ check("doc = clean_book_fields({\"id\": str(uuid.uuid4()), **payload.model_dump(
       and "updates = clean_book_fields({k: v for k, v in payload.model_dump().items() if v is not None})" in src, "create and edit both clean")
 fsrc = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "features.py"), encoding="utf-8").read()
 check("clean = clean_book_fields(dict(clean))" in fsrc, "CSV import cleans too")
+check("    edition: Optional[str] = None\n" in src[src.index("class BookAdminUpdate"):src.index("class BookAdminUpdate") + 2500],
+      "an edit can correct the edition (it was silently dropped)")
 print("\n" + ("ALL PASSED" if not failed else f"{failed} FAILED"))
 sys.exit(1 if failed else 0)
