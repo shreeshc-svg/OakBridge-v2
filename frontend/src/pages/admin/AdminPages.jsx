@@ -182,7 +182,18 @@ export default function AdminPages() {
                         </p>
                     </div>
 
-                    <div className="overline !text-[10px] mt-6 mb-2">Hero banners (full screen)</div>
+                    <div className="overline !text-[10px] mt-6 mb-2">Hero banners</div>
+                    {/* Layout (Dec 2026): bento grid (all books at once) or the
+                        full-screen slider. Same highlights either way. */}
+                    <label className="flex flex-wrap items-center gap-3 text-sm mb-3" data-testid="hero-layout">
+                        <span className="text-[#4B5563]">Hero layout</span>
+                        <select value={site.hero_layout === "fullscreen" ? "fullscreen" : "bento"} onChange={(e) => saveSite("hero_layout", e.target.value)}
+                            className="border border-[#E5E7EB] px-2 py-1.5 bg-white">
+                            <option value="bento">Bento grid — up to 4 highlights at once (recommended)</option>
+                            <option value="fullscreen">Full-screen slider — one highlight at a time</option>
+                        </select>
+                        <span className="text-[11px] text-[#6B7280]">The first highlight is the big card. The style settings below apply to the full-screen slider.</span>
+                    </label>
                     <HeroStyleEditor value={site.hero_style} />
                     <MediaListEditor
                         collectionKey="home_hero_slides"

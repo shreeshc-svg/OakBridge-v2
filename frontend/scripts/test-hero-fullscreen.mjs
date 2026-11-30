@@ -117,7 +117,7 @@ check(/\.hx-hero \.hx-progress button\{flex:none; width:10px; height:10px/.test(
 {
     const css2 = readFileSync(join(FE, "src", "index.css"), "utf8");
     const hdr = readFileSync(join(FE, "src", "components", "Header.jsx"), "utf8");
-    check(/className=\{heroCarouselOrd === -3 \? "hx-top" : undefined\}/.test(readFileSync(join(FE, "src", "pages", "Home.jsx"), "utf8")), "header-over-hero only when the hero is the first section");
+    check(/className=\{heroCarouselOrd === -3 && site\.hero_layout === "fullscreen" \? "hx-top" : undefined\}/.test(readFileSync(join(FE, "src", "pages", "Home.jsx"), "utf8")), "header-over-hero only when the full-screen hero is the first section (the bento sits below the header, Dec 2026)");
     check(/body:has\(\.hx-top\) \.hdr:not\(\.is-solid\):not\(:hover\):not\(:focus-within\)\{\s*background-color:transparent/.test(css2),
           "transparent header is CSS-only (right from the prerendered first paint), and solid again on hover/focus");
     check(/useState\(false\);\s*useEffect\(\(\) => \{\s*let raf = 0;[\s\S]*?window\.scrollY > 10/.test(hdr) && /scrolled \|\| mobileOpen \|\| searchOpen \? "is-solid" : ""/.test(hdr),

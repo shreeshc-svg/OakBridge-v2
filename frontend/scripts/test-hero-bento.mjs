@@ -1,0 +1,21 @@
+/* Bento hero (Dec 2026): text can never overlap or break the layout. Run: node scripts/test-hero-bento.mjs */
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
+const raw = readFileSync(join(SRC, "components/HeroBento.jsx"), "utf8");
+const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+let failed = 0;
+const check = (c, l) => { console.log((c ? "ok   " : "FAIL ") + l); if (!c) failed++; };
+check(!/\babsolute\b/.test(code), "nothing absolutely positioned: text never sits over a cover or photo");
+check(/min-w-0 flex-1 flex flex-col/.test(code) && /flex-shrink-0 self-center sm:self-end w-36/.test(code), "text column can shrink, cover column can't (no overlap)");
+check(/line-clamp-3 break-words/.test(code) && /line-clamp-2 break-words/.test(code), "titles clamp (3 big / 2 small) and long words wrap");
+check((code.match(/truncate/g) || []).length >= 3, "eyebrow and author lines truncate");
+check(/mt-auto pt-6/.test(code) && /lg:auto-rows-fr/.test(code), "buttons pinned to the bottom; small cards share the column height evenly");
+check(/aspect-\[16\/9\] overflow-hidden/.test(code), "image-only banners get their own box, text below");
+check(/slides\.slice\(0, 4\)/.test(code) && !/useEffect|useState|Math\.random|Date\.now/.test(code), "up to 4, pure render (no hydration mismatch)");
+const home = readFileSync(join(SRC, "pages/Home.jsx"), "utf8");
+check(/site\.hero_layout === "fullscreen"\s*\?\s*<HeroFullscreen/.test(home) && /: <HeroBento slides=\{heroSlides\} priority \/>/.test(home), "bento by default; the slider one setting away");
+check(/saveSite\("hero_layout", e\.target\.value\)/.test(readFileSync(join(SRC, "pages/admin/AdminPages.jsx"), "utf8")), "Admin → Pages → Homepage → Hero layout");
+console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");
+process.exit(failed ? 1 : 0);

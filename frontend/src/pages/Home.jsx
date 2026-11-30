@@ -24,6 +24,7 @@ import { responsiveImage } from "../lib/img";
 import { hiddenSet, resolveSectionOrder, HOME_DEFAULT_ORDER } from "../lib/sections";
 import EbookCta from "../components/EbookCta";
 import HeroFullscreen, { parseIst } from "../components/HeroFullscreen";
+import HeroBento from "../components/HeroBento";
 import MarketingPopup from "../components/MarketingPopup";
 
 // How many titles the "Hot Off the Press" rail will hold. The API is asked for
@@ -344,8 +345,14 @@ export default function Home() {
             {showHeroCarousel && (
                 /* hx-top: the hero is the first thing on the page, so it slides up
                    under the header, which turns transparent over it (index.css). */
-                <section style={{ order: heroCarouselOrd }} data-testid="home-hero-carousel" className={heroCarouselOrd === -3 ? "hx-top" : undefined}>
-                    <HeroFullscreen slides={heroSlides} testId="home-hero-carousel-frame" priority look={site.hero_style} />
+                /* Bento grid by default (Dec 2026, components/HeroBento.jsx); the
+                   full-screen slider stays one setting away (Admin → Pages →
+                   Homepage → Hero layout). The bento sits below the header, so
+                   it never takes hx-top (which slides the hero under it). */
+                <section style={{ order: heroCarouselOrd }} data-testid="home-hero-carousel" className={heroCarouselOrd === -3 && site.hero_layout === "fullscreen" ? "hx-top" : undefined}>
+                    {site.hero_layout === "fullscreen"
+                        ? <HeroFullscreen slides={heroSlides} testId="home-hero-carousel-frame" priority look={site.hero_style} />
+                        : <HeroBento slides={heroSlides} priority />}
                 </section>
             )}
 
