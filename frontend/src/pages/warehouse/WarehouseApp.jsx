@@ -14,7 +14,7 @@ const warnBelowZero = (list) => {
 const isSimilarDoc = (e) => e?.response?.status === 409 && e?.response?.data?.detail?.code === "similar_doc";
 import { ArrowLeft, Camera, FileSpreadsheet, FileText, PackagePlus, PackageMinus, Search, ScanBarcode, Truck } from "lucide-react";
 import {
-    whState, whLookup, whBooks, whUploadDoc, whConfirmDoc, whReport, whMove, whDocFile, whInbox, whAck, whReopen, whCancelledParcel, whGetDoc, whOpenOrders,
+    whState, whLookup, whBooks, whUploadDoc, whConfirmDoc, whReport, whMove, whDocFile, whInbox, whAck, whReopen, whCancelledParcel, whGetDoc, whOpenOrders, whAddPage,
     whLabels, whOwed, whOwedSent, saveBlob, formatApiError,
 } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
@@ -317,6 +317,64 @@ const repackLines = (d) => {
     }));
 };
 
+/*
+ * More than one page (Dec 2026; backend/warehouse_pages.py): a bill, invoice
+ * or label sheet that runs to several pages. Each page added is read and its
+ * lines / parcels are ADDED to this document — nothing already checked is
+ * touched. Shows every page so any can be opened.
+ */
+function MorePages({ doc, label, onAdded }) {
+    const cam = useRef(null);
+    const fileIn = useRef(null);
+    const [busy, setBusy] = useState(false);
+    const pages = 1 + (doc.pages || []).length;
+    const add = async (files) => {
+        const list = Array.from(files || []);
+        if (!list.length) return;
+        setBusy(true);
+        try {
+            for (const f of list) {
+                const r = await whAddPage(doc.id, f);
+                onAdded(r);
+                if (r.note) toast.error(`Page ${r.page}: ${r.note}`);
+                else toast.success(`Page ${r.page} read — ${r.added} added. Check them below.`);
+            }
+        } catch (e) {
+            toast.error(formatApiError(e));
+        } finally {
+            setBusy(false);
+            if (cam.current) cam.current.value = "";
+            if (fileIn.current) fileIn.current.value = "";
+        }
+    };
+    const view = async (n) => {
+        try { window.open(URL.createObjectURL(await whDocFile(doc.id, false, n)), "_blank", "noopener"); }
+        catch { toast.error("Could not open the file."); }
+    };
+    if (doc.status && doc.status !== "draft") return null;
+    return (
+        <div className="bg-white border border-[#E5E7EB] p-3 space-y-2" data-testid="wh-more-pages">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <b className="text-[#002B5C]">{pages} page{pages === 1 ? "" : "s"}</b>
+                {doc.file_path && Array.from({ length: pages }, (_, i) => (
+                    <button key={i} type="button" onClick={() => view(i + 1)} className="underline text-[#002B5C] min-h-[36px]">View page {i + 1}</button>
+                ))}
+            </div>
+            <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={(e) => add(e.target.files)} />
+            <input ref={fileIn} type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => add(e.target.files)} />
+            <div className="grid grid-cols-2 gap-2">
+                <button type="button" disabled={busy} onClick={() => cam.current.click()} className={`${BTN} border-2 border-[#002B5C] bg-white text-[#002B5C]`} data-testid="wh-add-page-photo">
+                    {busy ? "Reading…" : `＋ Photo of next page`}
+                </button>
+                <button type="button" disabled={busy} onClick={() => fileIn.current.click()} className={`${BTN} border-2 border-[#E5E7EB] bg-white text-[#002B5C]`} data-testid="wh-add-page-file">
+                    ＋ Pages from files
+                </button>
+            </div>
+            <div className="text-xs text-[#6B7280]">More than one page in this {label}? Add each page — its {label === "courier sheet" ? "parcels" : "books"} are added below.</div>
+        </div>
+    );
+}
+
 function DocFlow({ direction, practice, onDone, initialDoc = null }) {
     const [busy, setBusy] = useState(false);
     const [doc, setDoc] = useState(initialDoc);
@@ -333,6 +391,24 @@ function DocFlow({ direction, practice, onDone, initialDoc = null }) {
     useEffect(() => { whBooks().then(setBooks).catch(() => {}); }, []);
     const byId = useMemo(() => Object.fromEntries(books.map((b) => [b.id, b])), [books]);
 
+    // A bill / invoice page added later: its lines join the list (nothing
+    // already checked changes); header fields only fill what's still empty.
+    const pageAdded = (r) => {
+        setDoc((d) => ({ ...d, ...r.doc }));
+        const fresh = (r.doc.read_lines || []).filter((l) => l.page === r.page).map((l) => ({ ...l, packed: 0 }));
+        setLines((ls) => [...ls, ...fresh]);
+        setHead((h) => ({ ...h, doc_number: h.doc_number || r.doc.doc_number || "", party_name: h.party_name || r.doc.party_name || "" }));
+    };
+    // Several photos chosen at once: the first makes the document, the rest are its next pages.
+    const startMany = async (files) => {
+        const list = Array.from(files || []);
+        if (!list.length) return;
+        const d = await start(list[0]);
+        for (const f of d ? list.slice(1) : []) {
+            try { pageAdded(await whAddPage(d.id, f)); } catch (e) { toast.error(formatApiError(e)); break; }
+        }
+    };
+
     const start = async (file) => {
         setBusy(true);
         try {
@@ -342,8 +418,10 @@ function DocFlow({ direction, practice, onDone, initialDoc = null }) {
             setLines((d.read_lines || []).map((l) => ({ ...l, packed: 0 })));
             if (d.error) toast.error(d.error);
             else if (file) toast.success(`Read ${d.read_lines.length} line(s). Check each one.`);
+            return d;
         } catch (e) {
             toast.error(formatApiError(e));
+            return null;
         } finally {
             setBusy(false);
         }
@@ -436,8 +514,8 @@ function DocFlow({ direction, practice, onDone, initialDoc = null }) {
                 </p>
                 <input ref={cam} type="file" accept="image/*" capture="environment" hidden
                     onChange={(e) => e.target.files[0] && start(e.target.files[0])} />
-                <input ref={fileIn} type="file" accept="image/*,application/pdf" hidden
-                    onChange={(e) => e.target.files[0] && start(e.target.files[0])} />
+                <input ref={fileIn} type="file" accept="image/*,application/pdf" multiple hidden
+                    onChange={(e) => e.target.files.length && startMany(e.target.files)} />
                 <button type="button" disabled={busy} className={`${BIG} border-[#002B5C]`} onClick={() => cam.current.click()} data-testid="wh-photo">
                     <Camera size={28} /> {busy ? "Reading… (up to 30 seconds)" : "Take a photo"}
                 </button>
@@ -510,8 +588,9 @@ function DocFlow({ direction, practice, onDone, initialDoc = null }) {
                         ))}
                     </div>
                 )}
-                {doc.file_path && <button type="button" onClick={viewFile} className="underline text-[#002B5C]">View the {isOut ? "invoice" : "bill"}</button>}
+                {doc.file_path && !(doc.pages || []).length && <button type="button" onClick={viewFile} className="underline text-[#002B5C]">View the {isOut ? "invoice" : "bill"}</button>}
             </div>
+            {!practice && doc.file_path && <MorePages doc={doc} label={isOut ? "invoice" : "bill"} onAdded={pageAdded} />}
 
             {isOut && (
                 <div className="space-y-2">
@@ -778,6 +857,23 @@ function CourierFlow({ practice, onDone, initialDoc = null }) {
         : kind === "website_order" ? p : { ...p, kind, order_id: "", order_number: "", order_items: [] })));
     const byId = useMemo(() => Object.fromEntries(books.map((b) => [b.id, b])), [books]);
 
+    // A later page of the label sheet: its parcels join the list (numbered on).
+    const pageAdded = (r) => {
+        setDoc((d) => ({ ...d, ...r.doc }));
+        setParcels((ps) => {
+            const top = Math.max(0, ...ps.map((p) => Number(p.no) || 0));
+            return [...ps, ...(r.doc.parcels || []).filter((p) => Number(p.no) > top)];
+        });
+    };
+    const startMany = async (files) => {
+        const list = Array.from(files || []);
+        if (!list.length) return;
+        const d = await start(list[0]);
+        for (const f of d ? list.slice(1) : []) {
+            try { pageAdded(await whAddPage(d.id, f)); } catch (e) { toast.error(formatApiError(e)); break; }
+        }
+    };
+
     const start = async (file) => {
         setBusy(true);
         try {
@@ -786,8 +882,10 @@ function CourierFlow({ practice, onDone, initialDoc = null }) {
             setParcels(d.parcels || []);
             if (d.error) toast.error(d.error);
             else if (file) toast.success(`Read ${d.parcels.length} parcel(s). Check each one.`);
+            return d;
         } catch (e) {
             toast.error(formatApiError(e));
+            return null;
         } finally {
             setBusy(false);
         }
@@ -894,8 +992,8 @@ function CourierFlow({ practice, onDone, initialDoc = null }) {
                 </div>
                 <input ref={cam} type="file" accept="image/*" capture="environment" hidden
                     onChange={(e) => e.target.files[0] && start(e.target.files[0])} />
-                <input ref={fileIn} type="file" accept="image/*,application/pdf" hidden
-                    onChange={(e) => e.target.files[0] && start(e.target.files[0])} />
+                <input ref={fileIn} type="file" accept="image/*,application/pdf" multiple hidden
+                    onChange={(e) => e.target.files.length && startMany(e.target.files)} />
                 <button type="button" disabled={busy} className={`${BIG} border-[#7C3AED]`} onClick={() => fileIn.current.click()} data-testid="wh-courier-file">
                     <FileText size={28} /> {busy ? "Reading… a long sheet can take a minute" : "Choose PDF or photo"}
                 </button>
@@ -922,6 +1020,7 @@ function CourierFlow({ practice, onDone, initialDoc = null }) {
                 </div>
             )}
             {doc.error && <div className="border border-[#F59E0B] bg-white p-3 text-sm">{doc.error}</div>}
+            {!practice && !office && doc.file_path && <MorePages doc={doc} label="courier sheet" onAdded={pageAdded} />}
             {office && (
                 <div className="border-2 border-[#15803D] bg-white p-3 space-y-2" data-testid="wh-office-run">
                     <div className="font-medium text-[#15803D]">From the office — every parcel is already filled in.</div>

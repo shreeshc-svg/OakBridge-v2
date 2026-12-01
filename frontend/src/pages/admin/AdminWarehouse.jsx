@@ -412,8 +412,8 @@ function DocsTab({ status = null, onChange = () => {}, canDelete = false }) {
         }
     };
     const test = async (id, on) => { try { await adminWhTestCase(id, on); load(); show(id); } catch (e) { toast.error(formatApiError(e)); } };
-    const file = async (id) => {
-        try { window.open(URL.createObjectURL(await whDocFile(id, true)), "_blank", "noopener"); } catch { toast.error("Could not open the file."); }
+    const file = async (id, page = 1) => {
+        try { window.open(URL.createObjectURL(await whDocFile(id, true, page)), "_blank", "noopener"); } catch { toast.error("Could not open the file."); }
     };
     if (!docs) return <p className="text-sm text-[#4B5563]">Loading…</p>;
     if (status && !docs.length) return <p className="text-sm text-[#4B5563]" data-testid="wh-approve-empty">Nothing waiting — every packed carton has been reviewed.</p>;
@@ -525,7 +525,11 @@ function DocsTab({ status = null, onChange = () => {}, canDelete = false }) {
                         </div>
                     )}
                     <div className="flex flex-wrap gap-2">
-                        {open.file_path && <button type="button" className="border px-3 py-1" onClick={() => file(open.id)}>View file</button>}
+                        {open.file_path && <button type="button" className="border px-3 py-1" onClick={() => file(open.id)}>{(open.pages || []).length ? "Page 1" : "View file"}</button>}
+                        {/* Pages added on the phone (backend/warehouse_pages.py). */}
+                        {(open.pages || []).map((p) => (
+                            <button key={p.n} type="button" className="border px-3 py-1" onClick={() => file(open.id, p.n)} title={`${p.added || 0} line(s) read from this page`}>Page {p.n}</button>
+                        ))}
                         {open.status === "confirmed" && !open.practice && !open.shipped_at && <button type="button" className="border border-[#CC0033] text-[#CC0033] px-3 py-1" onClick={() => undo(open.id)}>Undo</button>}
                         {open.status === "confirmed" && (
                             <button type="button" className="border px-3 py-1" onClick={() => test(open.id, !open.test_case)}>

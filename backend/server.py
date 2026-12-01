@@ -2212,6 +2212,8 @@ from warehouse_match import router as wh_match_router  # noqa: E402  (website st
 app.include_router(wh_match_router)
 from warehouse_cycle import router as wh_cycle_router  # noqa: E402  (count today + reprint soon)
 app.include_router(wh_cycle_router)
+from warehouse_pages import router as wh_pages_router  # noqa: E402  (more than one page per bill / sheet)
+app.include_router(wh_pages_router)
 from wishlist import admin_router as wishlist_admin_router, customer_router as wishlist_router, public_router as wishlist_public_router  # noqa: E402
 app.include_router(wishlist_router)
 app.include_router(wishlist_public_router)

@@ -279,9 +279,15 @@ export const whGetDoc = (id) => api.get(`/warehouse/docs/${id}`).then((r) => r.d
 export const whReopen = (id) => api.post(`/warehouse/docs/${id}/reopen`).then((r) => r.data);
 export const whCancelledParcel = (orderId, stillHere) =>
     api.post(`/warehouse/orders/${orderId}/cancelled-parcel`, { still_here: stillHere }).then((r) => r.data);
-export const whDocFile = (id, admin = false) =>
-    api.get(admin ? `/admin/warehouse/docs/${id}/file` : `/warehouse/docs/${id}/file`, { responseType: "blob" })
+export const whDocFile = (id, admin = false, page = 1) =>
+    api.get(admin ? `/admin/warehouse/docs/${id}/file` : `/warehouse/docs/${id}/file`, { responseType: "blob", params: page > 1 ? { page } : {} })
         .then((r) => r.data);
+// The next page of a bill / invoice / courier sheet (backend/warehouse_pages.py).
+export const whAddPage = (id, file) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return api.post(`/warehouse/docs/${id}/pages`, fd, { timeout: 180000 }).then((r) => r.data);
+};
 // Courier runs (Oct 2026): the office builds the label sheet in Admin and
 // sends it to the phone already filled in — see backend/courier_runs.py.
 const CR = "/admin/warehouse/courier-runs";

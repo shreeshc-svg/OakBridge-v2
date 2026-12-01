@@ -1157,18 +1157,21 @@ async def wh_report(doc_id: str, payload: dict, user: dict = Depends(require_war
     return {"ok": True}
 
 
-async def _file_response(doc_id: str) -> Response:
-    doc = await db.warehouse_docs.find_one({"id": doc_id}, {"_id": 0, "file_path": 1})
-    if not doc or not doc.get("file_path"):
+async def _file_response(doc_id: str, page: int = 1) -> Response:
+    """Page 1 is the first upload (file_path); 2.. are the pages added later
+    (warehouse_pages.py, doc.pages)."""
+    doc = await db.warehouse_docs.find_one({"id": doc_id}, {"_id": 0, "file_path": 1, "pages": 1})
+    path = (doc or {}).get("file_path") if page <= 1 else next((p["path"] for p in (doc or {}).get("pages") or [] if p.get("n") == page), "")
+    if not path:
         raise HTTPException(status_code=404, detail="No file for this document")
-    data, ctype = await asyncio.to_thread(get_object, doc["file_path"])
+    data, ctype = await asyncio.to_thread(get_object, path)
     return Response(content=data, media_type=ctype,
                     headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @wh_router.get("/docs/{doc_id}/file")
-async def wh_file(doc_id: str, _: dict = Depends(require_warehouse)):
-    return await _file_response(doc_id)
+async def wh_file(doc_id: str, page: int = 1, _: dict = Depends(require_warehouse)):
+    return await _file_response(doc_id, page)
 
 
 # ------------------------------------------------------------ admin API ---
@@ -1732,11 +1735,13 @@ async def adm_delete_doc(doc_id: str, user: dict = Depends(require_admin)):
         res = await db.warehouse_docs.delete_one({"id": doc_id, "status": doc["status"]})
         if res.deleted_count != 1:
             raise HTTPException(status_code=409, detail="This document has just changed — refresh.")
-        if doc.get("file_path"):
+        for fp in [doc.get("file_path")] + [p.get("path") for p in doc.get("pages") or []]:
+            if not fp:
+                continue
             try:
-                await asyncio.to_thread(delete_object, doc["file_path"])
+                await asyncio.to_thread(delete_object, fp)
             except Exception:  # noqa: BLE001 — record is gone; an orphan file is harmless
-                log.warning("warehouse: could not delete file %s", doc["file_path"])
+                log.warning("warehouse: could not delete file %s", fp)
         await audit_log(db, "WAREHOUSE_DOC_DELETED", email=user.get("email", ""), role=user.get("role", ""),
                         meta={"doc": doc_id, "practice": doc.get("practice"), "status": doc["status"]})
         return {"ok": True, "deleted": True, "reversed": 0}
@@ -1780,8 +1785,8 @@ async def adm_restore_doc(doc_id: str, user: dict = Depends(require_superadmin))
 
 
 @wh_admin_router.get("/docs/{doc_id}/file")
-async def adm_file(doc_id: str):
-    return await _file_response(doc_id)
+async def adm_file(doc_id: str, page: int = 1):
+    return await _file_response(doc_id, page)
 
 
 @wh_admin_router.get("/movements")
