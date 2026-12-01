@@ -185,9 +185,14 @@ export default function Header() {
 
     return (
         <>
+            {/* Solid white on phones, frosted glass from tablets up (Dec 2026).
+                A backdrop blur on a sticky, full-width header re-blurs the page
+                behind it on every repaint and scroll — on budget Android phones
+                that was the bulk of each tap's "next paint" time, and Search
+                Console flagged 162 mobile URLs for INP over 200 ms. */}
             <header
                 data-testid="site-header"
-                className={`hdr sticky top-0 z-40 border-b border-[#002B5C]/10 bg-[#FFFFFF]/85 backdrop-blur-xl ${scrolled || mobileOpen || searchOpen ? "is-solid" : ""}`}
+                className={`hdr sticky top-0 z-40 border-b border-[#002B5C]/10 bg-white md:bg-[#FFFFFF]/85 md:backdrop-blur-xl ${scrolled || mobileOpen || searchOpen ? "is-solid" : ""}`}
             >
                 <div className="flex items-center justify-between gap-4 px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 h-20">
                     <Link

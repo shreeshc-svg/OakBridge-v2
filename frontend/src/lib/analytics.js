@@ -94,6 +94,15 @@ export function startAnalytics() {
              * where checkout leaks.
              */
             disable_session_recording: !allowReplay,
+            /*
+             * INP (Dec 2026): Search Console flagged 162 mobile URLs for slow
+             * taps. These two load extra scripts that hook every click and
+             * every DOM change, and nothing in this site uses them — no
+             * PostHog survey is shown, no dead-click report is read. Page
+             * views, our own events, autocapture and (consented) replay stay.
+             */
+            capture_dead_clicks: false,
+            disable_surveys: true,
             session_recording: {
                 maskAllInputs: true,
                 maskTextSelector: "*",
