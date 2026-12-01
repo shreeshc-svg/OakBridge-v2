@@ -103,7 +103,9 @@ SECTION_PATHS: dict[str, set[str]] = {
     "dashboard": {"stats", "roles", "search-logs", "search-learning"},
     "books": {"books", "book-formats", "categories", "uploads", "apply-book-specs", "apply-release-order",
               # Admin → Catalogue → Reviews and endorsements (reviews_admin.py).
-              "book-reviews"},
+              "book-reviews",
+              # "Add to catalogue" on the book form (catalogues.py).
+              "book-catalogues"},
     # `uploads` is shared with books and authors: the hamper form posts its
     # photography to the same image endpoint, and without it the picker 403s.
     "hampers": {"hampers", "hampers-copy-defaults", "uploads", "settings"},
@@ -136,8 +138,8 @@ SECTION_PATHS: dict[str, set[str]] = {
     "media": {"media", "uploads"},
     "media-gallery": {"collections", "media", "uploads"},
     "pages": {"site-content", "collections", "settings", "media", "uploads",
-              # Website → Reading lists (reading_lists.py).
-              "reading-lists"},
+              # Website → Reading lists (reading_lists.py) and Catalogues (catalogues.py).
+              "reading-lists", "catalogues"},
     "navigation": {"site-content", "collections"},
     "ebooks": {"site-content"},
     "page-bookstore": {"settings", "books"},

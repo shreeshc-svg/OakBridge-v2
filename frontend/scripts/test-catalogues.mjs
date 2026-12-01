@@ -1,0 +1,20 @@
+/* Catalogues wiring (Dec 2026). Run: node scripts/test-catalogues.mjs */
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const code = (f) => readFileSync(join(ROOT, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+let failed = 0;
+const check = (c, l) => { console.log((c ? "ok   " : "FAIL ") + l); if (!c) failed++; };
+const app = code("src/App.js");
+check(/path="\/catalogues" element=\{<Catalogues \/>\}/.test(app) && /path="pages\/catalogues" element=\{lazyPage\(AdminCatalogues\)\}/.test(app), "public page + Website → Catalogues");
+check(/"\/catalogues"/.test(code("scripts/prerender.js")) && /\/catalogues/.test(code("src/components/Footer.jsx")) && /to="\/catalogues"/.test(code("src/pages/Catalog.jsx")), "prerendered; linked from the footer and the bookstore");
+const pub = code("src/pages/Catalogues.jsx");
+check(/useBootState\("catalogues:list", null\)/.test(pub) && /\/catalogues\/\$\{encodeURIComponent\(c\.slug\)\}\/download/.test(pub), "boot state; Download goes through the counting endpoint (no form)");
+const adm = code("src/pages/admin/AdminCatalogues.jsx");
+check(/\/upload`, fd/.test(adm) && /Use this as the book list/.test(adm) && /\/build`\)/.test(adm), "upload -> what's inside -> use as list -> rebuild");
+check(/window\.confirm\(`Make the \$\{label\.toLowerCase\(\)\} the one customers download\?`\)/.test(adm) && /isSuperadmin\(user\?\.role\) && \(/.test(adm), "going live is confirmed; delete is super admin only");
+const bf = code("src/pages/admin/AdminBooks.jsx");
+check(/<BookCatalogues bookId=\{initial\?\.id\}/.test(bf) && /saveBookCatalogues\(savedId, catRows\.current\)/.test(bf) && /savedId = created\?\.id/.test(bf), "book form: Add to catalogue, saved after the book (new books too)");
+console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");
+process.exit(failed ? 1 : 0);

@@ -25,6 +25,7 @@ const DEFAULT_COLUMNS = [
             { to: "/books?category=academic", label: "Academic" },
             { to: "/books?category=bgr", label: "Business & General" },
             { to: "/books", label: "All Titles" },
+            { to: "/catalogues", label: "Catalogues (PDF)" },
         ],
     },
     {

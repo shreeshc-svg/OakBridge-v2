@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import BookCatalogues, { saveBookCatalogues } from "../../components/admin/BookCatalogues";
 import { mediaUrl, fetchCollection, fetchSettings,
     adminUploadBookPreview,
     adminRemoveBookPreview,
@@ -791,6 +792,8 @@ function EbookManager({ bookId, hasEbook, filename, onChange }) {
 }
 
 function BookForm({ initial, categories, onClose, onSaved }) {
+    // "Add to catalogue" choices, saved after the book (components/admin/BookCatalogues.jsx).
+    const catRows = useRef([]);
     const [form, setForm] = useState({ ...BLANK, ...(initial || {}) });
     // One stock number: with the warehouse live, a book's stock is its shelf
     // count and is changed only in Warehouse → Inventory (the server refuses
@@ -897,12 +900,20 @@ function BookForm({ initial, categories, onClose, onSaved }) {
                     stock: v.stock === "" || v.stock == null ? null : Number(v.stock),
                 })),
             };
+            let savedId = initial?.id;
             if (isEdit) {
                 await adminUpdateBook(initial.id, payload);
                 toast.success("Book updated.");
             } else {
-                await adminCreateBook(payload);
+                const created = await adminCreateBook(payload);
+                savedId = created?.id;
                 toast.success("Book created.");
+            }
+            try {
+                const changed = await saveBookCatalogues(savedId, catRows.current);
+                if (changed.length) toast.success(`Catalogue updated: ${changed.join(", ")} — press Rebuild in Website → Catalogues for the new PDF.`);
+            } catch (e) {
+                toast.error(`Book saved, but the catalogue choice wasn't: ${formatApiError(e)}`);
             }
             onSaved();
             onClose();
@@ -1436,6 +1447,8 @@ function BookForm({ initial, categories, onClose, onSaved }) {
                         <p className="mt-1">Selling this title as Paperback and Hardback? Create the book first, then open it again to add formats.</p>
                     </div>
                 )}
+
+                <BookCatalogues bookId={initial?.id} category={form.category} onChange={(rows) => { catRows.current = rows; }} />
 
                 <div className="mt-8 flex justify-end gap-3">
                     <button

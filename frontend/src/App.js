@@ -11,6 +11,7 @@ import Cart from "@/pages/Cart";
 import Wishlist from "@/pages/Wishlist";
 import ReadingList from "@/pages/ReadingList";
 import ReadingLists from "@/pages/ReadingLists";
+import Catalogues from "@/pages/Catalogues";
 import Checkout from "@/pages/Checkout";
 import OrderConfirmation from "@/pages/OrderConfirmation";
 import About from "@/pages/About";
@@ -66,6 +67,7 @@ const AdminEmails = lazy(() => import("@/pages/admin/AdminEmails"));
 const AdminWishlists = lazy(() => import("@/pages/admin/AdminWishlists"));
 const AdminReviews = lazy(() => import("@/pages/admin/AdminReviews"));
 const AdminReadingLists = lazy(() => import("@/pages/admin/AdminReadingLists"));
+const AdminCatalogues = lazy(() => import("@/pages/admin/AdminCatalogues"));
 const WarehouseApp = lazy(() => import("@/pages/warehouse/WarehouseApp"));
 const HrmApp = lazy(() => import("@/pages/hrm/HrmApp"));
 const AdminSubmissions = lazy(() => import("@/pages/admin/AdminSubmissions"));
@@ -172,6 +174,7 @@ function App() {
                                 <Route path="/unsubscribe" element={<Unsubscribe />} />
                                 <Route path="/subscribe/confirm" element={<SubscribeConfirm />} />
                                 <Route path="/reading-lists" element={<ReadingLists />} />
+                                <Route path="/catalogues" element={<Catalogues />} />
                                 <Route path="/reading-lists/:slug" element={<ReadingList />} />
                                 <Route path="/authors" element={<Authors />} />
                                 <Route path="/authors/:id" element={<Authors />} />
@@ -311,6 +314,7 @@ function App() {
                                 <Route path="audit" element={lazyPage(AdminAudit)} />
                                 <Route path="pages" element={lazyPage(AdminPages)} />
                                 <Route path="pages/reading-lists" element={lazyPage(AdminReadingLists)} />
+                                <Route path="pages/catalogues" element={lazyPage(AdminCatalogues)} />
                                 <Route path="navigation" element={lazyPage(AdminNavigation)} />
                                 <Route path="media" element={lazyPage(AdminMedia)} />
                                 <Route path="ebooks" element={lazyPage(AdminEbooks)} />

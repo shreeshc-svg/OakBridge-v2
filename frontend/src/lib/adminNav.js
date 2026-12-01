@@ -55,6 +55,7 @@ export const ADMIN_NAV = [
     // `end`: Reading lists lives at /admin/pages/reading-lists (Pages permission).
     { to: "/admin/pages", end: true, label: "Pages", icon: LayoutTemplate },
     { to: "/admin/pages/reading-lists", label: "Reading lists", icon: ListChecks },
+    { to: "/admin/pages/catalogues", label: "Catalogues", icon: FileText },
     { to: "/admin/page-bookstore", label: "Bookstore Page", icon: LayoutTemplate },
     { to: "/admin/page-book", label: "Book Page", icon: BookOpen },
     { to: "/admin/navigation", label: "Navigation", icon: Navigation },
@@ -109,7 +110,7 @@ export const NAV_GROUPS = [
     { key: "orders", label: "Orders & Stock", icon: ShoppingBag, items: ["/admin/orders", "/admin/inventory", "/admin/warehouse"] },
     { key: "catalogue", label: "Catalogue", icon: Library, items: ["/admin/books", "/admin/books/reviews", "/admin/ebooks", "/admin/packs", "/admin/hampers", "/admin/authors"] },
     { key: "marketing", label: "Marketing", icon: Megaphone, items: ["/admin/marketing", "/admin/marketing/emails", "/admin/marketing/wishlists", "/admin/whatsapp", "/admin/coupons", "/admin/waitlists"] },
-    { key: "website", label: "Website", icon: Globe, items: ["/admin/pages", "/admin/pages/reading-lists", "/admin/page-bookstore", "/admin/page-book", "/admin/navigation", "/admin/media", "/admin/media-gallery", "/admin/careers", "/admin/legal"] },
+    { key: "website", label: "Website", icon: Globe, items: ["/admin/pages", "/admin/pages/reading-lists", "/admin/pages/catalogues", "/admin/page-bookstore", "/admin/page-book", "/admin/navigation", "/admin/media", "/admin/media-gallery", "/admin/careers", "/admin/legal"] },
     { key: "inbox", label: "Inbox", icon: Inbox, items: ["/admin/messages", "/admin/submissions", "/admin/spam"] },
     { key: "admin", label: "Admin", icon: Settings, items: ["/admin/audit", "/admin/settings"] },
 ];

@@ -724,6 +724,10 @@ export default function Catalog() {
                             {heroCat?.description || site.plp_hero_body ||
                                 "Browse authoritative reference titles, legal commentaries, curated thematic works and scholarly editions from Oakbridge Publishing — all in one place."}
                         </p>
+                        {/* PDF catalogues (Dec 2026; backend/catalogues.py). */}
+                        <Link to="/catalogues" data-testid="plp-catalogues-link" className="mt-4 inline-flex items-center gap-2 text-xs md:text-sm text-white/80 hover:text-[#F59E0B] border-b border-white/30 pb-0.5 fade-up" style={{ animationDelay: "190ms" }}>
+                            📄 Download our catalogues (PDF)
+                        </Link>
                         {/* Editable in Admin → Pages → Bookstore. These were hardcoded
                             ("230+ titles"), which went stale the moment the catalogue
                             changed size. Clear a value to drop that stat. */}

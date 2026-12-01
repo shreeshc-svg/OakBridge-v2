@@ -840,7 +840,7 @@ SITE_URL = (os.environ.get("SITE_URL") or "https://www.oakbridge.in").rstrip("/"
 # /media and /cookie-policy were all live and all absent for exactly that reason.
 _SITEMAP_STATIC_PATHS = [
     "/", "/books", "/authors", "/events", "/about", "/contact",
-    "/submissions", "/academy", "/digital-solutions", "/what-we-do", "/ebooks",
+    "/submissions", "/academy", "/digital-solutions", "/what-we-do", "/ebooks", "/catalogues",
     # The three detail pages are listed one by one rather than derived: the
     # prerenderer keeps an identical hardcoded list and sanity-check #7 compares
     # the two, so a slug added in Admin needs adding in both places or it ships
@@ -2221,6 +2221,10 @@ app.include_router(reviews_admin_router)
 from reading_lists import admin_router as reading_lists_admin_router, public_router as reading_lists_router  # noqa: E402
 app.include_router(reading_lists_router)
 app.include_router(reading_lists_admin_router)
+from catalogues import admin_router as catalogues_admin_router, book_router as catalogues_book_router, public_router as catalogues_router  # noqa: E402
+app.include_router(catalogues_router)
+app.include_router(catalogues_admin_router)
+app.include_router(catalogues_book_router)
 from warehouse import wh_router, wh_admin_router  # noqa: E402
 app.include_router(inventory_router)
 app.include_router(wh_router)
