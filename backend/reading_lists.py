@@ -101,10 +101,22 @@ async def ensure_seed() -> int:
 
 @public_router.get("/reading-lists")
 async def lists_index():
+    """Tiles for /reading-lists: each list with up to 4 covers (books a reader
+    can buy first) and the lowest price — "from ₹316" — so the index sells
+    the shelf instead of just naming it (Dec 2026 redesign)."""
     await ensure_seed()
+    lists = await db.reading_lists.find({"enabled": True, "deleted": {"$ne": True}}, {"_id": 0}).sort("order", 1).to_list(100)
+    ids = list({i for r in lists for i in (r.get("book_ids") or [])})
+    docs = await db.books.find({"id": {"$in": ids}, "enabled": {"$ne": False}},
+                               {"_id": 0, "id": 1, "title": 1, "cover_image": 1, "price": 1, "stock": 1, "coming_soon": 1, "pod": 1}).to_list(len(ids) or 1)
     out = []
-    async for r in db.reading_lists.find({"enabled": True}, {"_id": 0}).sort("order", 1):
-        out.append({k: r.get(k) for k in ("slug", "title", "heading", "intro")} | {"count": len(r.get("book_ids") or [])})
+    for r in lists:
+        books = order_books(r.get("book_ids") or [], docs)
+        prices = [float(b["price"]) for b in books if buyable(b) and isinstance(b.get("price"), (int, float)) and b["price"] > 0]
+        out.append({k: r.get(k) for k in ("slug", "title", "heading", "intro")} | {
+            "count": len(books),
+            "covers": [{"id": b["id"], "title": b.get("title", ""), "cover": b["cover_image"]} for b in books if b.get("cover_image")][:4],
+            "from_price": min(prices) if prices else None})
     return out
 
 

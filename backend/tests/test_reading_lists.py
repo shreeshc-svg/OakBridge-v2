@@ -94,7 +94,12 @@ async def main():
     RL._seeded = False
     await RL.ensure_seed()
     check((await db.reading_lists.find_one({"slug": "uppsc-mains"}))["intro"] == "Edited by admin", "an admin's edit is never overwritten by the seed")
+    await db.books.insert_one({"id": "1e03e80a-3faa-403a-a342-0e8e3cdeb7be", "title": "In-House Matters", "cover_image": "/c/ih.jpg", "price": 636, "stock": 5})
+    await db.books.insert_one({"id": "1418edcd-1d96-4722-aa74-4529c7c50d7f", "title": "CLR", "cover_image": "/c/clr.jpg", "price": 3840, "stock": 0})
     idx = await RL.lists_index()
+    ih = idx[0]
+    check(ih["count"] == 2 and ih["from_price"] == 636 and [c["id"] for c in ih["covers"]] == ["1e03e80a-3faa-403a-a342-0e8e3cdeb7be", "1418edcd-1d96-4722-aa74-4529c7c50d7f"],
+          f"index tiles: covers (buyable first) and the lowest price a reader can buy at ({ih['count']}, {ih['from_price']})")
     check([l["slug"] for l in idx] == ["in-house-counsel", "dpdp-data-protection", "commercial-contracts", "uppsc-mains"], "index in order")
     await db.books.insert_one({"id": "b1", "title": "A", "stock": 3})
     await db.books.insert_one({"id": "b2", "title": "B", "stock": 0})
