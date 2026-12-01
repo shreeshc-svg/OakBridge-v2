@@ -46,6 +46,10 @@ check(r[1]["status"] == "unsure" and r[1]["book_id"] == "kk" and r[1]["price_dif
 check(r[2]["status"] == "unsure" and r[2]["book_id"] is None and set(r[2]["candidates"]) == {"m1", "m2"},
       "two books by one author at one price -> unsure, both offered")
 check(r[3]["status"] == "missing", "nobody matching -> not on the website")
+g = cc.match_tiles([{"authors": "Dr K K Khandelwalmy", "price": 995.0}, {"authors": "DDhana Madhri", "price": 1.0}],
+                   books + [{"id": "dg", "author": "Dhana Madhri Guruswamy", "original_price": 425}])
+check(g[0]["book_id"] == "kk" and g[0]["status"] == "matched" and g[1]["book_id"] == "dg",
+      "letters glued on by the PDF ('Khandelwalmy', 'DDhana') still match")
 if HAVE_PDF:
     red = Image.new("RGB", (60, 90), (200, 30, 30))
     blue = Image.new("RGB", (60, 90), (20, 40, 200))
@@ -55,6 +59,9 @@ if HAVE_PDF:
     r2 = cc.match_tiles([{"authors": "Raju Z. Moray", "price": 495.0, "image": blue.copy()}], books,
                         cover_hash=lambda b: cc.dhash(blue if b["id"] == "m2" else red))
     check(r2[0]["status"] == "matched" and r2[0]["book_id"] == "m2", "a tie is broken by the cover picture")
+    r3 = cc.match_tiles([{"authors": "", "price": 495.0, "image": blue.copy()}], books,
+                        cover_hash=lambda b: cc.dhash(blue if b["id"] == "m1" else red))
+    check(r3[0]["status"] == "matched" and r3[0]["book_id"] == "m1", "a tile with no author text: matched by MRP + cover picture")
 
 if HAVE_PDF:
     print("-- build, then read back --")
@@ -160,6 +167,10 @@ async def main():
         check(False, "can't go live without a file")
     except HTTPException as e:
         check(e.status_code == 409, "can't make a version live before it exists")
+    await C.adm_update(c["id"], C.CatBody(kind="general"), ADMIN)
+    g2 = await db.catalogues.find_one({"id": c["id"]})
+    check(g2["kind"] == "general" and [x["key"] for x in g2["sections"]] == ["all"] and {i["section"] for i in g2["items"]} == {"all"},
+          "changing the type brings its sections; books move into them")
     check(await C.public_list() == [], "hidden / no PDF -> not listed publicly")
     await db.catalogues.update_one({"id": c["id"]}, {"$set": {"enabled": True, "uploaded": {"path": "oakbridge/catalogues/x/law.pdf", "size": 10}}})
     pub = await C.public_list()

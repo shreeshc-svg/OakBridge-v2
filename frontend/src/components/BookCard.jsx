@@ -496,7 +496,9 @@ export default function BookCard({ book, index = 0, compact = false, toEbook = f
                      * wider control than it looks.
                      */
                     <span className="inline-flex items-center gap-3">
-                    <WishlistHeart book={book} size={compact ? 14 : 16} className="-m-1.5 p-1.5" />
+                    {/* Padding out, margin back in (like Add): a ~36–40px thumb
+                        target on phones without moving the price row. */}
+                    <WishlistHeart book={book} size={compact ? 14 : 16} className="-m-2.5 p-2.5" />
                     <button
                         onClick={() => addItem(book)}
                         data-testid={`${preorder.active ? "preorder" : pod ? "pod" : "add-to-cart"}-${book.id}`}

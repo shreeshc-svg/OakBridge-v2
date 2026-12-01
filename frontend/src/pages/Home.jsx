@@ -19,9 +19,11 @@ import {
     fetchSettings,
     fetchCollection,
     mediaUrl,
+    api,
 } from "../lib/api";
 import { responsiveImage } from "../lib/img";
-import { hiddenSet, resolveSectionOrder, HOME_DEFAULT_ORDER } from "../lib/sections";
+import { hiddenSet, resolveSectionOrder, HOME_DEFAULT_ORDER, HOME_ANCHORS } from "../lib/sections";
+import ReadingListCard from "../components/ReadingListCard";
 import EbookCta from "../components/EbookCta";
 import HeroFullscreen, { parseIst } from "../components/HeroFullscreen";
 import HeroBento from "../components/HeroBento";
@@ -222,6 +224,9 @@ export default function Home() {
     const [testimonials, setTestimonials] = useBootState("home:testimonials", []);
     const [stores, setStores] = useBootState("home:stores", []);
     const [heroSlides, setHeroSlides] = useBootState("home:heroSlides", []);
+    // Reading lists on the homepage (Dec 2026): on phones the menu hides behind
+    // the hamburger, so most visitors never saw them. Boot state: prerendered.
+    const [rlists, setRlists] = useBootState("home:rlists", []);
     /*
      * Which business descriptions are expanded, on mobile only.
      *
@@ -239,6 +244,7 @@ export default function Home() {
         fetchBestsellers(12).then(setBestsellers).catch(() => {});
         fetchSettings().then(setSettings).catch(() => {});
         fetchCollection("home_testimonials").then((d) => setTestimonials((d?.items || []).filter((t) => t && t.enabled !== false && t.quote))).catch(() => {});
+        api.get("/reading-lists").then((r) => setRlists(Array.isArray(r.data) ? r.data : [])).catch(() => {});
         fetchCollection("home_stores").then((d) => setStores((d?.items || []).filter((x) => x && x.enabled !== false && x.logo))).catch(() => {});
         // A slide with no image would render an empty coloured frame at the very
         // top of the site, so an unfinished row is dropped rather than reserved.
@@ -276,7 +282,7 @@ export default function Home() {
     const bestsellersEnabled = settings?.home_bestsellers_enabled !== false; // default on
     const bestsellersSpeed = Number(settings?.home_bestsellers_speed) || 40; // px/sec
     const hidden = hiddenSet(settings); // admin section show/hide
-    const homeOrder = resolveSectionOrder(HOME_DEFAULT_ORDER, settings?.home_section_order);
+    const homeOrder = resolveSectionOrder(HOME_DEFAULT_ORDER, settings?.home_section_order, [], HOME_ANCHORS);
     const homeOrd = (k) => { const i = homeOrder.indexOf(k); return i === -1 ? 99 : i; };
 
     /*
@@ -881,6 +887,32 @@ export default function Home() {
                     </div>
                 </div>
             </section>
+            )}
+
+            {/* ============== READING LISTS (Browse by need) ==============
+                Phones: one swipeable row (82% wide cards, snap), so four tall
+                cards don't push Bestsellers a screen and a half down. Laptops:
+                four across. Same card as /reading-lists. */}
+            {!hidden.has("home.reading_lists") && rlists.length > 0 && (
+                <section style={{ order: homeOrd("reading_lists") }} className="py-10 md:py-20 border-t border-[#E5E7EB]" data-testid="home-reading-lists">
+                    <div className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 flex items-end justify-between gap-4 mb-6 md:mb-10">
+                        <div>
+                            <div className="overline">Browse by need</div>
+                            <h2 className="font-serif text-3xl md:text-5xl text-[#002B5C] mt-2 leading-tight">Reading lists</h2>
+                        </div>
+                        <Link to="/reading-lists" className="hidden md:inline-flex items-center gap-1 text-sm font-medium border-b border-[#002B5C] pb-0.5 hover:text-[#CC0033] hover:border-[#CC0033]">
+                            All reading lists <ArrowUpRight size={14} strokeWidth={1.5} />
+                        </Link>
+                    </div>
+                    <div className="flex md:grid md:grid-cols-2 xl:grid-cols-4 gap-4 md:gap-6 overflow-x-auto md:overflow-visible snap-x snap-mandatory scroll-px-6 px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 pb-2 [scrollbar-width:none]">
+                        {rlists.map((l, i) => (
+                            <ReadingListCard key={l.slug} l={l} i={i} headingLevel={3} className="snap-start flex-shrink-0 w-[82%] sm:w-[60%] md:w-auto" />
+                        ))}
+                    </div>
+                    <div className="md:hidden px-6 mt-4">
+                        <Link to="/reading-lists" className="text-sm font-medium border-b border-[#002B5C] pb-0.5">All reading lists →</Link>
+                    </div>
+                </section>
             )}
 
             {/* ============== BESTSELLERS ============== */}

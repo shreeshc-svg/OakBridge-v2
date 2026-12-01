@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { Link } from "react-router-dom";
 import { UploadCloud, ArrowUp, ArrowDown, X, Plus, Eye, EyeOff, GripVertical } from "lucide-react";
 import { toast } from "sonner";
-import { SECTION_REGISTRY, resolveSectionOrder } from "../../lib/sections";
+import { SECTION_REGISTRY, resolveSectionOrder, HOME_ANCHORS } from "../../lib/sections";
 import {
     fetchSiteContent,
     adminSetSiteContent,
@@ -750,7 +750,8 @@ function SectionVisibility() {
                  * every row's position, the first Save after a release silently
                  * dragged the new section to the bottom of the page.
                  */
-                const resolved = resolveSectionOrder(rows.map((r) => r.bare), savedRaw, flagKeys);
+                // Same anchors as the homepage, so the panel shows what the site shows.
+                const resolved = resolveSectionOrder(rows.map((r) => r.bare), savedRaw, flagKeys, g.slug === "home" ? HOME_ANCHORS : {});
                 rows.sort((a, b) => resolved.indexOf(a.bare) - resolved.indexOf(b.bare));
                 return { slug: g.slug, label: g.page, rows: rows.map((r) => ({ ...r, hidden: hidden.has(r.key) })) };
             });

@@ -18,6 +18,7 @@ export const SECTION_REGISTRY = [
             { key: "home.imprints", label: "Imprints (Five Imprints)" },
             { key: "home.hot_off_press", label: "Hot Off the Press" },
             { key: "home.solutions", label: "Solutions" },
+            { key: "home.reading_lists", label: "Reading lists (Browse by need)" },
             { key: "home.bestsellers", label: "Bestsellers" },
             { key: "home.testimonials", label: "Testimonials" },
             { key: "home.manifesto", label: "Manifesto quote" },
@@ -89,6 +90,7 @@ export const HOME_DEFAULT_ORDER = [
     "imprints",
     "hot_off_press",
     "solutions",
+    "reading_lists",
     "bestsellers",
     "testimonials",
     "manifesto",
@@ -98,7 +100,15 @@ export const HOME_DEFAULT_ORDER = [
 // <slug>_section_order setting (bare keys, e.g. "imprints"). Returns the ordered
 // list of bare keys, appending any new/missing sections in their default order.
 // The legacy single "flagship" key expands to the provided flagshipKeys.
-export function resolveSectionOrder(defaultBareKeys, saved, flagshipKeys = []) {
+/*
+ * Where a section added later should land in an order saved BEFORE it existed,
+ * when "after its earlier neighbour in the defaults" would be wrong. Reading
+ * lists (Dec 2026) belong directly above Bestsellers; the live saved order puts
+ * Solutions near the bottom, so the default rule would have buried them there.
+ */
+export const HOME_ANCHORS = { reading_lists: { before: "bestsellers" } };
+
+export function resolveSectionOrder(defaultBareKeys, saved, flagshipKeys = [], anchors = {}) {
     const expand = (k) => (k === "flagship" && flagshipKeys.length ? flagshipKeys : [k]);
     const savedExp = (Array.isArray(saved) ? saved : []).flatMap(expand);
     const known = new Set(defaultBareKeys);
@@ -118,6 +128,11 @@ export function resolveSectionOrder(defaultBareKeys, saved, flagshipKeys = []) {
      */
     for (const key of defaultBareKeys) {
         if (order.includes(key)) continue;
+        const before = anchors[key]?.before;
+        if (before && order.includes(before)) {
+            order.splice(order.indexOf(before), 0, key);
+            continue;
+        }
         const want = defaultBareKeys.indexOf(key);
         // The nearest earlier default that survived into the saved order tells us
         // who this should sit after.

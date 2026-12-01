@@ -19,8 +19,11 @@ const nav = code("src/lib/adminNav.js");
 check(/to: "\/admin\/pages", end: true/.test(nav) && /to: "\/admin\/pages\/reading-lists", label: "Reading lists"/.test(nav), "Website → Reading lists; Pages doesn't light up there");
 const wl = code("src/pages/admin/AdminWishlists.jsx");
 check(/\["editions", "New editions"\]/.test(wl) && /window\.confirm\(`Email \$\{l\.waiting\}/.test(wl) && /l\.waiting > 0 && l\.buyable &&/.test(wl), "New editions: send is confirmed, only when on sale and someone is waiting");
-const idx = code("src/pages/ReadingLists.jsx");
+const idx = code("src/components/ReadingListCard.jsx") + code("src/pages/ReadingLists.jsx");
 check(/grid-cols-1 sm:grid-cols-2 xl:grid-cols-4/.test(idx) && /min-h-\[48px\]/.test(idx), "index: one column on phones, 48px tap target");
+const home = code("src/pages/Home.jsx");
+check(/useBootState\("home:rlists", \[\]\)/.test(home) && /order: homeOrd\("reading_lists"\)/.test(home) && /snap-x snap-mandatory/.test(home) && /w-\[82%\]/.test(home),
+      "homepage: reading lists (prerendered), a swipeable row on phones, 4 across on laptops");
 check(/line-clamp-2 break-words/.test(idx) && /line-clamp-3 break-words/.test(idx) && /h-44 sm:h-48/.test(idx), "covers in their own panel; text clamps (no overlap)");
 check(/useBootState\("rlists:index", null\)/.test(idx) && /l\.from_price/.test(idx), "boot state; 'from ₹' shown");
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");

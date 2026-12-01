@@ -252,6 +252,15 @@ async def adm_update(cid: str, body: CatBody, user: dict = Depends(require_admin
         upd["year"] = max(2000, min(int(body.year), 2100))
     if body.kind in KINDS:
         upd["kind"] = body.kind
+        cur = await _cat(cid)
+        if body.kind != cur.get("kind") and body.sections is None:
+            # A new type brings its own sections (Law & Tax has LAW / TAX /
+            # LAW SCHOOL; the others one grid). Books keep their place,
+            # moved into the new first section where theirs no longer exists.
+            secs = cc.DEFAULT_SECTIONS[body.kind]
+            keys = {x["key"] for x in secs}
+            upd["sections"] = secs
+            upd["items"] = [{**i, "section": i.get("section") if i.get("section") in keys else secs[0]["key"]} for i in cur.get("items") or []]
     if body.sections is not None:
         upd["sections"] = _clean_sections(body.sections)
     if body.enabled is not None:
@@ -278,11 +287,10 @@ async def _books_for_matching() -> list:
                                {"_id": 0, "id": 1, "title": 1, "author": 1, "price": 1, "original_price": 1, "cover_image": 1}).to_list(5000)
 
 
-@admin_router.post("/{cid}/upload")
-async def adm_upload(cid: str, file: UploadFile = File(...), user: dict = Depends(require_admin)):
-    c = await _cat(cid)
-    data = await read_limited(file, MAX_PDF, "Catalogue")
-    require_safe_pdf(data, "Catalogue")
+async def _read_and_store(c: dict, data: bytes, user: dict, store_file: bool, filename: str = "") -> dict:
+    """Read the PDF, match every tile to a book, keep tile thumbnails; with
+    store_file, also keep the PDF itself as the designer's version."""
+    cid = c["id"]
     labels = [s.get("label") for s in c.get("sections") or [] if s.get("label")]
     try:
         read = await asyncio.to_thread(cc.read_tiles, data, labels, True)
@@ -295,28 +303,30 @@ async def adm_upload(cid: str, file: UploadFile = File(...), user: dict = Depend
     def cover_hash(b):
         if b["id"] not in hashes:
             raw = _cover_bytes(b.get("cover_image") or "")
-            from PIL import Image
-            hashes[b["id"]] = cc.dhash(Image.open(io.BytesIO(raw))) if raw else None
+            try:
+                from PIL import Image
+                hashes[b["id"]] = cc.dhash(Image.open(io.BytesIO(raw))) if raw else None
+            except Exception:  # noqa: BLE001
+                hashes[b["id"]] = None
         return hashes[b["id"]]
 
     matches = await asyncio.to_thread(cc.match_tiles, read["tiles"], books, cover_hash)
     by_label = {(s.get("label") or "").upper(): s["key"] for s in c.get("sections") or []}
     base = f"{APP_NAME}/catalogues/{cid}"
-    name = f"{c['slug']}-designer.pdf"
-    stored = await asyncio.to_thread(put_object, f"{base}/{name}", data, "application/pdf")
-    thumb = await asyncio.to_thread(_thumb, data)
-    thumb_path = ""
-    if thumb:
-        thumb_path = (await asyncio.to_thread(put_object, f"{base}/cover-designer.jpg", thumb, "image/jpeg"))["path"]
+    upd: dict = {}
+    if store_file:
+        stored = await asyncio.to_thread(put_object, f"{base}/{c['slug']}-designer.pdf", data, "application/pdf")
+        thumb = await asyncio.to_thread(_thumb, data)
+        thumb_path = (await asyncio.to_thread(put_object, f"{base}/cover-designer.jpg", thumb, "image/jpeg"))["path"] if thumb else ""
+        upd["uploaded"] = {"path": stored["path"], "size": len(data), "pages": read["pages"], "at": _now(), "by": user.get("email", ""),
+                           "filename": (filename or "")[:120], "thumb_path": thumb_path}
     tiles = []
     for i, (t, m) in enumerate(zip(read["tiles"], matches)):
         tp = ""
         if t.get("image") is not None:
             b = io.BytesIO()
             try:
-                img = t["image"].convert("RGB")
-                img.thumbnail((120, 180))
-                img.save(b, "JPEG", quality=75)
+                t["image"].save(b, "JPEG", quality=75)
                 tp = (await asyncio.to_thread(put_object, f"{base}/tiles/{i}.jpg", b.getvalue(), "image/jpeg"))["path"]
             except Exception:  # noqa: BLE001
                 tp = ""
@@ -324,13 +334,31 @@ async def adm_upload(cid: str, file: UploadFile = File(...), user: dict = Depend
                       "section": by_label.get((t.get("section") or "").upper(), (c.get("sections") or [{"key": "all"}])[0]["key"]),
                       "thumb": _url(tp), **m})
     counts = {k: sum(1 for t in tiles if t["status"] == k) for k in ("matched", "unsure", "missing")}
-    upd = {"uploaded": {"path": stored["path"], "size": len(data), "pages": read["pages"], "at": _now(), "by": user.get("email", ""),
-                        "filename": (file.filename or "")[:120], "thumb_path": thumb_path},
-           "analysis": {"at": _now(), "tiles": tiles, "counts": counts}, "updated_at": _now()}
+    upd.update({"analysis": {"at": _now(), "tiles": tiles, "counts": counts}, "updated_at": _now()})
     await db.catalogues.update_one({"id": cid}, {"$set": upd})
-    await audit_log(db, "CATALOGUE_UPLOADED", email=user.get("email", ""), role=user.get("role", ""),
+    await audit_log(db, "CATALOGUE_UPLOADED" if store_file else "CATALOGUE_REREAD", email=user.get("email", ""), role=user.get("role", ""),
                     meta={"id": cid, "pages": read["pages"], "tiles": len(tiles), **counts})
     return {"ok": True, "pages": read["pages"], "tiles": len(tiles), "counts": counts}
+
+
+@admin_router.post("/{cid}/upload")
+async def adm_upload(cid: str, file: UploadFile = File(...), user: dict = Depends(require_admin)):
+    c = await _cat(cid)
+    data = await read_limited(file, MAX_PDF, "Catalogue")
+    require_safe_pdf(data, "Catalogue")
+    return await _read_and_store(c, data, user, True, file.filename or "")
+
+
+@admin_router.post("/{cid}/reread")
+async def adm_reread(cid: str, user: dict = Depends(require_admin)):
+    """Read the already-uploaded PDF again — after the type/sections change,
+    or when matching improves — without uploading it again."""
+    c = await _cat(cid)
+    path = (c.get("uploaded") or {}).get("path")
+    if not path:
+        raise HTTPException(status_code=409, detail="Upload the designer's PDF first.")
+    data, _ = await asyncio.to_thread(get_object, path)
+    return await _read_and_store(c, data, user, False)
 
 
 class Item(BaseModel):

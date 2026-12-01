@@ -102,6 +102,11 @@ function Detail({ id, onBack, onChanged }) {
                     <h2 className="font-serif text-3xl text-[#002B5C]">{c.title} {c.year}</h2>
                     {c.subtitle && <div className="text-sm text-[#4B5563]">{c.subtitle}</div>}
                 </div>
+                <label className="text-sm inline-flex items-center gap-2">Type
+                    <select value={c.kind} onChange={(e) => window.confirm("Change the type? Its sections change too (Law & Tax: LAW / TAX / LAW SCHOOL; others: one grid). Press Re-read afterwards.") && act(() => api.put(`/admin/catalogues/${id}`, { kind: e.target.value }), "Type changed")} className="border border-[#E5E7EB] px-2 py-1">
+                        <option value="law_tax">Law &amp; Tax</option><option value="academic">Academic</option><option value="general">Business &amp; General Reading</option>
+                    </select>
+                </label>
                 <label className="ml-auto inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={!!c.enabled} onChange={(e) => act(() => api.put(`/admin/catalogues/${id}`, { enabled: e.target.checked }), e.target.checked ? "Shown on /catalogues" : "Hidden")} /> Show on the site</label>
             </div>
 
@@ -136,7 +141,8 @@ function Detail({ id, onBack, onChanged }) {
                     <div className="flex flex-wrap items-center gap-3">
                         <b className="text-[#002B5C]">What&rsquo;s inside the designer&rsquo;s PDF</b>
                         <span className="text-xs text-[#6B7280]">{tiles.length} books read · {c.analysis.counts.matched} matched · {c.analysis.counts.unsure} to check · {c.analysis.counts.missing} not on the website</span>
-                        <button type="button" onClick={useReading} className="ml-auto bg-[#002B5C] text-white text-xs px-3 py-1.5">Use this as the book list</button>
+                        <button type="button" disabled={!!busy} onClick={() => act(() => api.post(`/admin/catalogues/${id}/reread`), "Read again")} className="ml-auto text-xs border border-[#002B5C] px-3 py-1.5 inline-flex items-center gap-1"><RefreshCw size={11} /> Re-read</button>
+                        <button type="button" onClick={useReading} className="bg-[#002B5C] text-white text-xs px-3 py-1.5">Use this as the book list</button>
                     </div>
                     <div className="mt-3 max-h-[560px] overflow-auto divide-y divide-[#F3F4F6]">
                         {tiles.map((t) => {

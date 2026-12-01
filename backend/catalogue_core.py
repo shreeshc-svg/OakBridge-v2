@@ -142,11 +142,22 @@ def name_tokens(s: str) -> set:
     return {w for w in s.split() if len(w) > 1 and w not in TITLE_WORDS}
 
 
+def _same_word(x: str, y: str) -> bool:
+    """Equal, or the same long word with a stray letter or two stuck on —
+    the PDF's text layer sometimes glues neighbouring glyphs on ("Khandelwalmy",
+    "DDhana" — seen in the Law & Tax catalogue, Dec 2026)."""
+    if x == y:
+        return True
+    short, long_ = sorted((x, y), key=len)
+    return len(short) >= 5 and len(long_) - len(short) <= 3 and (long_.startswith(short) or long_.endswith(short))
+
+
 def author_score(tile_authors: str, book_author: str) -> float:
     a, b = name_tokens(tile_authors), name_tokens(book_author)
     if not a or not b:
         return 0.0
-    return len(a & b) / max(1, min(len(a), len(b)))
+    hit = sum(1 for x in a if any(_same_word(x, y) for y in b))
+    return min(1.0, hit / max(1, min(len(a), len(b))))
 
 
 def mrp_of(book: dict) -> Optional[float]:
@@ -193,6 +204,22 @@ def match_tiles(tiles: list, books: list, cover_hash: Optional[Callable[[dict], 
         scored.sort(key=lambda x: -x[0])
         top = [s for s in scored if s[0] == scored[0][0]] if scored else []
         res = {"status": "missing", "book_id": None, "candidates": [s[2]["id"] for s in scored[:5]], "price_diff": None}
+        if not scored and cover_hash and t.get("image") is not None and t.get("price") is not None:
+            # No author text on the tile (a Hindi/English pair, a cover-only
+            # tile): the books at that MRP, compared by cover picture.
+            th = dhash(t["image"])
+            same_mrp = [b for b in books if mrp_of(b) is not None and abs(mrp_of(b) - t["price"]) < 1][:40]
+            ranked = sorted(((hamming(th, h), b) for b in same_mrp if th is not None and (h := cover_hash(b)) is not None), key=lambda x: x[0])
+            if ranked:
+                res["candidates"] = [b["id"] for _, b in ranked[:5]]
+                best = ranked[0][0]
+                clear = len(ranked) == 1 or ranked[1][0] - best >= 6
+                if best <= 10 and clear:
+                    res.update(status="matched", book_id=ranked[0][1]["id"])
+                elif best <= 16:
+                    res.update(status="unsure", book_id=ranked[0][1]["id"])
+            out.append(res)
+            continue
         if len(top) > 1 and cover_hash and t.get("image") is not None:
             th = dhash(t["image"])
             ranked = sorted(((hamming(th, h), s) for s in top if th is not None and (h := cover_hash(s[2])) is not None), key=lambda x: x[0])

@@ -94,6 +94,15 @@ check(eq(resolveSectionOrder(DEFAULTS, PLACED), PLACED),
 
 console.log("\n-- the ordinary cases --");
 check(eq(resolveSectionOrder(DEFAULTS, null), DEFAULTS), "no saved order at all -> the defaults");
+{
+    // Dec 2026: the live saved order (Solutions near the bottom) predates the
+    // reading lists; their anchor puts them straight above Bestsellers.
+    const live = ["hero_carousel", "hot_off_press", "stores", "bestsellers", "businesses", "gifting_banner", "imprints", "solutions", "manifesto", "testimonials"];
+    const { HOME_ANCHORS } = await import(pathToFileURL(SECTIONS).href);
+    const o = resolveSectionOrder(HOME_DEFAULT_ORDER, live, [], HOME_ANCHORS);
+    check(o.indexOf("reading_lists") === o.indexOf("bestsellers") - 1 && o.length === HOME_DEFAULT_ORDER.length,
+          "a new section with an anchor lands directly above it (reading lists above Bestsellers)");
+}
 check(eq(resolveSectionOrder(DEFAULTS, []), DEFAULTS), "an empty saved order -> the defaults");
 check(eq(resolveSectionOrder(DEFAULTS, "nonsense"), DEFAULTS), "a corrupt value -> the defaults");
 check(!resolveSectionOrder(DEFAULTS, [...SAVED_BEFORE, "deleted_section"]).includes("deleted_section"),
