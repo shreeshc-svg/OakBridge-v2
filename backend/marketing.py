@@ -3414,6 +3414,67 @@ async def adm_list_from_users(body: FromUsersBody, user: dict = Depends(require_
     return out
 
 
+class RenameBody(BaseModel):
+    name: str
+
+
+def _clean_list_name(name: str) -> str:
+    n = " ".join((name or "").split())[:80]
+    if len(n) < 2:
+        raise HTTPException(status_code=400, detail="Give it a name (at least 2 characters).")
+    return n
+
+
+async def _name_taken(name: str, except_list: Optional[str] = None) -> bool:
+    q = {"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}}
+    if except_list:
+        q["id"] = {"$ne": except_list}
+    return bool(await db.mk_lists.find_one(q, {"_id": 1}))
+
+
+@admin_router.patch("/lists/{lid}")
+async def adm_rename_list(lid: str, body: RenameBody, user: dict = Depends(require_admin)):
+    """Rename a list or segment (Dec 2026, record keeping). Campaigns and
+    contacts point at the list's id, so nothing else changes — except the
+    import that created it, whose list_name follows so the two records agree.
+    Contacts' consent `source` ("import: <name> …") is deliberately NOT
+    rewritten: it records what they were imported as, at the time."""
+    name = _clean_list_name(body.name)
+    lst = await db.mk_lists.find_one({"id": lid}, {"_id": 0, "name": 1})
+    if not lst:
+        raise HTTPException(status_code=404, detail="List not found")
+    if name == lst.get("name"):
+        return {"ok": True, "name": name}
+    if await _name_taken(name, lid):
+        raise HTTPException(status_code=409, detail=f"Another list is already called “{name}”.")
+    await db.mk_lists.update_one({"id": lid}, {"$set": {"name": name, "renamed_at": _iso(), "renamed_by": user.get("email", "")},
+                                               "$push": {"name_history": {"from": lst.get("name", ""), "to": name, "at": _iso(), "by": user.get("email", "")}}})
+    await db.mk_imports.update_many({"list_id": lid}, {"$set": {"list_name": name}})
+    await audit_log(db, "MARKETING_LIST_RENAMED", email=user.get("email", ""), role=user.get("role", ""),
+                    meta={"id": lid, "from": lst.get("name", ""), "to": name})
+    return {"ok": True, "name": name}
+
+
+@admin_router.patch("/imports/{iid}")
+async def adm_rename_import(iid: str, body: RenameBody, user: dict = Depends(require_admin)):
+    """Rename an import (the name its list gets). Pending: the list will be
+    created with the new name on approval. Approved: its list is renamed too."""
+    name = _clean_list_name(body.name)
+    d = await db.mk_imports.find_one({"id": iid}, {"_id": 0, "list_name": 1, "list_id": 1, "status": 1})
+    if not d:
+        raise HTTPException(status_code=404, detail="Import not found")
+    if d.get("status") == "approving":
+        raise HTTPException(status_code=409, detail="This import is being approved right now — rename its list afterwards.")
+    if d.get("list_id"):
+        return await adm_rename_list(d["list_id"], body, user)
+    if await _name_taken(name):
+        raise HTTPException(status_code=409, detail=f"A list is already called “{name}” — pick another name.")
+    await db.mk_imports.update_one({"id": iid}, {"$set": {"list_name": name}})
+    await audit_log(db, "MARKETING_IMPORT_RENAMED", email=user.get("email", ""), role=user.get("role", ""),
+                    meta={"id": iid, "from": d.get("list_name", ""), "to": name})
+    return {"ok": True, "name": name}
+
+
 @admin_router.delete("/lists/{lid}")
 async def adm_delete_list(lid: str):
     await db.mk_lists.delete_one({"id": lid})

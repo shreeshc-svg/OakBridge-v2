@@ -6,7 +6,7 @@ import {
     mkDeleteContact, mkLists, mkCreateList, mkCampaigns, mkNewCampaign, mkCampaign, mkSaveCampaign, mkDuplicate,
     mkAiGrowth, mkAiCampaign, mkAiDeliverability, mkListMembers, mkExportList, mkActivity,
     mkAudience, mkPreview, mkFieldCheck, mkPeopleSearch, mkRecipients, mkSendEmail, mkTemplates, mkNewTemplate, mkSaveTemplate, mkDeleteTemplate, mkUseTemplate, mkTemplatePreview, mkUploadEmailImage, mkExportCampaign, mkExportContacts, mkCleanup, mkGrowthFunnel, mkPartners, mkNewPartner, mkSavePartner, mkAutomations, mkSaveAutomations, mkAutomationsPreview, MERCHANT_FEED_URL, mkTestSend, mkSend, mkCampaignAction, mkReport, mkDismissAlert, mkSuppressionSync,
-    mkValidateEstimate, mkValidatePending, mkBulkContacts, mkBulkDeleteLists, mkBulkDeleteCampaigns, mkRenameCampaign, mkLearn, mkDisposableRefresh, mkSystemHealth, nlOverview, nlSave, nlDraftNow, nlApprove, nlSkip, fetchBooks, fetchCategories, mediaUrl, formatApiError,
+    mkValidateEstimate, mkValidatePending, mkBulkContacts, mkBulkDeleteLists, mkBulkDeleteCampaigns, mkRenameCampaign, mkRenameList, mkRenameImport, mkLearn, mkDisposableRefresh, mkSystemHealth, nlOverview, nlSave, nlDraftNow, nlApprove, nlSkip, fetchBooks, fetchCategories, mediaUrl, formatApiError,
 } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { isSuperadmin, canDelete } from "../../lib/rbac";
@@ -354,6 +354,18 @@ async function renameCampaign(id, current) {
     if (name === null || !name.trim() || name.trim() === current) return null;
     try { const r = await mkRenameCampaign(id, name.trim()); toast.success("Renamed."); return r.name; }
     catch (e) { toast.error(formatApiError(e)); return null; }
+}
+
+/** Rename a list / segment or an import (Dec 2026, record keeping). The
+ *  server refuses a name another list already has; renaming an approved
+ *  import renames its list. Returns the new name, or null. */
+async function renameThing(kind, id, current) {
+    const name = window.prompt(kind === "import" ? "Name for this import (its list gets this name)" : "List / segment name", current || "");
+    if (name === null || !name.trim() || name.trim() === current) return null;
+    try {
+        const r = kind === "import" ? await mkRenameImport(id, name.trim()) : await mkRenameList(id, name.trim());
+        toast.success("Renamed."); return r.name;
+    } catch (e) { toast.error(formatApiError(e)); return null; }
 }
 
 /** Delete (drafts) / archive (sent) campaigns, after one clear confirmation. */
@@ -1812,6 +1824,8 @@ function Lists() {
                                 <div className="flex-1 min-w-[12rem]"><button type="button" className="font-bold text-left text-[#002B5C] hover:underline" onClick={() => setViewing(l)} data-testid="mk-list-open">{l.name}</button> <span className="text-xs text-[#6B7280]">{l.kind}</span>
                                     <div className="text-xs text-[#4B5563]">{l.count ?? 0} contacts{l.kind === "static" ? ` · ${listReach(l)}` : ""}{l.rules?.length ? ` · ${l.rules.map((r) => r.type).join(" + ")}` : ""}</div></div>
                                 <button type="button" className="text-xs underline" onClick={() => setViewing(l)} data-testid="mk-list-view">View</button>
+                                <button type="button" className="text-xs underline inline-flex items-center gap-1" data-testid="mk-list-rename"
+                                    onClick={async () => { if (await renameThing("list", l.id, l.name)) load(); }}><Pencil size={12} />Rename</button>
                                 <ExportButtons onExport={(fmt) => mkExportList(l.id, fmt)} label="Export" testid="mk-list-export" />
                                 {l.kind === "static" && <button type="button" className="text-xs underline" onClick={() => reverify(l.id)}>Re-verify</button>}
                                 {canDelete(user) && <button type="button" aria-label="Delete list" onClick={() => delLists([l.id])}><Trash2 size={14} className="text-[#CC0033]" /></button>}
@@ -2046,7 +2060,9 @@ function VerifyImport() {
                     <div className="font-serif text-lg text-[#002B5C]">Imports waiting for approval ({pending.length})</div>
                     {pending.map((imp) => (
                         <div key={imp.id} className="border border-[#E5E7EB] p-3 text-sm space-y-1" data-testid="mk-pending-import">
-                            <div className="font-medium text-[#002B5C]">“{imp.list_name}” — {imp.would_save} contact(s)</div>
+                            <div className="font-medium text-[#002B5C] flex flex-wrap items-center gap-2">“{imp.list_name}” — {imp.would_save} contact(s)
+                                <button type="button" className="text-xs underline font-normal inline-flex items-center gap-1" data-testid="mk-import-rename"
+                                    onClick={async () => { if (await renameThing("import", imp.id, imp.list_name)) loadPending(); }}><Pencil size={12} />Rename</button></div>
                             <div className="text-xs text-[#4B5563]">
                                 {imp.audience === "known" ? "Known clients/customers → can receive marketing emails" : "Not known to us → one permission email only"}
                                 {" · "}uploaded by {imp.by} · {imp.file} · {new Date(imp.at).toLocaleString()}
