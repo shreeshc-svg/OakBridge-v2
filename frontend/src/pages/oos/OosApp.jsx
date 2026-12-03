@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ListChecks, KanbanSquare, Truck, Printer, Settings2 } from "lucide-react";
+import { ArrowLeft, ListChecks, KanbanSquare, Truck, Printer, Settings2, BarChart3 } from "lucide-react";
 import NoIndex from "../../components/NoIndex";
 import { useAuth } from "../../context/AuthContext";
 import { oos } from "../../lib/oos";
@@ -11,6 +11,7 @@ import OosTitle from "./OosTitle";
 import OosDispatch from "./OosDispatch";
 import OosReprints from "./OosReprints";
 import OosSettings from "./OosSettings";
+import OosReports from "./OosReports";
 
 /**
  * OakBridge Operations System (Dec 2026; backend/oos.py).
@@ -64,11 +65,13 @@ export default function OosApp() {
 
     const a = me.areas || {};
     const seesDispatch = ["sales", "fulfilment", "management"].some((k) => a[k] && a[k] !== "none");
+    const seesReports = me.superadmin || ["view", "update"].includes(a.management);
     const tabs = [
         ["tasks", "My tasks", ListChecks],
         ["pipeline", "Pipeline", KanbanSquare],
         ...(seesDispatch ? [["dispatch", "Dispatch", Truck]] : []),
         ["reprints", "Reprints", Printer],
+        ...(seesReports ? [["reports", "Reports", BarChart3]] : []),
         ...(me.superadmin ? [["settings", "Settings", Settings2]] : []),
     ];
     const due = (me.counts?.overdue || 0) + (me.counts?.today || 0);
@@ -107,6 +110,7 @@ export default function OosApp() {
                     : view === "pipeline" ? <OosPipeline {...shared} />
                     : view === "dispatch" && seesDispatch ? <OosDispatch {...shared} />
                     : view === "reprints" ? <OosReprints {...shared} />
+                    : view === "reports" && seesReports ? <OosReports {...shared} />
                     : view === "settings" && me.superadmin ? <OosSettings {...shared} />
                     : <OosTasks {...shared} />}
             </main>

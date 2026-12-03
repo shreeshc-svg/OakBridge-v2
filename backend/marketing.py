@@ -4506,6 +4506,9 @@ async def periodic() -> dict:
         dispatch("wh_tidy_drafts", dedupe=_now().strftime("%Y%m%d"))   # warehouse: archive drafts left 2+ days
         dispatch("hrm_daily", dedupe=_now().strftime("%Y%m%d"))        # HRM: finalise exits, delete old applications (DPDP)
         dispatch("search_learn", dedupe=_now().strftime("%Y%m%d"))     # search that learns: AI proposals for dead-end searches (search_learning.py)
+        ist = _now() + timedelta(hours=5, minutes=30)
+        if ist.hour >= 9:   # OOS: the 9 am task email + escalation (oos.daily runs once per IST date)
+            dispatch("oos_daily", dedupe="oos" + ist.strftime("%Y%m%d"))
     except Exception:  # noqa: BLE001
         log.warning("hrm: goals reminder tick failed", exc_info=True)
     return {"ok": True, "started": started}

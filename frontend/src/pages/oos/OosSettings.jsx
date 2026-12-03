@@ -90,6 +90,8 @@ export default function OosSettings({ meta, reloadMe }) {
                 </ul>
             </section>
 
+            <DailyEmail s={s} save={save} />
+
             <Stages meta={meta} s={s} people={people} onSave={(stages) => save({ stages }, "Stage settings saved.")} />
 
             {edit && <AccessSheet p={edit} meta={meta} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />}
@@ -167,5 +169,64 @@ function GoLive({ s, onClose, onDone }) {
             </label>
             <p className="text-xs text-[#6B7280]">You can switch back to Hidden or Trial at any time.</p>
         </Sheet>
+    );
+}
+
+/* R3: the 9 am email (each person's overdue + due-today tasks) and escalation
+   (tasks N+ days late → that person's manager in the HRM, or Management). Hidden
+   mode sends nothing; trial mode emails testers only. Preview shows exactly
+   who would get what today; "Send me a test" sends it all to you alone. */
+function DailyEmail({ s, save }) {
+    const [days, setDays] = useState(s.escalate_after);
+    const [plan, setPlan] = useState(null);
+    const [busy, setBusy] = useState(false);
+    useEffect(() => { setDays(s.escalate_after); }, [s.escalate_after]);
+    const preview = () => oos.dailyPreview().then(setPlan).catch((e) => toast.error(errText(e)));
+    const test = async () => {
+        setBusy(true);
+        try { const r = await oos.dailyTest(); toast.success(r.note || `Sent to you: ${r.sent.digest} task email(s), ${r.sent.escalations} escalation(s).`); }
+        catch (e) { toast.error(errText(e)); } finally { setBusy(false); }
+    };
+    const Toggle = ({ on, label, hint, onChange }) => (
+        <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
+            <input type="checkbox" className="w-5 h-5 mt-0.5 accent-[#002B5C]" checked={on} onChange={(e) => onChange(e.target.checked)} />
+            <span className="text-sm">{label}<span className="block text-xs text-[#6B7280]">{hint}</span></span>
+        </label>
+    );
+    return (
+        <section className="space-y-2">
+            <h2 className="text-sm font-medium text-[#002B5C]">Daily email (9 am)</h2>
+            <div className={`${card} p-3 space-y-2`}>
+                <Toggle on={s.digest} onChange={(v) => save({ digest: v })} label="Task email" hint="Each person gets their overdue and due-today tasks." />
+                <Toggle on={s.escalate} onChange={(v) => save({ escalate: v })} label="Escalate late work"
+                    hint="Tasks this many days late go to the person's manager (HRM), or to Management if they have none." />
+                {s.escalate && (
+                    <div className="flex items-center gap-2 pl-8">
+                        <input type="number" inputMode="numeric" min="1" max="30" value={days} onChange={(e) => setDays(e.target.value)} className={`${input} !w-20`} aria-label="Days late before escalating" />
+                        <span className="text-sm">days late</span>
+                        {Number(days) !== s.escalate_after && <button type="button" onClick={() => save({ escalate_after: Number(days) })} className={btnGhost}>Save</button>}
+                    </div>
+                )}
+                <p className="text-xs text-[#6B7280]">{s.mode === "hidden" ? "OOS is hidden, so no daily emails go out." : s.mode === "trial" ? "Trial: only testers get these." : "Live: everyone with access gets these."}
+                    {s.last_daily && ` Last run: ${s.last_daily}.`}</p>
+                <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={preview} className={btnGhost}>Preview today's emails</button>
+                    <button type="button" disabled={busy} onClick={test} className={btnGhost}>{busy ? "Sending…" : "Send me a test"}</button>
+                </div>
+                {plan && (
+                    <div className="text-sm space-y-2 border-t border-[#E5E7EB] pt-2">
+                        {plan.digest.length === 0 && plan.escalations.length === 0 && <p className="text-[#6B7280]">Nobody would get an email today.</p>}
+                        {plan.digest.map((d) => (
+                            <details key={`d-${d.email}`}><summary className="cursor-pointer min-h-[36px]">{d.name} — {d.tasks.length} task(s)</summary>
+                                <ul className="pl-5 list-disc text-xs text-[#4B5563]">{d.tasks.map((t) => <li key={t}>{t}</li>)}</ul></details>
+                        ))}
+                        {plan.escalations.map((d) => (
+                            <details key={`e-${d.email}`}><summary className="cursor-pointer min-h-[36px] text-[#A61B1B]">Escalation to {d.name} — {d.tasks.length}</summary>
+                                <ul className="pl-5 list-disc text-xs text-[#4B5563]">{d.tasks.map((t) => <li key={t}>{t}</li>)}</ul></details>
+                        ))}
+                    </div>
+                )}
+            </div>
+        </section>
     );
 }

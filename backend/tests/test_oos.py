@@ -371,7 +371,68 @@ async def run_r2():
     await oos.edition_alert_done(ne["id"], ravi)
     check((await db.oos_titles.find_one({"id": ne["id"]}))["edition_alert"] == "done", "marked sent")
 
+
+
+async def run_r3():
+    print("-- R3: daily email, escalation, reports (core) --")
+    T0 = date(2026, 12, 10)
+    ppl = {"a": {"id": "a", "name": "A", "manager_id": "m", "work_email": "a@x"}, "m": {"id": "m", "name": "M", "work_email": "m@x"},
+           "b": {"id": "b", "name": "B", "work_email": "b@x"}}
+    rows = [{"kind": "stage", "id": "t1", "title": "T1", "stage_label": "Design", "assignee_id": "a", "due": "2026-12-05", "urgency": "overdue"},
+            {"kind": "stage", "id": "t2", "title": "T2", "stage_label": "NBI", "assignee_id": "a", "due": "2026-12-10", "urgency": "today"},
+            {"kind": "stage", "id": "t3", "title": "T3", "stage_label": "Press", "assignee_id": "b", "due": "2026-12-12", "urgency": "week"},
+            {"kind": "stage", "id": "t4", "title": "T4", "stage_label": "Review", "assignee_id": None, "due": "2026-12-01", "urgency": "overdue"},
+            {"kind": "stage", "id": "t5", "title": "T5", "stage_label": "Listing", "assignee_id": "b", "due": "2026-12-09", "urgency": "overdue"}]
+    ok = lambda p: True
+    d = core.digests(rows, ppl, ok)
+    check([r["id"] for r in d["a"]] == ["t1", "t2"] and [r["id"] for r in d["b"]] == ["t5"], "task email: overdue + today only, per person")
+    check("b" not in core.digests(rows, ppl, lambda p: p["id"] != "b"), "people who can't open OOS get nothing")
+    e = core.escalations(rows, ppl, T0, 3, ok, ["m"])
+    check([r["id"] for r in e["m"]] == ["t1", "t4"] and e["m"][0]["days_late"] == 5, "5 days late → manager; unassigned → Management; 1 day late → not yet")
+    e2 = core.escalations(rows, ppl, T0, 1, ok, ["m"])
+    check(any(r["id"] == "t5" for r in e2["m"]), "no manager in HRM → Management")
+    check(core.escalations([{**rows[0], "assignee_id": "m"}], {**ppl, "m": {**ppl["m"]}}, T0, 3, ok, ["m"]) == {}, "nobody is escalated to about their own task")
+    titles = [{"status": "active", "current": "design", "stages": {"design": {"status": "active", "started_on": "2026-12-01", "due": "2026-12-05", "assignee_id": "a"},
+                                                                     "review": {"status": "done", "started_on": "2026-11-01", "done_on": "2026-11-21"}}},
+              {"status": "done", "completed_on": "2026-12-02", "stages": {"review": {"status": "done", "started_on": "2026-11-10", "done_on": "2026-11-20"}}}]
+    rep = core.report(titles, T0, core.stage_settings({}), ppl)
+    dz = next(x for x in rep["stages"] if x["key"] == "design")
+    rv = next(x for x in rep["stages"] if x["key"] == "review")
+    check(dz["now"] == 1 and dz["overdue"] == 1 and dz["avg_waiting"] == 9.0, "report: titles at a stage, late, days waiting")
+    check(rv["avg_took"] == 15.0 and rv["slow"] and rv["done_90d"] == 2, "report: how long a stage really took vs its 14-day target")
+    check(rep["people"][0] == {"id": "a", "name": "A", "open": 1, "overdue": 1} and rep["titles"] == {"active": 1, "done_90d": 1}, "report: per person, totals")
+
+    print("-- R3: API --")
+    sa = await ctx("sa", "superadmin")
+    ravi = await ctx("u1")
+    await expect(oos.reports(await ctx("u3")), 403, "reports: Management only")
+    check("stages" in await oos.reports(sa), "reports for super admin")
+    MAILS.clear()
+    await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"last_daily": None}})
+    t = await oos.titles_create(oos.TitleBody(title="Late book"), ravi)
+    await oos.stage_patch(t["id"], "proposal", oos.StagePatch(assignee_id="e1", due="2026-11-01"), ravi)
+    oos._last_sync = 0
+    pv = await oos.daily_preview(sa)
+    check(any(x["email"] == "ravi@x" for x in pv["digest"]), "preview: Ravi would get his task email")
+    check(any(x["email"] == "pankaj@x" for x in pv["escalations"]), "preview: escalation to Management (Ravi has no HRM manager)")
+    check(MAILS == [], "preview sends nothing")
+    r = await oos.daily_test(sa)
+    check(r["sent"]["digest"] >= 1 and all(m[0] == "sa@x" for m in MAILS), "test send goes to the super admin only")
+    MAILS.clear()
+    r = await oos.daily()
+    check(r.get("digest", 0) >= 1 and any(m[0] == "ravi@x" for m in MAILS) and any(m[0] == "pankaj@x" for m in MAILS), "9 am job sends")
+    MAILS.clear()
+    check((await oos.daily()).get("skipped") == "already ran today" and MAILS == [], "once a day only")
+    await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"last_daily": None, "mode": "hidden"}})
+    check((await oos.daily()).get("skipped") == "hidden" and MAILS == [], "hidden mode: no emails")
+    await oos.settings_put(oos.SettingsBody(mode="live", digest=False, escalate=False), sa)
+    await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"last_daily": None}})
+    check((await oos.daily()) == {"digest": 0, "escalations": 0} and MAILS == [], "both switched off: nothing sent")
+    await expect(oos.settings_put(oos.SettingsBody(escalate_after=0), sa), 400, "escalate-after must be 1–30")
+    await expect(oos.daily_preview(ravi), 403, "preview: super admin only")
+
 asyncio.run(run())
 asyncio.run(run_r2())
+asyncio.run(run_r3())
 print(f"\n{failed} FAILED" if failed else "\nALL PASSED")
 sys.exit(1 if failed else 0)

@@ -82,7 +82,11 @@ class Ctx:
 async def _settings() -> dict:
     d = await db.integrations.find_one({"key": SETTINGS_KEY}, {"_id": 0}) or {}
     return {"mode": d.get("mode") if d.get("mode") in core.MODES else "hidden", "testers": d.get("testers") or [],
-            "stages": d.get("stages") or {}, "went_live_at": d.get("went_live_at")}
+            "stages": d.get("stages") or {}, "went_live_at": d.get("went_live_at"),
+            # R3: the 9 am email and escalation (on unless switched off).
+            "digest": d.get("digest", True) is not False, "escalate": d.get("escalate", True) is not False,
+            "escalate_after": d.get("escalate_after") if isinstance(d.get("escalate_after"), int) and 1 <= d["escalate_after"] <= 30 else 3,
+            "last_daily": d.get("last_daily")}
 
 
 async def _ctx(user: dict) -> Ctx:
@@ -895,6 +899,9 @@ class SettingsBody(BaseModel):
     mode: Optional[str] = None
     testers: Optional[List[str]] = None
     stages: Optional[dict] = None
+    digest: Optional[bool] = None
+    escalate: Optional[bool] = None
+    escalate_after: Optional[int] = None
 
 
 @router.get("/settings")
@@ -916,6 +923,14 @@ async def settings_put(body: SettingsBody, c: Ctx = Depends(member_ctx)):
         upd["mode"] = body.mode
         if body.mode == "live" and c.settings["mode"] != "live":
             upd["went_live_at"] = _now()
+    if body.digest is not None:
+        upd["digest"] = bool(body.digest)
+    if body.escalate is not None:
+        upd["escalate"] = bool(body.escalate)
+    if body.escalate_after is not None:
+        if not 1 <= int(body.escalate_after) <= 30:
+            raise HTTPException(status_code=400, detail="Escalate after 1 to 30 days.")
+        upd["escalate_after"] = int(body.escalate_after)
     if body.testers is not None:
         upd["testers"] = [i for i in dict.fromkeys(body.testers) if _active_emp(c, i)][:100]
     if body.stages is not None:
@@ -932,7 +947,7 @@ async def settings_put(body: SettingsBody, c: Ctx = Depends(member_ctx)):
             clean[k] = o
         upd["stages"] = clean
     await db.integrations.update_one({"key": SETTINGS_KEY}, {"$set": upd}, upsert=True)
-    await _audit(c, "OOS_SETTINGS_SAVED", {k: v for k, v in upd.items() if k in ("mode", "testers")})
+    await _audit(c, "OOS_SETTINGS_SAVED", {k: v for k, v in upd.items() if k in ("mode", "testers", "digest", "escalate", "escalate_after")})
     return await settings_get(await _ctx(c.user))
 
 
@@ -975,3 +990,125 @@ async def access_put(employee_id: str, body: AccessBody, c: Ctx = Depends(member
                                    {"$set": {"employee_id": employee_id, "areas": areas, "updated_at": _now(), "updated_by": c.name}}, upsert=True)
     await _audit(c, "OOS_ACCESS_SET", {"employee": employee_id, "areas": areas})
     return {"ok": True, "areas": areas}
+
+
+# ------------------------------------------------ reports and 9 am email (R3) ---
+@router.get("/reports")
+async def reports(c: Ctx = Depends(member_ctx)):
+    _need(c.sa or c.can("management", "view"), "Reports are for Management.")
+    await sync_all()
+    titles = await db.oos_titles.find({"deleted": {"$ne": True}}, {"_id": 0, "status": 1, "current": 1, "stages": 1, "completed_on": 1}).to_list(5000)
+    return core.report(titles, _today(), core.stage_settings(c.settings["stages"]), c.people)
+
+
+def _task_html(rows: list, late: bool = False) -> str:
+    e = html.escape
+    items = []
+    for r in rows:
+        link = f"{SITE}/oos?v=dispatch" if r["kind"] == "dispatch" else f"{SITE}/oos?v=pipeline&t={r['id']}"
+        when = (f"{r['days_late']} days late" if late else
+                "overdue" if r["urgency"] == "overdue" else "due today")
+        who = f" · {e(r.get('assignee') or 'Unassigned')}" if late else ""
+        items.append(f"<li style='margin:0 0 8px'><a href='{link}' style='color:#002B5C'><b>{e(r['stage_label'])}</b> · {e(r['title'])}</a>"
+                     f" <span style='color:{'#A61B1B' if r['urgency'] == 'overdue' else '#8A5A00'}'>({when}{who})</span></li>")
+    return "<ul style='padding-left:18px'>" + "".join(items) + "</ul>"
+
+
+async def _daily_plan() -> dict:
+    """Who gets what in today's emails — used by the job and by the super
+    admin's preview, so the preview is exactly what will go out."""
+    import hrm
+    st = await _settings()
+    people = await hrm._people()
+    acc = await _access_map()
+
+    def may_email(p: dict) -> bool:
+        return bool(p.get("work_email")) and core.member(st["mode"], False, p, acc.get(p["id"]), st["testers"])
+
+    class _All:   # task rows for everyone, without a person's scope
+        pass
+    a = _All()
+    a.people, a.me, a.sa, a.access, a.settings = people, None, True, None, st
+    a.can = lambda area, need="update": True
+    rows = (await _task_rows(a, "all"))["tasks"]
+    today = _today()
+    digest = core.digests(rows, people, may_email) if st["digest"] else {}
+    managers = [pid for pid, p in people.items() if may_email(p) and core.can(acc.get(pid), "management", "update")]
+    esc = core.escalations(rows, people, today, st["escalate_after"], may_email, managers) if st["escalate"] else {}
+    return {"settings": st, "people": people, "digest": digest, "escalations": esc}
+
+
+@router.get("/daily-preview")
+async def daily_preview(c: Ctx = Depends(member_ctx)):
+    """Super admin: who would get the 9 am email today, and about what — nothing is sent."""
+    _need(c.sa, "Super admins only.")
+    plan = await _daily_plan()
+    pp = plan["people"]
+    return {"mode": plan["settings"]["mode"], "digest_on": plan["settings"]["digest"], "escalate_on": plan["settings"]["escalate"],
+            "escalate_after": plan["settings"]["escalate_after"], "last_daily": plan["settings"].get("last_daily"),
+            "digest": [{"name": pp[k].get("name", ""), "email": pp[k].get("work_email", ""), "tasks": [r["stage_label"] + " · " + r["title"] for r in v]}
+                       for k, v in plan["digest"].items()],
+            "escalations": [{"name": pp[k].get("name", ""), "email": pp[k].get("work_email", ""),
+                             "tasks": [f"{r['stage_label']} · {r['title']} ({r.get('assignee') or 'Unassigned'}, {r['days_late']} days late)" for r in v]}
+                            for k, v in plan["escalations"].items()]}
+
+
+async def _send_daily(plan: dict, only_to: Optional[str] = None) -> dict:
+    from emailer import send_email
+    pp = plan["people"]
+    sent = {"digest": 0, "escalations": 0}
+    for pid, rows in plan["digest"].items():
+        to = only_to or pp[pid]["work_email"]
+        n_late = sum(1 for r in rows if r["urgency"] == "overdue")
+        subj = f"OOS: {n_late} overdue, {len(rows) - n_late} due today" if n_late else f"OOS: {len(rows)} due today"
+        body = (f"<p>Good morning {html.escape(pp[pid].get('name', '').split(' ')[0])},</p><p>Your OOS tasks for today:</p>"
+                f"{_task_html(rows)}<p><a href='{SITE}/oos'>Open My tasks</a></p>")
+        if await send_email(to, subj + (f" (preview for {pp[pid].get('name', '')})" if only_to else ""), body):
+            sent["digest"] += 1
+    for pid, rows in plan["escalations"].items():
+        to = only_to or pp[pid]["work_email"]
+        body = (f"<p>These OOS tasks are {plan['settings']['escalate_after']}+ days late:</p>{_task_html(rows, late=True)}"
+                f"<p>Reassign or move the due date in <a href='{SITE}/oos'>OOS</a> if needed.</p>")
+        if await send_email(to, f"OOS: {len(rows)} task(s) running late in your team" + (f" (preview for {pp[pid].get('name', '')})" if only_to else ""), body):
+            sent["escalations"] += 1
+    return sent
+
+
+@router.post("/daily-test")
+async def daily_test(c: Ctx = Depends(member_ctx)):
+    """Super admin: send today's emails to MYSELF only, to see them."""
+    _need(c.sa, "Super admins only.")
+    if not c.user.get("email"):
+        raise HTTPException(status_code=400, detail="Your account has no email address.")
+    plan = await _daily_plan()
+    if not plan["digest"] and not plan["escalations"]:
+        return {"ok": True, "sent": {"digest": 0, "escalations": 0}, "note": "Nobody has anything overdue or due today."}
+    return {"ok": True, "sent": await _send_daily(plan, only_to=c.user["email"])}
+
+
+async def daily() -> dict:
+    """The 9 am job (marketing.periodic dispatches it after 09:00 IST). Once a
+    day, guaranteed by claiming the date in the settings first; then the
+    automatic steps run, then the emails go. Hidden mode sends nothing (only
+    super admins can open OOS then); trial mode emails testers only."""
+    await sync_all(force=True)
+    today = _today().isoformat()
+    claim = await db.integrations.update_one({"key": SETTINGS_KEY, "last_daily": {"$ne": today}}, {"$set": {"last_daily": today}})
+    if not claim.modified_count:
+        return {"skipped": "already ran today"}
+    plan = await _daily_plan()
+    if plan["settings"]["mode"] == "hidden":
+        return {"skipped": "hidden"}
+    sent = await _send_daily(plan)
+    await audit_log(db, "OOS_DAILY_EMAILS", email="system", role="system", meta=sent)
+    return sent
+
+
+try:
+    import jobs as _jobs
+
+    @_jobs.handler("oos_daily")
+    async def _job(p: dict) -> None:
+        await daily()
+except Exception:  # noqa: BLE001
+    pass

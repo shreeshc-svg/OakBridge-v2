@@ -369,3 +369,85 @@ def auto_step(key: str, t: dict, ctx: dict) -> Optional[dict]:
                 "note": ("Now " + " and ".join(bits) + ". " if bits else "") + ("Available — done automatically." if done else
                          "Kindle still needs ticking by hand." if "kindle" in formats else "")}
     return None
+
+
+# ------------------------------------------- daily email and reports (R3) ---
+def days_between(a: Optional[str], b: date) -> Optional[int]:
+    try:
+        return (b - date.fromisoformat(str(a)[:10])).days
+    except (TypeError, ValueError):
+        return None
+
+
+def digests(rows: list, people: dict, may_email) -> dict:
+    """{employee id: [tasks overdue or due today]} for the 9 am email — only
+    people who may receive it (may_email(employee) → bool)."""
+    out: dict = {}
+    for r in rows:
+        pid = r.get("assignee_id")
+        if r["urgency"] in ("overdue", "today") and pid and pid in people and may_email(people[pid]):
+            out.setdefault(pid, []).append(r)
+    return {k: sort_tasks(v) for k, v in out.items()}
+
+
+def escalations(rows: list, people: dict, today: date, after_days: int, may_email, managers_fallback: list) -> dict:
+    """{employee id to tell: [tasks]} — tasks overdue by `after_days` or more go
+    to the assignee's manager (HRM reporting line); unassigned ones, or ones
+    whose person has no manager, go to `managers_fallback` (people with
+    Management update access). Nobody is told about their own task here —
+    that's what their digest is for."""
+    out: dict = {}
+    for r in rows:
+        late = days_between(r.get("due"), today)
+        if r["urgency"] != "overdue" or late is None or late < after_days:
+            continue
+        who = people.get(r.get("assignee_id") or "") or {}
+        boss = who.get("manager_id")
+        targets = [boss] if boss and boss in people and may_email(people[boss]) else list(managers_fallback)
+        for t in targets:
+            if t and t != r.get("assignee_id"):
+                out.setdefault(t, []).append({**r, "days_late": late})
+    return out
+
+
+def report(titles: list, today: date, settings: dict, people: dict) -> dict:
+    """Where books get stuck: per stage (titles there now, overdue, average
+    days there, and how long it really took over the last 90 days against its
+    target) and per person (open and overdue)."""
+    stages = {s["key"]: {"key": s["key"], "label": s["label"], "target": settings[s["key"]]["days"], "now": 0, "overdue": 0,
+                         "waiting_days": [], "took": []} for s in STAGES}
+    persons: dict = {}
+    for t in titles:
+        for key, rec in (t.get("stages") or {}).items():
+            if key not in stages:
+                continue
+            if rec.get("status") == "done" and rec.get("started_on") and rec.get("done_on"):
+                if (days_between(rec["done_on"], today) or 0) <= 90:
+                    d = days_between(rec["started_on"], date.fromisoformat(rec["done_on"][:10]))
+                    if d is not None:
+                        stages[key]["took"].append(d)
+        if t.get("status") != "active" or not t.get("current"):
+            continue
+        rec = t["stages"].get(t["current"]) or {}
+        st = stages[t["current"]]
+        st["now"] += 1
+        u = urgency(rec.get("due"), today)
+        st["overdue"] += u == "overdue"
+        w = days_between(rec.get("started_on"), today)
+        if w is not None:
+            st["waiting_days"].append(w)
+        pid = rec.get("assignee_id")
+        p = persons.setdefault(pid or "", {"id": pid, "name": (people.get(pid or "") or {}).get("name", "") if pid else "Unassigned",
+                                           "open": 0, "overdue": 0})
+        p["open"] += 1
+        p["overdue"] += u == "overdue"
+    avg = (lambda xs: round(sum(xs) / len(xs), 1) if xs else None)
+    out_stages = []
+    for s in stages.values():
+        out_stages.append({"key": s["key"], "label": s["label"], "target": s["target"], "now": s["now"], "overdue": s["overdue"],
+                           "avg_waiting": avg(s["waiting_days"]), "avg_took": avg(s["took"]), "done_90d": len(s["took"]),
+                           "slow": bool(s["took"]) and avg(s["took"]) > s["target"]})
+    return {"stages": out_stages,
+            "people": sorted(persons.values(), key=lambda p: (-p["overdue"], -p["open"], p["name"])),
+            "titles": {"active": sum(1 for t in titles if t.get("status") == "active"),
+                       "done_90d": sum(1 for t in titles if t.get("status") == "done" and (days_between(t.get("completed_on"), today) or 999) <= 90)}}
