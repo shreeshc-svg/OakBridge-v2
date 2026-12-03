@@ -114,11 +114,17 @@ function FlagshipCard({ ev, i }) {
             className="group relative grid grid-cols-1 lg:grid-cols-12 gap-0 border border-[#E5E7EB] bg-white overflow-hidden fade-up"
             style={{ animationDelay: `${i * 120}ms` }}
         >
-            <div className="lg:col-span-5 relative min-h-[280px] lg:min-h-[480px] bg-[#002B5C] overflow-hidden">
+            {/* Event artwork is portrait (4:5) with the logo and title in the top
+                half. Phones: the frame takes the artwork's own 4:5 shape, so
+                nothing is cut. Desktop: the frame is as tall as the text beside
+                it (roughly square), so the artwork is pinned to the TOP — only
+                the empty bottom of the artwork is trimmed, never the logo (Dec
+                2026: centred cropping cut the logo and the eyebrow badge sat on it). */}
+            <div className="lg:col-span-5 relative aspect-[4/5] lg:aspect-auto lg:min-h-[480px] bg-[#002B5C] overflow-hidden">
                 <img
                     src={ev.image}
                     alt={ev.title}
-                    className="absolute inset-0 w-full h-full object-cover"
+                    className="absolute inset-0 w-full h-full object-cover object-top"
                 />
                 <div className="absolute top-5 left-5 right-5 flex items-start justify-between pointer-events-none">
                     <span className="overline !text-white/85 !text-[10px] tracking-widest bg-[#002B5C]/80 px-2 py-1 backdrop-blur-sm">
