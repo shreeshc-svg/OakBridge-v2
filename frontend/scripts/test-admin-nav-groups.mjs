@@ -16,7 +16,7 @@ const top = [...nav.slice(nav.indexOf("export const NAV_TOP"), nav.indexOf("\n",
 const gsrc = nav.slice(nav.indexOf("export const NAV_GROUPS"), nav.indexOf("];", nav.indexOf("export const NAV_GROUPS")));
 const groups = [...gsrc.matchAll(/key: "([a-z]+)", label: "([^"]+)".*?items: \[([^\]]*)\]/g)].map((m) => ({ key: m[1], label: m[2], items: [...m[3].matchAll(/"([^"]+)"/g)].map((x) => x[1]) }));
 const placed = [...top, ...groups.flatMap((g) => g.items)];
-check(all.length === 32 && groups.length === 6, `32 sections, 6 groups (${all.length}, ${groups.length})`);
+check(all.length === 33 && groups.length === 6, `33 sections, 6 groups (${all.length}, ${groups.length})`);
 check(all.every((to) => placed.filter((p) => p === to).length === 1), "every section is in exactly one place");
 check(placed.every((p) => all.includes(p)), "no group names a section that doesn't exist");
 check(JSON.stringify(top) === JSON.stringify(["/admin", "/admin/users"]), "Dashboard and Users stay on top");

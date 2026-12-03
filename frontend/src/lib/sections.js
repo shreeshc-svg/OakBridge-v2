@@ -31,6 +31,7 @@ export const SECTION_REGISTRY = [
             { key: "events.flagship", label: "Flagship Events" },
             { key: "events.experiences", label: "The Experience" },
             { key: "events.summit_speakers", label: "Summit Speakers" },
+            { key: "events.summit_highlights", label: "Summit Highlights (photos & videos)" },
             { key: "events.who_attends", label: "Who Attends" },
             { key: "events.vidhi_speakers", label: "Vidhi Utsav Speakers" },
             { key: "events.cta", label: "Get Involved (CTA)" },

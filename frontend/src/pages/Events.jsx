@@ -2,13 +2,15 @@ import React, { useEffect, useState } from "react";
 import Breadcrumbs from "../components/Breadcrumbs";
 import Seo from "../components/Seo";
 import { fetchSiteContent, fetchCollection, fetchSettings, resolveCollection, mediaUrl } from "../lib/api";
-import { hiddenSet } from "../lib/sections";
+import { hiddenSet, resolveSectionOrder } from "../lib/sections";
+import EventHighlights from "../components/EventHighlights";
 
 // Reorderable sections of the Events page, in their default order.
 const EVENT_SECTION_DEFS = [
     { key: "flagship", label: "Flagship Events" },
     { key: "experiences", label: "The Experience" },
     { key: "summit_speakers", label: "Summit Speakers" },
+    { key: "summit_highlights", label: "Summit Highlights" },
     { key: "who_attends", label: "Who Attends" },
     { key: "vidhi_speakers", label: "Vidhi Utsav Speakers" },
     { key: "cta", label: "Get Involved (CTA)" },
@@ -407,6 +409,15 @@ export default function Events() {
                 />
             </section>
         ),
+        // Photos + YouTube videos, managed in Admin → Event highlights. Renders
+        // nothing while there are none, so it's safe to ship before any upload.
+        summit_highlights: (
+            <EventHighlights
+                event="law-ai-tech-summit"
+                overline={site.events_highlights_overline || "Summit Highlights"}
+                title={site.events_highlights_title || "India Law, AI & Tech Summit, in pictures."}
+            />
+        ),
         who_attends: (
             <section className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 py-20 md:py-28 border-b border-[#E5E7EB]">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
@@ -532,12 +543,14 @@ export default function Events() {
     const flagshipKeys = flagshipEvents.map((ev) => `flagship:${ev.id}`);
     const defaultOrder = [...flagshipKeys, ...DEFAULT_EVENT_ORDER.filter((k) => k !== "flagship")];
     const savedRaw = Array.isArray(settings.events_section_order) ? settings.events_section_order : [];
-    const saved = savedRaw.flatMap((k) => (k === "flagship" ? flagshipKeys : [k]));
     const hidden = hiddenSet(settings);
-    const eventOrder = [
-        ...saved.filter((k) => sectionMap[k]),
-        ...defaultOrder.filter((k) => !saved.includes(k) && sectionMap[k]),
-    ].filter(
+    /*
+     * The same resolver as Admin → Pages (Dec 2026). The old inline version
+     * appended any section missing from the saved order at the very bottom,
+     * so Summit Highlights would have landed below "Get Involved" on the live
+     * site while Admin showed it after Summit Speakers.
+     */
+    const eventOrder = resolveSectionOrder(defaultOrder, savedRaw, flagshipKeys).filter((k) => sectionMap[k]).filter(
         (k) =>
             !hidden.has(`events.${k}`) &&
             !(k.startsWith("flagship:") && hidden.has("events.flagship")),

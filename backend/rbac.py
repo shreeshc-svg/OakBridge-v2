@@ -139,7 +139,9 @@ SECTION_PATHS: dict[str, set[str]] = {
     "media-gallery": {"collections", "media", "uploads"},
     "pages": {"site-content", "collections", "settings", "media", "uploads",
               # Website → Reading lists (reading_lists.py) and Catalogues (catalogues.py).
-              "reading-lists", "catalogues"},
+              "reading-lists", "catalogues",
+              # Website → Event highlights (event_highlights.py).
+              "event-highlights"},
     "navigation": {"site-content", "collections"},
     "ebooks": {"site-content"},
     "page-bookstore": {"settings", "books"},

@@ -85,6 +85,7 @@ def _project(doc, proj):
 class Result:
     def __init__(self, modified=0, inserted=None):
         self.modified_count = modified
+        self.matched_count = modified   # the fake counts a match as a change
         self.upserted_id = inserted
         self.deleted_count = modified
 

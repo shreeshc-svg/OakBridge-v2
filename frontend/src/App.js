@@ -68,6 +68,7 @@ const AdminWishlists = lazy(() => import("@/pages/admin/AdminWishlists"));
 const AdminReviews = lazy(() => import("@/pages/admin/AdminReviews"));
 const AdminReadingLists = lazy(() => import("@/pages/admin/AdminReadingLists"));
 const AdminCatalogues = lazy(() => import("@/pages/admin/AdminCatalogues"));
+const AdminEventHighlights = lazy(() => import("@/pages/admin/AdminEventHighlights"));
 const WarehouseApp = lazy(() => import("@/pages/warehouse/WarehouseApp"));
 const HrmApp = lazy(() => import("@/pages/hrm/HrmApp"));
 const AdminSubmissions = lazy(() => import("@/pages/admin/AdminSubmissions"));
@@ -315,6 +316,7 @@ function App() {
                                 <Route path="pages" element={lazyPage(AdminPages)} />
                                 <Route path="pages/reading-lists" element={lazyPage(AdminReadingLists)} />
                                 <Route path="pages/catalogues" element={lazyPage(AdminCatalogues)} />
+                                <Route path="pages/event-highlights" element={lazyPage(AdminEventHighlights)} />
                                 <Route path="navigation" element={lazyPage(AdminNavigation)} />
                                 <Route path="media" element={lazyPage(AdminMedia)} />
                                 <Route path="ebooks" element={lazyPage(AdminEbooks)} />
