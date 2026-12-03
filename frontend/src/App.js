@@ -71,6 +71,7 @@ const AdminCatalogues = lazy(() => import("@/pages/admin/AdminCatalogues"));
 const AdminEventHighlights = lazy(() => import("@/pages/admin/AdminEventHighlights"));
 const WarehouseApp = lazy(() => import("@/pages/warehouse/WarehouseApp"));
 const HrmApp = lazy(() => import("@/pages/hrm/HrmApp"));
+const OosApp = lazy(() => import("@/pages/oos/OosApp"));
 const AdminSubmissions = lazy(() => import("@/pages/admin/AdminSubmissions"));
 const AdminSpam = lazy(() => import("@/pages/admin/AdminSpam"));
 const AdminAudit = lazy(() => import("@/pages/admin/AdminAudit"));
@@ -276,6 +277,16 @@ function App() {
                                 element={
                                     <ProtectedRoute>
                                         {lazyPage(HrmApp)}
+                                    </ProtectedRoute>
+                                }
+                            />
+                            {/* OOS: like the HRM — the server decides who may open it
+                                (visibility mode, employee record, access; backend/oos.py). */}
+                            <Route
+                                path="/oos"
+                                element={
+                                    <ProtectedRoute>
+                                        {lazyPage(OosApp)}
                                     </ProtectedRoute>
                                 }
                             />

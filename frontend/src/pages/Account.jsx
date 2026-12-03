@@ -5,6 +5,8 @@ import { Package, LogOut, User } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import HrmShortcut from "../components/HrmShortcut";
 import { useHrmAccess } from "../lib/hrmAccess";
+import OosShortcut from "../components/OosShortcut";
+import { useOosAccess } from "../lib/oos";
 import { fetchMyOrders, formatINR, verifyOtp, resendOtp, formatApiError } from "../lib/api";
 import { toast } from "sonner";
 
@@ -23,6 +25,7 @@ const customerStatus = (s) => CUSTOMER_STATUS[String(s || "").toLowerCase()] || 
 export default function Account() {
     const { user, logout, refresh } = useAuth();
     const hasHrm = useHrmAccess(user);
+    const oosMe = useOosAccess(user);
     const nav = useNavigate();
     const [orders, setOrders] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -134,6 +137,7 @@ export default function Account() {
                             </div>
                         </div>
                         {hasHrm && <HrmShortcut variant="light" className="mt-5 w-full" />}
+                        <OosShortcut me={oosMe} variant="light" className="mt-2 w-full" />
                         <div className="mt-6 space-y-3 text-sm">
                             {user.role === "admin" && (
                                 <Link

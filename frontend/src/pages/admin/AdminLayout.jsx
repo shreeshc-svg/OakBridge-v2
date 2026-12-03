@@ -9,6 +9,8 @@ import NoIndex from "../../components/NoIndex";
 import HrmShortcut from "../../components/HrmShortcut";
 import BackToTop from "../../components/BackToTop";
 import { useHrmAccess } from "../../lib/hrmAccess";
+import OosShortcut from "../../components/OosShortcut";
+import { useOosAccess } from "../../lib/oos";
 import { applyNavOrder, groupedNav, linkActive } from "../../lib/adminNav";
 
 // Which sidebar groups are open, per browser. Storage can be missing or
@@ -26,6 +28,7 @@ const readOpen = () => {
 export default function AdminLayout() {
     const { user, logout } = useAuth();
     const hasHrm = useHrmAccess(user);
+    const oosMe = useOosAccess(user);
     const nav = useNavigate();
     const loc = useLocation();
     const [navOpen, setNavOpen] = React.useState(false);
@@ -190,6 +193,7 @@ export default function AdminLayout() {
                                 <div className="overline !text-white/50">Oakbridge · Admin</div>
                                 <h2 className="font-serif text-xl mt-1 truncate">{user?.name}</h2>
                                 {hasHrm && <HrmShortcut className="mt-3 w-full" onClick={() => setNavOpen(false)} />}
+                                <OosShortcut me={oosMe} className="mt-2 w-full" onClick={() => setNavOpen(false)} />
                             </div>
                             <button
                                 onClick={() => setNavOpen(false)}
@@ -210,6 +214,7 @@ export default function AdminLayout() {
                 <div className="overline !text-white/50">Oakbridge · Admin</div>
                 <h2 className="font-serif text-2xl mt-2">{user?.name}</h2>
                 {hasHrm && <HrmShortcut className="mt-4 w-full" />}
+                <OosShortcut me={oosMe} className="mt-2 w-full" />
                 <div className="mt-8">{navList}</div>
                 {footerLinks}
             </aside>

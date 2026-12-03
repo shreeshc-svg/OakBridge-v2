@@ -10,6 +10,7 @@ import SearchBox from "./SearchBox";
 import { fetchCollection } from "../lib/api";
 import { useBootState, useHydrated } from "../lib/boot";
 import { useHrmAccess } from "../lib/hrmAccess";
+import { useOosAccess } from "../lib/oos";
 import {
     useGiftingFlyout,
     GiftingTrigger,
@@ -47,6 +48,7 @@ export default function Header() {
     const { count, setIsOpen } = useCart();
     const { isAuthenticated, isAdmin, user, logout } = useAuth();
     const hasHrm = useHrmAccess(user);
+    const oosMe = useOosAccess(user);
     const [mobileOpen, setMobileOpen] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
     /*
@@ -303,6 +305,16 @@ export default function Header() {
                                                 My HRM
                                             </Link>
                                         )}
+                                        {oosMe && (
+                                            <Link
+                                                to="/oos"
+                                                onClick={() => setAccountOpen(false)}
+                                                data-testid="header-oos-link"
+                                                className="block px-4 py-2 text-sm hover:bg-[#F5F7FA] text-[#002B5C] font-medium"
+                                            >
+                                                My OOS
+                                            </Link>
+                                        )}
                                         {isAdmin && (
                                             <Link
                                                 to="/admin"
@@ -440,6 +452,15 @@ export default function Header() {
                                             className="text-base font-medium text-[#002B5C] py-1.5"
                                         >
                                             My HRM
+                                        </NavLink>
+                                    )}
+                                    {oosMe && (
+                                        <NavLink
+                                            to="/oos"
+                                            onClick={() => setMobileOpen(false)}
+                                            className="text-base font-medium text-[#002B5C] py-1.5"
+                                        >
+                                            My OOS
                                         </NavLink>
                                     )}
                                     {isAdmin && (

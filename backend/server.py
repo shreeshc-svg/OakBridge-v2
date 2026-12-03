@@ -2230,6 +2230,8 @@ app.include_router(catalogues_book_router)
 from event_highlights import admin_router as event_highlights_admin_router, public_router as event_highlights_router  # noqa: E402
 app.include_router(event_highlights_router)
 app.include_router(event_highlights_admin_router)
+from oos import router as oos_router  # noqa: E402
+app.include_router(oos_router)
 from warehouse import wh_router, wh_admin_router  # noqa: E402
 app.include_router(inventory_router)
 app.include_router(wh_router)

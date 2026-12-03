@@ -1,0 +1,302 @@
+"""OakBridge Operations System (OOS) — the rules, with no database (Dec 2026).
+
+Everything here is pure so it is tested directly (tests/test_oos_core.py);
+oos.py does the reading, writing and access checks around it.
+
+  * STAGES — the 13 steps a book goes through, each owned by one AREA, with a
+    target number of days, a checklist and the details it must record before
+    it can be marked done (the "gate").
+  * TYPES — a new title runs all 13; a new edition skips proposal and
+    commissioning, and its agreement may be marked "not needed" (same terms).
+    A reprint is NOT a project: it is a notice (oos.py, reprints).
+  * Access — per person, per area: none / view / update, set by a super
+    admin. "management" is the overview area: view = see everyone's tasks,
+    update = also stop / restart titles and approve dispatch requests.
+  * Visibility — hidden (super admins only) → trial (super admins + chosen
+    testers) → live (everyone given access). Records made during the trial
+    carry trial=True so they can be cleared at go-live.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date, timedelta
+from typing import Optional
+
+AREAS = {
+    "editorial": "Editorial",
+    "contracts": "Contracts",
+    "design": "Design",
+    "production": "Production",
+    "catalogue": "Catalogue and ecommerce",
+    "warehouse": "Warehouse",
+    "sales": "Sales",
+    "fulfilment": "Fulfilment",
+    "management": "Management (overview)",
+}
+LEVELS = ("none", "view", "update")
+MODES = ("hidden", "trial", "live")
+
+# Field types: text, date, number, book (a catalogue book id), file (the
+# agreement PDF), check. "req" = must be filled before the stage is done.
+STAGES = [
+    {"key": "proposal", "label": "Proposal", "area": "editorial", "days": 7,
+     "checks": ["Proposal and sample chapters received", "Author details recorded"], "fields": []},
+    {"key": "review", "label": "Review", "area": "editorial", "days": 14,
+     "checks": ["Editorial / peer review done", "Market fit checked"],
+     "fields": [{"key": "review_note", "label": "Review outcome", "type": "text", "req": True}]},
+    {"key": "commissioning", "label": "Commissioning", "area": "editorial", "days": 7,
+     "checks": ["Commissioning approved", "Print run and budget estimated"],
+     "fields": [{"key": "commissioned_on", "label": "Commissioned on", "type": "date", "req": True}]},
+    {"key": "agreement", "label": "Agreement signing", "area": "contracts", "days": 14, "checks": [],
+     "fields": [{"key": "signed_on", "label": "Signed on", "type": "date", "req": True},
+                {"key": "agreement_file", "label": "Signed agreement (PDF)", "type": "file", "req": True}]},
+    {"key": "editorial", "label": "Editorial review", "area": "editorial", "days": 30,
+     "checks": ["Copy-edit done", "Legal and citation check", "Author sign-off on proofs"], "fields": []},
+    {"key": "design", "label": "Book and cover design", "area": "design", "days": 14,
+     "checks": ["Interior typeset", "Cover approved"], "fields": []},
+    {"key": "print_files", "label": "Files ready for printing", "area": "production", "days": 5,
+     "checks": ["Print-ready interior PDF", "Print-ready cover PDF", "Final proof approved"], "fields": []},
+    {"key": "press", "label": "Details sent to press", "area": "production", "days": 3, "checks": [],
+     "fields": [{"key": "printer", "label": "Printer", "type": "text", "req": True},
+                {"key": "print_run", "label": "Print run (copies)", "type": "number", "req": True},
+                {"key": "binding", "label": "Binding", "type": "text", "req": True},
+                {"key": "paper", "label": "Paper", "type": "text", "req": False},
+                {"key": "trim", "label": "Size", "type": "text", "req": False},
+                {"key": "sent_on", "label": "Sent to press on", "type": "date", "req": True}]},
+    {"key": "nbi", "label": "NBI created", "area": "production", "days": 3, "checks": [],
+     "fields": [{"key": "isbn", "label": "ISBN", "type": "text", "req": True},
+                {"key": "mrp", "label": "MRP (₹)", "type": "number", "req": True},
+                {"key": "pages", "label": "Pages", "type": "number", "req": True},
+                {"key": "trim", "label": "Size", "type": "text", "req": False},
+                {"key": "pub_date", "label": "Publication date", "type": "date", "req": True}]},
+    {"key": "listing", "label": "Listed on website at MRP", "area": "catalogue", "days": 3, "checks": [],
+     "fields": [{"key": "book_id", "label": "Book on the website", "type": "book", "req": True}]},
+    {"key": "stock_in", "label": "Printed stock at warehouse", "area": "warehouse", "days": 21, "checks": [],
+     "fields": [{"key": "received_on", "label": "Received on", "type": "date", "req": True},
+                {"key": "qty", "label": "Copies received", "type": "number", "req": True}]},
+    {"key": "inventory", "label": "Inventory updated", "area": "warehouse", "days": 2,
+     "checks": ["Stock added on the warehouse screen"], "fields": []},
+    {"key": "available", "label": "Available to buy", "area": "catalogue", "days": 2, "checks": [],
+     "fields": [{"key": "website", "label": "On the website", "type": "check", "req": False},
+                {"key": "ereader", "label": "On the eReader", "type": "check", "req": False},
+                {"key": "kindle", "label": "On Kindle", "type": "check", "req": False},
+                {"key": "kindle_asin", "label": "Kindle ASIN", "type": "text", "req": False}]},
+]
+STAGE = {s["key"]: s for s in STAGES}
+ORDER = [s["key"] for s in STAGES]
+
+TYPES = {
+    "new_title": {"label": "New title", "skip": set(), "optional": set()},
+    "new_edition": {"label": "New edition", "skip": {"proposal", "commissioning"}, "optional": {"agreement"}},
+}
+DISPATCH_CHANNELS = {"b2b": "B2B / bulk", "website": "Website", "amazon": "Amazon", "flipkart": "Flipkart"}
+DISPATCH_FLOW = ["requested", "approved", "packed", "dispatched", "delivered"]
+# Who may move a dispatch request INTO each status (besides super admins).
+DISPATCH_AREA = {"approved": "management", "packed": "fulfilment", "dispatched": "fulfilment",
+                 "delivered": "fulfilment", "cancelled": "sales"}
+ISBN_RE = re.compile(r"^(97[89])?\d{9}[\dX]$")
+
+
+# --------------------------------------------------------------- access ---
+def level(access: Optional[dict], area: str, superadmin: bool = False) -> str:
+    if superadmin:
+        return "update"
+    v = ((access or {}).get("areas") or {}).get(area, "none")
+    return v if v in LEVELS else "none"
+
+
+def can(access: Optional[dict], area: str, need: str, superadmin: bool = False) -> bool:
+    return LEVELS.index(level(access, area, superadmin)) >= LEVELS.index(need)
+
+
+def has_any(access: Optional[dict]) -> bool:
+    return any(v in ("view", "update") for v in ((access or {}).get("areas") or {}).values())
+
+
+def clean_areas(areas: dict) -> dict:
+    """Only known areas and levels; anything else is dropped (never trusted)."""
+    return {a: v for a, v in (areas or {}).items() if a in AREAS and v in LEVELS and v != "none"}
+
+
+def member(mode: str, superadmin: bool, employee: Optional[dict], access: Optional[dict], testers: list) -> bool:
+    """May this person open OOS at all?"""
+    if superadmin:
+        return True
+    if not employee or employee.get("status") != "active" or not has_any(access):
+        return False
+    if mode == "live":
+        return True
+    if mode == "trial":
+        return employee["id"] in (testers or [])
+    return False
+
+
+# --------------------------------------------------------------- stages ---
+def stage_settings(overrides: Optional[dict]) -> dict:
+    """{key: {days, owner}} — the code defaults with the super admin's changes."""
+    out = {}
+    for s in STAGES:
+        o = (overrides or {}).get(s["key"]) or {}
+        days = o.get("days")
+        out[s["key"]] = {"days": int(days) if isinstance(days, int) and 0 < days <= 365 else s["days"],
+                         "owner": o.get("owner") or None}
+    return out
+
+
+def add_days(start: date, days: int) -> str:
+    return (start + timedelta(days=days)).isoformat()
+
+
+def new_stages(kind: str, today: date, settings: dict) -> tuple[dict, str]:
+    """All 13 stage records for a new project and the key of the first one."""
+    t = TYPES[kind]
+    stages, first = {}, None
+    for key in ORDER:
+        if key in t["skip"]:
+            stages[key] = {"status": "not_needed"}
+            continue
+        stages[key] = {"status": "pending", "checks": [], "fields": {}}
+        if first is None:
+            first = key
+    st = settings[first]
+    stages[first].update({"status": "active", "assignee_id": st["owner"], "due": add_days(today, st["days"]),
+                          "started_on": today.isoformat()})
+    return stages, first
+
+
+def next_key(stages: dict, after: str) -> Optional[str]:
+    for key in ORDER[ORDER.index(after) + 1:]:
+        if stages.get(key, {}).get("status") == "pending":
+            return key
+    return None
+
+
+def _empty(v) -> bool:
+    return v is None or (isinstance(v, str) and not v.strip())
+
+
+def gate(key: str, rec: dict, ctx: Optional[dict] = None) -> list:
+    """What still stops this stage from being marked done ([] = it can be).
+
+    ctx carries what the database knows: {"nbi_mrp": float|None,
+    "book": {...}|None} for the listing check."""
+    s = STAGE[key]
+    missing = []
+    done = set(rec.get("checks") or [])
+    for i, c in enumerate(s["checks"]):
+        if i not in done:
+            missing.append(c)
+    f = rec.get("fields") or {}
+    for fd in s["fields"]:
+        if fd.get("req") and _empty(f.get(fd["key"])):
+            missing.append(fd["label"])
+    if key == "nbi" and not _empty(f.get("isbn")) and not ISBN_RE.match(str(f["isbn"]).replace("-", "").upper()):
+        missing.append("A valid ISBN (10 or 13 digits)")
+    if key == "listing" and not _empty(f.get("book_id")):
+        book, mrp = (ctx or {}).get("book"), (ctx or {}).get("nbi_mrp")
+        if not book:
+            missing.append("That book isn't in the catalogue")
+        elif book.get("enabled") is False:
+            missing.append("The book is switched off on the website")
+        elif mrp is not None and book_mrp(book) is not None and abs(book_mrp(book) - float(mrp)) > 0.5:
+            missing.append(f"Website MRP ₹{book_mrp(book):g} doesn't match the NBI MRP ₹{float(mrp):g}")
+    if key == "available":
+        if not any(f.get(k) for k in ("website", "ereader", "kindle")):
+            missing.append("Where it's available (website, eReader or Kindle)")
+        if f.get("kindle") and _empty(f.get("kindle_asin")):
+            missing.append("Kindle ASIN")
+    return missing
+
+
+def book_mrp(book: dict) -> Optional[float]:
+    v = book.get("original_price") or book.get("price")
+    try:
+        return float(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def clean_fields(key: str, fields: dict) -> dict:
+    """Keep only this stage's own fields, typed; the file field is set by the
+    upload endpoint only, never from a form."""
+    out = {}
+    for fd in STAGE[key]["fields"]:
+        k = fd["key"]
+        if k not in (fields or {}) or fd["type"] == "file":
+            continue
+        v = fields[k]
+        if fd["type"] == "check":
+            out[k] = bool(v)
+        elif fd["type"] == "number":
+            try:
+                out[k] = None if _empty(v) else float(v)
+            except (TypeError, ValueError):
+                raise ValueError(f"{fd['label']}: enter a number")
+            if out[k] is not None and out[k] < 0:
+                raise ValueError(f"{fd['label']}: can't be negative")
+        elif fd["type"] == "date":
+            s = "" if v is None else str(v).strip()
+            if s:
+                try:
+                    date.fromisoformat(s)
+                except ValueError:
+                    raise ValueError(f"{fd['label']}: use a date")
+            out[k] = s or None
+        else:
+            out[k] = " ".join(str(v or "").split())[:300] or None
+    return out
+
+
+def clean_checks(key: str, checks) -> list:
+    n = len(STAGE[key]["checks"])
+    return sorted({int(i) for i in (checks or []) if isinstance(i, int) and 0 <= i < n})
+
+
+# ---------------------------------------------------------------- tasks ---
+def urgency(due: Optional[str], today: date) -> str:
+    if not due:
+        return "none"
+    d = date.fromisoformat(due)
+    if d < today:
+        return "overdue"
+    if d == today:
+        return "today"
+    if d <= today + timedelta(days=7):
+        return "week"
+    return "later"
+
+
+def tasks_from(titles: list, today: date) -> list:
+    """One task per title: its active stage."""
+    out = []
+    for t in titles:
+        if t.get("status") != "active" or not t.get("current"):
+            continue
+        rec = t["stages"].get(t["current"]) or {}
+        out.append({"kind": "stage", "id": t["id"], "title": t["title"], "type": t.get("type"),
+                    "stage": t["current"], "stage_label": STAGE[t["current"]]["label"], "area": STAGE[t["current"]]["area"],
+                    "assignee_id": rec.get("assignee_id"), "due": rec.get("due"), "urgency": urgency(rec.get("due"), today)})
+    return out
+
+
+def sort_tasks(rows: list) -> list:
+    rank = {"overdue": 0, "today": 1, "week": 2, "later": 3, "none": 4}
+    return sorted(rows, key=lambda r: (rank[r["urgency"]], r.get("due") or "9999", r.get("title") or ""))
+
+
+def counts(rows: list) -> dict:
+    c = {"overdue": 0, "today": 0, "week": 0}
+    for r in rows:
+        if r["urgency"] in c:
+            c[r["urgency"]] += 1
+    return c
+
+
+def dispatch_next_ok(cur: str, new: str) -> bool:
+    if cur in ("delivered", "cancelled"):
+        return False
+    if new == "cancelled":
+        return True
+    if new not in DISPATCH_FLOW or cur not in DISPATCH_FLOW:
+        return False
+    return DISPATCH_FLOW.index(new) == DISPATCH_FLOW.index(cur) + 1

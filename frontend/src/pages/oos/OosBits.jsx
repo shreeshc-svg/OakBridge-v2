@@ -1,0 +1,106 @@
+import React, { useEffect, useState } from "react";
+import { X } from "lucide-react";
+import { oos, URGENCY, fmtDate, daysLate } from "../../lib/oos";
+import { formatApiError } from "../../lib/api";
+
+/* Shared pieces for the OOS screens. Phone first: 44px+ tap targets, full-width
+   controls, sheets that cover the screen on a phone and centre on a desktop. */
+
+export const btn = "inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 text-sm font-medium transition-colors disabled:opacity-50";
+export const btnPrimary = `${btn} bg-[#002B5C] text-white hover:bg-[#0B4A8B]`;
+export const btnGhost = `${btn} border border-[#CBD5E1] bg-white text-[#002B5C] hover:border-[#002B5C]`;
+export const input = "w-full min-h-[44px] border border-[#CBD5E1] bg-white px-3 text-[15px] focus:outline-none focus:border-[#002B5C]";
+export const card = "bg-white border border-[#E5E7EB]";
+
+export function Due({ due, urgency }) {
+    const u = URGENCY[urgency || "none"];
+    const late = urgency === "overdue" ? daysLate(due) : 0;
+    return (
+        <span className={`inline-block text-[11px] font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${u.cls}`}>
+            {urgency === "overdue" ? `${late} day${late === 1 ? "" : "s"} late` : urgency === "today" ? "Due today" : due ? `Due ${fmtDate(due)}` : u.label}
+        </span>
+    );
+}
+
+export function Sheet({ title, onClose, children, footer }) {
+    useEffect(() => {
+        const k = (e) => e.key === "Escape" && onClose();
+        window.addEventListener("keydown", k);
+        const prev = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+        return () => { window.removeEventListener("keydown", k); document.body.style.overflow = prev; };
+    }, [onClose]);
+    return (
+        <div className="fixed inset-0 z-50 bg-black/40 flex md:items-center md:justify-center" role="dialog" aria-modal="true" aria-label={title}>
+            <div className="bg-white w-full h-full md:h-auto md:max-h-[88vh] md:max-w-lg flex flex-col">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-[#E5E7EB]">
+                    <h2 className="font-serif text-xl text-[#002B5C]">{title}</h2>
+                    <button type="button" onClick={onClose} aria-label="Close" className="p-2.5 -m-2.5"><X size={22} /></button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-4 space-y-4">{children}</div>
+                {footer && <div className="p-4 border-t border-[#E5E7EB] flex gap-2 [padding-bottom:max(1rem,env(safe-area-inset-bottom))]">{footer}</div>}
+            </div>
+        </div>
+    );
+}
+
+export function Label({ children, hint }) {
+    return (
+        <span className="block text-sm font-medium text-[#002B5C] mb-1">
+            {children}{hint && <span className="font-normal text-[#6B7280]"> · {hint}</span>}
+        </span>
+    );
+}
+
+/** Search the catalogue by title / ISBN / author and pick one book. */
+export function BookPicker({ value, onPick, placeholder = "Search title or ISBN" }) {
+    const [q, setQ] = useState("");
+    const [rows, setRows] = useState([]);
+    useEffect(() => {
+        if (q.trim().length < 2) { setRows([]); return undefined; }
+        const t = setTimeout(() => oos.books(q).then(setRows).catch(() => setRows([])), 250);
+        return () => clearTimeout(t);
+    }, [q]);
+    if (value) {
+        return (
+            <div className="flex items-center gap-2 border border-[#CBD5E1] px-3 py-2 bg-[#F8FAFC]">
+                <span className="flex-1 text-sm">{value.title}<span className="text-[#6B7280]"> · MRP ₹{value.original_price || value.price || "—"}</span></span>
+                <button type="button" onClick={() => onPick(null)} className="text-sm underline p-2 -m-2">Change</button>
+            </div>
+        );
+    }
+    return (
+        <div>
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} className={input} aria-label="Search books" />
+            {rows.length > 0 && (
+                <ul className="border border-t-0 border-[#CBD5E1] divide-y divide-[#E5E7EB] bg-white">
+                    {rows.map((b) => (
+                        <li key={b.id}>
+                            <button type="button" onClick={() => { onPick(b); setQ(""); }} className="w-full text-left px-3 py-2.5 min-h-[44px] hover:bg-[#F5F7FA]">
+                                <span className="block text-sm text-[#002B5C]">{b.title}</span>
+                                <span className="block text-xs text-[#6B7280]">{[b.author, b.isbn, `MRP ₹${b.original_price || b.price || "—"}`, `stock ${b.stock ?? "—"}`].filter(Boolean).join(" · ")}</span>
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
+    );
+}
+
+/** People who can UPDATE this area (the only ones a task can go to). */
+export function PersonSelect({ people, area, value, onChange, allowNone = true, label = "Assigned to" }) {
+    const opts = (people || []).filter((p) => p.can_update.includes(area));
+    return (
+        <select value={value || ""} onChange={(e) => onChange(e.target.value || null)} className={input} aria-label={label}>
+            {allowNone && <option value="">Unassigned</option>}
+            {opts.map((p) => <option key={p.id} value={p.id}>{p.name}{p.designation ? ` · ${p.designation}` : ""}</option>)}
+        </select>
+    );
+}
+
+export function Empty({ children }) {
+    return <p className="text-sm text-[#6B7280] border border-dashed border-[#CBD5E1] bg-white p-6 text-center">{children}</p>;
+}
+
+export const errText = formatApiError;

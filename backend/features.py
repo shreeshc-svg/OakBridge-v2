@@ -103,8 +103,9 @@ def _safe_key(path: str) -> str:
 
 
 def _is_private_path(path: str) -> bool:
-    # cv = job applicants; warehouse = printer bills and Tally invoices (bank details).
-    return bool({"cv", "warehouse"} & {s.lower() for s in (path or "").split("/")})
+    # cv = job applicants; warehouse = printer bills and Tally invoices (bank details);
+    # contracts = signed author agreements from OOS (royalty terms; oos.py).
+    return bool({"cv", "warehouse", "contracts"} & {s.lower() for s in (path or "").split("/")})
 
 
 def _bucket_for(path: str) -> str:
@@ -573,7 +574,8 @@ async def validate_coupon(payload: CouponValidateRequest):
 # "warehouse": printer bills and Tally invoices — they carry bank details and
 # supplier terms, and are served only through authenticated endpoints in
 # warehouse.py.
-_PRIVATE_SEGMENTS = {"cv", "warehouse", "mk-attach", "hr-photos"}   # mk-attach: only inside emails; hr-photos: only via /api/hrm (signed in)
+# "contracts": signed author agreements (OOS, Dec 2026) — only via /api/oos for Contracts access.
+_PRIVATE_SEGMENTS = {"cv", "warehouse", "mk-attach", "hr-photos", "contracts"}   # mk-attach: only inside emails; hr-photos: only via /api/hrm (signed in)
 
 
 @public_router.get("/files/{path:path}")

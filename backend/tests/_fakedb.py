@@ -153,7 +153,15 @@ class Coll:
 
     def _apply(self, d, upd, inserting=False):
         for k, v in (upd.get("$set") or {}).items():
-            d[k] = v
+            if "." in k:   # Mongo dotted path: set inside the nested document
+                cur, parts = d, k.split(".")
+                for p in parts[:-1]:
+                    if not isinstance(cur.get(p), dict):
+                        cur[p] = {}
+                    cur = cur[p]
+                cur[parts[-1]] = v
+            else:
+                d[k] = v
         for k, v in (upd.get("$inc") or {}).items():
             d[k] = (d.get(k) or 0) + v
         for k in (upd.get("$unset") or {}):
