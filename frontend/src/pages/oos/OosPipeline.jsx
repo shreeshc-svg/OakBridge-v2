@@ -4,14 +4,13 @@ import { Plus, Search } from "lucide-react";
 import { oos } from "../../lib/oos";
 import { BookPicker, Due, Empty, Label, Sheet, btnGhost, btnPrimary, card, errText, input } from "./OosBits";
 
-/* Pipeline: every title by stage. Phone: one stage at a time (chip row at the
-   top, scrolls sideways); md+: the board, one column per stage. */
+/* Pipeline: every title by stage — all 13 stages in one vertical list, each
+   with its titles (1 column on a phone, 2–3 from tablet up). */
 export default function OosPipeline({ me, meta, go }) {
     const [rows, setRows] = useState(null);
     const [status, setStatus] = useState("active");
     const [q, setQ] = useState("");
     const [type, setType] = useState("");
-    const [stage, setStage] = useState("");
     const [adding, setAdding] = useState(false);
     const load = useCallback(() => oos.titles(status).then(setRows).catch((e) => { toast.error(errText(e)); setRows([]); }), [status]);
     useEffect(() => { load(); }, [load]);
@@ -26,8 +25,6 @@ export default function OosPipeline({ me, meta, go }) {
         shown.forEach((r) => { (m[r.current || "_"] = m[r.current || "_"] || []).push(r); });
         return m;
     }, [shown]);
-    const firstWith = meta.stages.find((s) => (by[s.key] || []).length)?.key || meta.stages[0].key;
-    const phoneStage = stage || firstWith;
 
     return (
         <div className="space-y-4" data-testid="oos-pipeline">
@@ -56,35 +53,29 @@ export default function OosPipeline({ me, meta, go }) {
                     {shown.map((r) => <Card key={r.id} r={r} meta={meta} onOpen={() => go("pipeline", r.id)} flat />)}
                 </ul>
             ) : (
-                <>
-                    {/* Phone */}
-                    <div className="md:hidden">
-                        <div className="flex gap-2 overflow-x-auto -mx-4 px-4 pb-2 snap-x" role="tablist" aria-label="Stages">
-                            {meta.stages.map((s, i) => {
-                                const n = (by[s.key] || []).length;
-                                return (
-                                    <button key={s.key} type="button" role="tab" aria-selected={phoneStage === s.key} onClick={() => setStage(s.key)}
-                                        className={`snap-start shrink-0 px-3 min-h-[40px] text-sm border ${phoneStage === s.key ? "bg-[#002B5C] text-white border-[#002B5C]" : n ? "bg-white border-[#CBD5E1] text-[#002B5C]" : "bg-white border-[#E5E7EB] text-[#9CA3AF]"}`}>
-                                        {i + 1}. {s.label} {n > 0 && <span className="ml-1 font-medium">{n}</span>}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                        <div className="space-y-2 mt-2">
-                            {(by[phoneStage] || []).length === 0 ? <Empty>No titles at this stage.</Empty>
-                                : by[phoneStage].map((r) => <Card key={r.id} r={r} meta={meta} onOpen={() => go("pipeline", r.id)} />)}
-                        </div>
-                    </div>
-                    {/* Desktop board */}
-                    <div className="hidden md:flex gap-3 overflow-x-auto pb-3">
-                        {meta.stages.map((s, i) => (
-                            <div key={s.key} className="w-60 shrink-0">
-                                <div className="text-xs font-medium text-[#002B5C] mb-2 uppercase tracking-wide">{i + 1}. {s.label} <span className="text-[#6B7280]">({(by[s.key] || []).length})</span></div>
-                                <div className="space-y-2">{(by[s.key] || []).map((r) => <Card key={r.id} r={r} meta={meta} onOpen={() => go("pipeline", r.id)} />)}</div>
-                            </div>
-                        ))}
-                    </div>
-                </>
+                /* Every stage, top to bottom, with all its titles visible (Dec 2026:
+                   no sideways board or one-stage-at-a-time picker). Empty stages
+                   stay as a slim line so the 13 steps always read in order. */
+                <ol className="space-y-3" data-testid="oos-pipeline-stages">
+                    {meta.stages.map((s, i) => {
+                        const list = by[s.key] || [];
+                        const late = list.filter((r) => r.urgency === "overdue").length;
+                        return (
+                            <li key={s.key} className={list.length ? "" : "opacity-70"}>
+                                <div className="flex items-center gap-2 py-1.5 border-b border-[#E5E7EB]">
+                                    <span className={`w-6 h-6 shrink-0 rounded-full text-[11px] flex items-center justify-center ${list.length ? "bg-[#002B5C] text-white" : "bg-[#E5E7EB] text-[#6B7280]"}`}>{i + 1}</span>
+                                    <span className="flex-1 text-sm font-medium text-[#002B5C]">{s.label}</span>
+                                    <span className="text-xs text-[#6B7280]">{list.length ? `${list.length} title${list.length === 1 ? "" : "s"}` : "—"}{late > 0 && <span className="text-[#A61B1B]"> · {late} late</span>}</span>
+                                </div>
+                                {list.length > 0 && (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mt-2">
+                                        {list.map((r) => <Card key={r.id} r={r} meta={meta} onOpen={() => go("pipeline", r.id)} />)}
+                                    </div>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ol>
             )}
             {adding && <NewTitle meta={meta} onClose={() => setAdding(false)} onDone={(t) => { setAdding(false); go("pipeline", t.id); }} />}
         </div>
