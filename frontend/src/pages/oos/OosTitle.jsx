@@ -40,6 +40,18 @@ export default function OosTitle({ id, me, meta, people, go, reloadMe }) {
                 <p className="text-sm text-[#002B5C] mt-2">{cur ? <>Stage {idx + 1} of 13: <b>{cur.label}</b></> : t.status === "done" ? "All stages done." : "Stopped."}</p>
             </div>
 
+            {t.edition_alert === "pending" && (
+                <div className="p-3 border bg-[#EEF6FF] border-[#B9D6F5] text-sm text-[#0B3A6B] space-y-2" data-testid="oos-edition-alert">
+                    <div><b>Send the new-edition alert.</b> This edition is available — tell the people who wished for or bought {t.previous_title || "the old edition"}.</div>
+                    <div className="flex flex-wrap gap-2">
+                        {(can("catalogue") || can("management")) && <a href="/admin/marketing/wishlists" className={btnGhost}>Open Wishlists (send alert)</a>}
+                        {(can("catalogue") || can("management")) && (
+                            <button type="button" className={btnPrimary} onClick={() => oos.editionAlertDone(t.id).then(() => { toast.success("Marked sent."); load(); }).catch((e) => toast.error(errText(e)))}>Alert sent</button>
+                        )}
+                    </div>
+                </div>
+            )}
+
             {cur && <CurrentStage t={t} s={cur} gate={data.gate?.[cur.key] || []} book={data.listing_book} me={me} meta={meta} people={people} can={can} onChange={refresh} />}
 
             <section>
@@ -227,7 +239,7 @@ function Timeline({ id, events, me, onAdded }) {
                 {events.map((e) => (
                     <li key={e.id} className="text-sm">
                         <div className="text-xs text-[#6B7280]">{new Date(e.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {e.by}</div>
-                        <div className={e.kind === "note" ? "text-[#111827]" : "text-[#4B5563]"}>{e.text}</div>
+                        <div className={e.kind === "note" ? "text-[#111827]" : e.by === "System" ? "text-[#0B4A8B]" : "text-[#4B5563]"}>{e.text}</div>
                     </li>
                 ))}
             </ol>

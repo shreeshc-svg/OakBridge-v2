@@ -186,6 +186,7 @@ async def oos_books(q: str = "", c: Ctx = Depends(member_ctx)):
 
 # -------------------------------------------------------------------- tasks ---
 async def _task_rows(c: Ctx, scope: str) -> dict:
+    await sync_all()
     today = _today()
     titles = await db.oos_titles.find({"status": "active", "deleted": {"$ne": True}}, {"_id": 0, "id": 1, "title": 1, "type": 1, "status": 1,
                                                                                     "current": 1, "stages": 1}).to_list(2000)
@@ -220,6 +221,10 @@ async def oos_tasks(scope: str = "mine", c: Ctx = Depends(member_ctx)):
     out = await _task_rows(c, scope)
     out["counts"] = core.counts(out["tasks"])
     out["reprints"] = await _open_reprints()
+    # New editions that are out: send the alert (catalogue / management).
+    out["reminders"] = ([{"id": t["id"], "title": t["title"], "previous_title": t.get("previous_title")}
+                         async for t in db.oos_titles.find({"edition_alert": "pending", "deleted": {"$ne": True}}, {"_id": 0, "id": 1, "title": 1, "previous_title": 1})]
+                        if c.can("catalogue") or c.can("management") else [])
     return out
 
 
@@ -245,6 +250,7 @@ async def _title(title_id: str) -> dict:
 
 @router.get("/titles")
 async def titles_list(status: str = "active", c: Ctx = Depends(member_ctx)):
+    await sync_all()
     q: dict = {"deleted": {"$ne": True}}
     if status in ("active", "done", "stopped"):
         q["status"] = status
@@ -284,23 +290,63 @@ async def titles_create(body: TitleBody, c: Ctx = Depends(member_ctx)):
         prev = await db.books.find_one({"id": body.previous_book_id}, {"_id": 0, "id": 1, "title": 1})
         if not prev:
             raise HTTPException(status_code=400, detail="That book isn't in the catalogue.")
-    settings = core.stage_settings(c.settings["stages"])
-    stages, first = core.new_stages(body.type, _today(), settings)
-    doc = {"id": uuid.uuid4().hex, "type": body.type, "title": title, "authors": " ".join((body.authors or "").split())[:200],
-           "category": " ".join((body.category or "").split())[:80],
-           "formats": [f for f in dict.fromkeys(body.formats or []) if f in ("print", "ebook", "kindle")] or ["print"],
-           "previous_book_id": prev["id"] if prev else None, "previous_title": prev["title"] if prev else None,
-           "notes": (body.notes or "").strip()[:2000], "status": "active", "current": first, "stages": stages,
-           "trial": c.trial, "created_at": _now(), "created_by": c.name, "deleted": False}
-    await db.oos_titles.insert_one(dict(doc))
-    await _event(doc["id"], c, f"{core.TYPES[body.type]['label']} started. {core.STAGE[first]['label']} is due {stages[first]['due']}.")
-    await _audit(c, "OOS_TITLE_CREATED", {"id": doc["id"], "type": body.type, "trial": c.trial})
+    doc = await _create_title(c, body.type, title, body.authors, body.category, body.formats, prev, body.notes)
     return _view_title(doc, c)
+
+
+async def _create_title(c: Ctx, kind: str, title: str, authors, category, formats, prev, notes, extra: Optional[dict] = None,
+                        first_checks: Optional[list] = None) -> dict:
+    settings = core.stage_settings(c.settings["stages"])
+    stages, first = core.new_stages(kind, _today(), settings)
+    if first_checks:
+        stages[first]["checks"] = core.clean_checks(first, first_checks)
+    doc = {"id": uuid.uuid4().hex, "type": kind, "title": title, "authors": " ".join((authors or "").split())[:200],
+           "category": " ".join((category or "").split())[:80],
+           "formats": [f for f in dict.fromkeys(formats or []) if f in ("print", "ebook", "kindle")] or ["print"],
+           "previous_book_id": prev["id"] if prev else None, "previous_title": prev["title"] if prev else None,
+           "notes": (notes or "").strip()[:2000], "status": "active", "current": first, "stages": stages,
+           "trial": c.trial, "created_at": _now(), "created_by": c.name, "deleted": False, **(extra or {})}
+    await db.oos_titles.insert_one(dict(doc))
+    await _event(doc["id"], c, f"{core.TYPES[kind]['label']} started. {core.STAGE[first]['label']} is due {stages[first]['due']}.")
+    await _audit(c, "OOS_TITLE_CREATED", {"id": doc["id"], "type": kind, "trial": c.trial, "submission": (extra or {}).get("submission_id")})
+    return doc
+
+
+@router.post("/titles/from-submission/{sub_id}")
+async def titles_from_submission(sub_id: str, c: Ctx = Depends(member_ctx)):
+    """Admin → Inbox → Submissions → "Start OOS title" (R2). A person decides
+    which proposals become titles — website submissions include spam and
+    unsuitable proposals, so nothing is created automatically. One title per
+    submission. Only the author's NAME travels into OOS (everyone in OOS sees
+    titles); email / phone stay in Submissions, linked by id."""
+    _need(c.can("editorial") or c.can("management"), "Starting a title needs update access to Editorial.")
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    if not sub:
+        raise HTTPException(status_code=404, detail="Submission not found")
+    have = await db.oos_titles.find_one({"submission_id": sub_id, "deleted": {"$ne": True}}, {"_id": 0, "id": 1})
+    if have:
+        raise HTTPException(status_code=409, detail="This submission is already a title in OOS.")
+    title = " ".join((sub.get("working_title") or "").split())[:200] or "Untitled proposal"
+    notes = "From a website submission. " + ((sub.get("synopsis") or "").strip()[:1800])
+    doc = await _create_title(c, "new_title", title, sub.get("name"), sub.get("category"), ["print"], None, notes,
+                              extra={"submission_id": sub_id},
+                              first_checks=[1])   # "Author details recorded" — they came with the submission
+    return _view_title(doc, c)
+
+
+@router.get("/submission-links")
+async def submission_links(c: Ctx = Depends(member_ctx)):
+    """{submission id: title id} — so Submissions can show "In OOS"."""
+    return {t["submission_id"]: t["id"] async for t in db.oos_titles.find({"submission_id": {"$nin": [None, ""]}, "deleted": {"$ne": True}},
+                                                                          {"_id": 0, "id": 1, "submission_id": 1})}
 
 
 @router.get("/titles/{title_id}")
 async def titles_get(title_id: str, c: Ctx = Depends(member_ctx)):
     t = await _title(title_id)
+    if t.get("status") == "active" and t.get("current") in core.AUTO_KEYS:
+        await _sync_title(t, await _system())
+        t = await _title(title_id)
     events = await db.oos_events.find({"title_id": title_id}, {"_id": 0}).sort("at", -1).to_list(300)
     out = _view_title(t, c)
     for rec in out["stages"].values():
@@ -383,10 +429,16 @@ async def _advance(t: dict, key: str, c: Ctx, status: str, note: str) -> dict:
                     f"stages.{nxt}.due": core.add_days(today, st["days"]), f"stages.{nxt}.started_on": today.isoformat()})
     else:
         upd.update({"current": None, "status": "done", "completed_on": today.isoformat()})
+        if t.get("type") == "new_edition":
+            # R2: remind the team to send the "new edition" alert to people
+            # who wished for or bought the old one (sending stays manual).
+            upd["edition_alert"] = "pending"
     res = await db.oos_titles.update_one({"id": t["id"], "current": key, "status": "active"}, {"$set": upd})
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="This title just changed — refresh.")
     tail = f" Next: {core.STAGE[nxt]['label']}, due {upd[f'stages.{nxt}.due']}." if nxt else " All stages done — the book is available."
+    if upd.get("edition_alert") == "pending":
+        tail += f" Reminder: send the new-edition alert to readers of {t.get('previous_title') or 'the old edition'}."
     await _event(t["id"], c, note + tail)
     return upd
 
@@ -500,6 +552,110 @@ async def title_delete(title_id: str, c: Ctx = Depends(member_ctx)):
     await db.oos_titles.update_one({"id": title_id}, {"$set": {"deleted": True, "deleted_at": _now(), "deleted_by": c.name}})
     await _audit(c, "OOS_TITLE_DELETED", {"title": title_id})
     return {"ok": True}
+
+
+@router.post("/titles/{title_id}/edition-alert-done")
+async def edition_alert_done(title_id: str, c: Ctx = Depends(member_ctx)):
+    _need(c.can("catalogue") or c.can("management"), "Needs update access to Catalogue or Management.")
+    res = await db.oos_titles.update_one({"id": title_id, "edition_alert": "pending"}, {"$set": {"edition_alert": "done"}})
+    if not res.modified_count:
+        raise HTTPException(status_code=404, detail="No pending alert for this title")
+    await _event(title_id, c, "New-edition alert sent.")
+    return {"ok": True}
+
+
+# ------------------------------------------------------ automatic steps (R2) ---
+class _System:
+    """Who an automatic step is recorded as: "System", on the timeline and in
+    the audit log, with what triggered it in the note."""
+    name = "System"
+    user = {"email": "system", "role": "system"}
+
+    def __init__(self, settings):
+        self.settings = settings
+
+
+async def _system() -> _System:
+    return _System(await _settings())
+
+
+_last_sync = 0.0
+SYNC_EVERY = 60   # seconds — /me runs on every admin page for the badge
+
+
+async def sync_all(force: bool = False) -> int:
+    """Move every title whose current stage the system can complete. Runs when
+    OOS is read (throttled) — no background job on the 512 MB box. Never
+    raises: an automation hiccup must not break My tasks."""
+    global _last_sync
+    import time
+    if not force and time.monotonic() - _last_sync < SYNC_EVERY:
+        return 0
+    _last_sync = time.monotonic()
+    n = 0
+    try:
+        sysc = await _system()
+        async for t in db.oos_titles.find({"status": "active", "current": {"$in": list(core.AUTO_KEYS)}, "deleted": {"$ne": True}}, {"_id": 0}):
+            n += await _sync_title(t, sysc)
+    except Exception:  # noqa: BLE001
+        log.exception("oos: sync failed")
+    return n
+
+
+async def _auto_ctx(t: dict) -> dict:
+    st = t["stages"]
+    bid = ((st.get("listing") or {}).get("fields") or {}).get("book_id")
+    book = await db.books.find_one({"id": bid}, {"_id": 0}) if bid else None
+    if not book:
+        isbn = core.isbn_digits(((st.get("nbi") or {}).get("fields") or {}).get("isbn"))
+        if len(isbn) in (10, 13):
+            # ISBNs are stored with and without hyphens; compare digits only.
+            async for b in db.books.find({"isbn": {"$regex": "^[0-9Xx -]+$"}}, {"_id": 0}):
+                if core.isbn_digits(b.get("isbn")) == isbn:
+                    book = b
+                    break
+    stock = None
+    if book:
+        press = (st.get("press") or {})
+        since = (press.get("fields") or {}).get("sent_on") or press.get("done_on") or (t.get("created_at") or "")[:10]
+        doc = await db.warehouse_docs.find_one(
+            {"direction": "in", "status": "confirmed", "practice": {"$ne": True}, "confirmed_lines.book_id": book["id"],
+             "confirmed_at": {"$gte": since}},
+            {"_id": 0, "doc_number": 1, "confirmed_at": 1, "confirmed_lines": 1}, sort=[("confirmed_at", 1)])
+        if doc:
+            qty = sum(int(ln.get("qty") or 0) for ln in doc.get("confirmed_lines") or [] if ln.get("book_id") == book["id"])
+            stock = {"at": (doc.get("confirmed_at") or "")[:10], "qty": qty, "doc": doc.get("doc_number") or "(no number)"}
+    return {"book": book, "stock": stock}
+
+
+async def _sync_title(t: dict, sysc) -> int:
+    moved = 0
+    for _ in range(len(core.AUTO_KEYS)):
+        key = t.get("current")
+        if t.get("status") != "active" or key not in core.AUTO_KEYS:
+            break
+        step = core.auto_step(key, t, await _auto_ctx(t))
+        if not step:
+            break
+        upd = {f"stages.{key}.fields.{k}": v for k, v in step["fields"].items()}
+        if step["checks"] is not None:
+            upd[f"stages.{key}.checks"] = step["checks"]
+        if upd:
+            await db.oos_titles.update_one({"id": t["id"], "current": key}, {"$set": upd})
+        if step["done"]:
+            t = await db.oos_titles.find_one({"id": t["id"]}, {"_id": 0})
+            try:
+                await _advance(t, key, sysc, "done", f"{core.STAGE[key]['label']}: {step['note']}")
+            except HTTPException:   # someone moved it meanwhile
+                break
+            await audit_log(db, "OOS_AUTO_STAGE_DONE", email="system", role="system", meta={"title": t["id"], "stage": key})
+            moved += 1
+        elif step["fields"]:
+            await _event(t["id"], sysc, f"{core.STAGE[key]['label']}: {step['note']}")
+        t = await db.oos_titles.find_one({"id": t["id"]}, {"_id": 0})
+        if not step["done"]:
+            break
+    return moved
 
 
 # ----------------------------------------------------------------- dispatch ---

@@ -9,7 +9,9 @@ import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
 import { canDelete } from "../../lib/rbac";
 import AdminToolbar from "../../components/AdminToolbar";
-import { Trash2, FileText } from "lucide-react";
+import { Trash2, FileText, BookCopy } from "lucide-react";
+import { Link } from "react-router-dom";
+import { oos, useOosAccess } from "../../lib/oos";
 import { sendProposalForm, proposalSentLabel } from "../../lib/proposalForm";
 import ExportButton from "../../components/admin/ExportButton";
 
@@ -27,6 +29,17 @@ export default function AdminSubmissions() {
     // Deleting is admin-only; the server refuses it either way, this just
     // keeps a button off the screen that would only say no.
     const { user: me } = useAuth();
+    // OOS (R2): "Start OOS title" for people with Editorial / Management
+    // update access in OOS; the server checks again.
+    const oosMe = useOosAccess(me);
+    const canStartOos = !!oosMe && (oosMe.superadmin || ["editorial", "management"].some((a) => oosMe.areas?.[a] === "update"));
+    const [oosLinks, setOosLinks] = useState({});
+    useEffect(() => { if (oosMe) oos.submissionLinks().then(setOosLinks).catch(() => {}); }, [oosMe]);
+    const startOos = async (s) => {
+        if (!window.confirm(`Start “${s.working_title}” as a new title in OOS?\n\nThe proposal stage starts now; only the author's name goes into OOS.`)) return;
+        try { const t = await oos.fromSubmission(s.id); setOosLinks((m) => ({ ...m, [s.id]: t.id })); toast.success("Title started in OOS."); }
+        catch (e) { toast.error(e?.response?.data?.detail || "Couldn't start the title."); }
+    };
     const mayDelete = canDelete(me);
     const [items, setItems] = useState([]);
     const [filter, setFilter] = useState("all");
@@ -189,6 +202,17 @@ export default function AdminSubmissions() {
                                 <FileText size={12} strokeWidth={1.75} />
                                 {sending === s.id ? "Sending…" : s.proposal_sent_at ? "Form sent ✓" : "Send proposal form"}
                             </button>
+                            {oosLinks[s.id] ? (
+                                <Link to={`/oos?v=pipeline&t=${oosLinks[s.id]}`} onClick={(e) => e.stopPropagation()} data-testid={`submission-oos-${s.id}`}
+                                    className="ml-2 inline-flex items-center gap-1.5 text-xs font-medium border border-[#0A7D55] text-[#0A7D55] px-3 py-2 whitespace-nowrap hover:bg-[#F5F7FA]">
+                                    <BookCopy size={12} strokeWidth={1.75} />In OOS
+                                </Link>
+                            ) : canStartOos && (
+                                <button type="button" onClick={(e) => { e.stopPropagation(); e.preventDefault(); startOos(s); }} data-testid={`submission-start-oos-${s.id}`}
+                                    className="ml-2 inline-flex items-center gap-1.5 text-xs font-medium border border-[#002B5C] text-[#002B5C] px-3 py-2 whitespace-nowrap hover:bg-[#F5F7FA]">
+                                    <BookCopy size={12} strokeWidth={1.75} />Start OOS title
+                                </button>
+                            )}
                             {mayDelete && (
                                 <button
                                     onClick={(e) => {

@@ -45,7 +45,7 @@ async def audit_log(db_, action, **k):
 
 
 src = open(os.path.join(os.path.dirname(HERE), "marketing.py"), encoding="utf-8").read()
-chunk = src[src.index("class RenameBody(BaseModel):"):src.index('@admin_router.delete("/lists/{lid}")')]
+chunk = src[src.index("class ListRenameBody(BaseModel):"):src.index('@admin_router.delete("/lists/{lid}")')]
 ns = {"BaseModel": BaseModel, "HTTPException": HTTPException, "admin_router": _Router(), "Depends": lambda *a: None,
       "require_admin": None, "db": db, "re": re, "Optional": Optional, "audit_log": audit_log, "_iso": lambda: "2026-12-04T10:00:00"}
 exec(compile(chunk, "marketing.py", "exec"), ns)
@@ -65,7 +65,7 @@ async def run():
     await db.mk_lists.insert_one({"id": "l2", "name": "Law firms"})
     await db.mk_imports.insert_one({"id": "i1", "status": "approved", "list_id": "l1", "list_name": "UPSC buyers"})
     await db.mk_imports.insert_one({"id": "i2", "status": "pending", "list_name": "nlu xlsx"})
-    R = ns["RenameBody"]
+    R = ns["ListRenameBody"]
     r = await ns["adm_rename_list"]("l1", R(name="  UPSC   buyers 2026 "), U)
     l1 = await db.mk_lists.find_one({"id": "l1"})
     check(r["name"] == "UPSC buyers 2026" and l1["name"] == "UPSC buyers 2026", "list renamed, spaces tidied")

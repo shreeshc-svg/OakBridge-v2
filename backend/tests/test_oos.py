@@ -283,6 +283,95 @@ async def run():
     check(any(a == "OOS_WENT_LIVE" for a, _ in AUD) and any(a == "OOS_AGREEMENT_VIEWED" for a, _ in AUD), "audited")
 
 
+
+async def run_r2():
+    print("-- R2: automatic steps (core) --")
+    t = {"formats": ["print"], "stages": {"nbi": {"fields": {"mrp": 495}}, "listing": {"fields": {}}, "available": {"fields": {}}}}
+    st = core.auto_step("listing", t, {"book": {"id": "bk", "title": "X", "original_price": 495, "enabled": True}})
+    check(st["fields"] == {"book_id": "bk"} and st["done"], "listing: book found by ISBN at the NBI MRP → done")
+    st = core.auto_step("listing", t, {"book": {"id": "bk", "title": "X", "original_price": 595}})
+    check(st["fields"] == {"book_id": "bk"} and not st["done"], "listing: linked but MRP differs → not done")
+    t["stages"]["listing"]["fields"] = {"book_id": "bk"}
+    check(core.auto_step("listing", t, {"book": {"id": "bk", "original_price": 595}}) is None, "nothing new → no repeat timeline note")
+    check(core.auto_step("stock_in", t, {"book": {"id": "bk"}, "stock": None}) is None, "no confirmed bill → stock stage waits")
+    st = core.auto_step("stock_in", t, {"stock": {"at": "2026-12-20", "qty": 500, "doc": "0684"}})
+    check(st["done"] and st["fields"] == {"received_on": "2026-12-20", "qty": 500.0}, "confirmed printer's bill → stock received")
+    check(core.auto_step("inventory", t, {"stock": {"at": "x", "qty": 1, "doc": "d"}})["checks"] == [0], "inventory ticked with it")
+    st = core.auto_step("available", t, {"book": {"stock": 12}})
+    check(st["done"] and st["fields"] == {"website": True}, "print title in stock → available")
+    t2 = {**t, "formats": ["print", "kindle"]}
+    st = core.auto_step("available", t2, {"book": {"stock": 12}})
+    check(st and not st["done"] and "Kindle" in st["note"], "Kindle titles wait for a person")
+    t3 = {**t, "formats": ["print", "ebook"]}
+    check(not core.auto_step("available", t3, {"book": {"stock": 3}})["done"], "eBook format: waits for the eReader link")
+    check(core.auto_step("available", t3, {"book": {"stock": 3, "ebook_url": "https://ebooks.x/1"}})["done"], "…then done")
+    check(core.auto_step("available", t, {"book": {"stock": 0}}) is None, "out of stock → nothing")
+    check(core.isbn_digits("978-93-12345-67-x") == "978931234567X", "ISBN compared on digits")
+
+    print("-- R2: API --")
+    sa = await ctx("sa", "superadmin")
+    await oos.access_put("e1", oos.AccessBody(areas={"editorial": "update", "production": "update", "catalogue": "update",
+                                                     "warehouse": "update", "design": "update"}), sa)
+    ravi = await ctx("u1")
+    await db.submissions.insert_one({"id": "s1", "name": "Dr K Rao", "email": "rao@x", "phone": "+91-555-0100", "working_title": "Arbitration Today",
+                                     "category": "Law", "synopsis": "A practical guide."})
+    t = await oos.titles_from_submission("s1", ravi)
+    check(t["submission_id"] == "s1" and t["authors"] == "Dr K Rao" and t["stages"]["proposal"]["checks"] == [1], "submission → title (author recorded)")
+    check("rao@x" not in str(t) and "+91-555-0100" not in str(t), "author's email / phone stay in Submissions")
+    await expect(oos.titles_from_submission("s1", ravi), 409, "one title per submission")
+    check((await oos.submission_links(ravi)) == {"s1": t["id"]}, "Submissions can show In OOS")
+    await expect(oos.titles_from_submission("s1", await ctx("u3")), 403 if (await ctx("u3")).member else 403, "sales can't start titles")
+
+    # A title sitting at Listing, with an NBI.
+    await db.books.insert_one({"id": "b9", "title": "Arbitration Today", "isbn": "978-93-11111-11-1", "original_price": 695, "price": 556,
+                               "enabled": True, "stock": 0})
+    tid = t["id"]
+    stages = {k: {"status": "done"} for k in core.ORDER}
+    stages.update({"nbi": {"status": "done", "fields": {"isbn": "9789311111111", "mrp": 695}},
+                   "press": {"status": "done", "fields": {"sent_on": "2026-12-01"}},
+                   "listing": {"status": "active", "fields": {}, "checks": []},
+                   "stock_in": {"status": "pending"}, "inventory": {"status": "pending"}, "available": {"status": "pending"}})
+    await db.oos_titles.update_one({"id": tid}, {"$set": {"stages": stages, "current": "listing"}})
+    oos._last_sync = 0
+    await oos.sync_all(force=True)
+    tt = await db.oos_titles.find_one({"id": tid})
+    check(tt["current"] == "stock_in" and tt["stages"]["listing"]["fields"]["book_id"] == "b9", "listing found by ISBN and done automatically")
+    # an older bill (before press) must not count
+    await db.warehouse_docs.insert_one({"id": "w0", "direction": "in", "status": "confirmed", "confirmed_at": "2026-11-20T10:00:00",
+                                        "doc_number": "OLD", "confirmed_lines": [{"book_id": "b9", "qty": 50}]})
+    await oos.sync_all(force=True)
+    check((await db.oos_titles.find_one({"id": tid}))["current"] == "stock_in", "a bill from before the print run doesn't count")
+    await db.warehouse_docs.insert_one({"id": "w2", "direction": "in", "status": "draft", "confirmed_at": None,
+                                        "doc_number": "DRAFT", "confirmed_lines": [{"book_id": "b9", "qty": 500}]})
+    await oos.sync_all(force=True)
+    check((await db.oos_titles.find_one({"id": tid}))["current"] == "stock_in", "an unconfirmed bill doesn't count")
+    await db.warehouse_docs.insert_one({"id": "w3", "direction": "in", "status": "confirmed", "confirmed_at": "2026-12-20T09:00:00",
+                                        "doc_number": "0701", "confirmed_lines": [{"book_id": "b9", "qty": 300}, {"book_id": "b9", "qty": 200}]})
+    await db.books.update_one({"id": "b9"}, {"$set": {"stock": 500}})
+    await oos.sync_all(force=True)
+    tt = await db.oos_titles.find_one({"id": tid})
+    check(tt["status"] == "done", "bill confirmed + in stock → stock, inventory and available done in one go")
+    check(tt["stages"]["stock_in"]["fields"] == {"received_on": "2026-12-20", "qty": 500.0}, "received date and copies from the bill")
+    ev = [e["text"] for e in await db.oos_events.find({"title_id": tid}).to_list(100) if e["by"] == "System"]
+    check(len(ev) >= 4 and any("0701" in x for x in ev), "each automatic step on the timeline as System, with its trigger")
+    check(any(a == "OOS_AUTO_STAGE_DONE" for a, _ in AUD), "automatic steps audited")
+    oos._last_sync = 10 ** 12
+    check(await oos.sync_all() == 0, "throttled between reads")
+
+    print("-- R2: new-edition reminder --")
+    ne = await oos.titles_create(oos.TitleBody(type="new_edition", title="Arbitration Today 2e", previous_book_id="b9"), ravi)
+    await db.oos_titles.update_one({"id": ne["id"]}, {"$set": {"current": "available", "stages.available": {"status": "active", "fields": {}},
+                                                               "stages.stock_in.status": "done", "stages.inventory.status": "done"}})
+    await oos.stage_patch(ne["id"], "available", oos.StagePatch(fields={"website": True}), ravi)
+    await oos.stage_done(ne["id"], "available", ravi)
+    tt = await db.oos_titles.find_one({"id": ne["id"]})
+    check(tt["edition_alert"] == "pending", "new edition done → alert reminder")
+    rem = (await oos.oos_tasks("mine", ravi))["reminders"]
+    check([r["id"] for r in rem] == [ne["id"]], "reminder on My tasks for Catalogue")
+    await oos.edition_alert_done(ne["id"], ravi)
+    check((await db.oos_titles.find_one({"id": ne["id"]}))["edition_alert"] == "done", "marked sent")
+
 asyncio.run(run())
+asyncio.run(run_r2())
 print(f"\n{failed} FAILED" if failed else "\nALL PASSED")
 sys.exit(1 if failed else 0)

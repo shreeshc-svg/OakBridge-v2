@@ -300,3 +300,72 @@ def dispatch_next_ok(cur: str, new: str) -> bool:
     if new not in DISPATCH_FLOW or cur not in DISPATCH_FLOW:
         return False
     return DISPATCH_FLOW.index(new) == DISPATCH_FLOW.index(cur) + 1
+
+
+# ------------------------------------------------- automatic steps (R2) ---
+# Stages the system can move by itself, from data the site already has. The
+# rules are here (pure, tested); oos.py gathers the data and applies them.
+AUTO_KEYS = ("listing", "stock_in", "inventory", "available")
+
+
+def isbn_digits(v) -> str:
+    return re.sub(r"[^0-9X]", "", str(v or "").upper())
+
+
+def auto_step(key: str, t: dict, ctx: dict) -> Optional[dict]:
+    """What the system can do for the CURRENT stage `key`, or None.
+
+    ctx: {"book": linked/ISBN-matched catalogue book or None,
+          "stock": {"at": "YYYY-MM-DD", "qty": int, "doc": str} — a printer's
+                   bill for this book confirmed by the warehouse after the
+                   files went to press — or None}
+    Returns {"fields": {...}, "checks": [...]|None, "done": bool, "note": str}.
+    It only ever fills what is empty and only completes the current stage;
+    a person's own entries are never overwritten."""
+    rec = (t.get("stages") or {}).get(key) or {}
+    f = rec.get("fields") or {}
+    book, stock = ctx.get("book"), ctx.get("stock")
+    if key == "listing":
+        if not book:
+            return None
+        fields = {} if f.get("book_id") else {"book_id": book["id"]}
+        merged = {**rec, "fields": {**f, **fields}}
+        nbi_mrp = (((t["stages"].get("nbi") or {}).get("fields")) or {}).get("mrp")
+        done = not gate("listing", merged, {"book": book, "nbi_mrp": nbi_mrp})
+        if not fields and not done:
+            return None
+        note = (f"Found on the website by ISBN: {book.get('title', '')}. " if fields else "") + \
+               ("Listed at the NBI MRP — listing done automatically." if done else "Waiting: the website listing doesn't match yet.")
+        return {"fields": fields, "checks": None, "done": done, "note": note}
+    if key == "stock_in":
+        if not stock:
+            return None
+        return {"fields": {"received_on": stock["at"], "qty": float(stock["qty"])}, "checks": None, "done": True,
+                "note": f"Printer's bill {stock['doc']} confirmed by the warehouse: {stock['qty']} copies on {stock['at']}."}
+    if key == "inventory":
+        if not stock:
+            return None
+        return {"fields": {}, "checks": [0], "done": True, "note": "Stock was added when the warehouse confirmed the printer's bill."}
+    if key == "available":
+        if not book:
+            return None
+        formats = set(t.get("formats") or ["print"])
+        site = bool(book.get("enabled", True) is not False and isinstance(book.get("stock"), (int, float)) and book["stock"] > 0)
+        reader = bool(book.get("ebook_url"))
+        fields = {}
+        if site and not f.get("website"):
+            fields["website"] = True
+        if reader and not f.get("ereader"):
+            fields["ereader"] = True
+        # Done only on what the SITE shows (not on ticks a person made — they
+        # press Mark done themselves). Kindle can't be checked from here: a
+        # person ticks it with the ASIN.
+        done = ("kindle" not in formats and ("print" not in formats or site)
+                and ("ebook" not in formats or reader) and (site or reader))
+        if not fields and not done:
+            return None
+        bits = [x for x, on in (("in stock on the website", fields.get("website")), ("live on the eReader", fields.get("ereader"))) if on]
+        return {"fields": fields, "checks": None, "done": bool(done),
+                "note": ("Now " + " and ".join(bits) + ". " if bits else "") + ("Available — done automatically." if done else
+                         "Kindle still needs ticking by hand." if "kindle" in formats else "")}
+    return None

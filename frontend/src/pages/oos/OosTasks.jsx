@@ -37,6 +37,15 @@ export default function OosTasks({ me, meta, go, reloadMe }) {
                 </div>
             ))}
 
+            {(data?.reminders || []).map((r) => (
+                <div key={r.id} role="button" tabIndex={0} onClick={() => go("pipeline", r.id)} onKeyDown={(e) => e.key === "Enter" && go("pipeline", r.id)}
+                    className="flex gap-3 items-center p-3 border bg-[#EEF6FF] border-[#B9D6F5] cursor-pointer min-h-[56px]">
+                    <BookOpen size={20} className="shrink-0 text-[#0B4A8B]" aria-hidden="true" />
+                    <div className="flex-1 text-sm text-[#0B3A6B]"><b>New edition is out:</b> {r.title}. Send the new-edition alert to readers of {r.previous_title || "the old edition"}.</div>
+                    <ChevronRight size={18} className="text-[#9CA3AF]" aria-hidden="true" />
+                </div>
+            ))}
+
             <div className="flex items-center justify-between gap-3 flex-wrap">
                 <h1 className="font-serif text-2xl text-[#002B5C]">{scope === "mine" ? "My tasks" : scope === "team" ? "My team's tasks" : "Everyone's tasks"}</h1>
                 {scopes.length > 1 && (

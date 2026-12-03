@@ -3414,7 +3414,7 @@ async def adm_list_from_users(body: FromUsersBody, user: dict = Depends(require_
     return out
 
 
-class RenameBody(BaseModel):
+class ListRenameBody(BaseModel):   # not RenameBody: campaigns already have one
     name: str
 
 
@@ -3433,7 +3433,7 @@ async def _name_taken(name: str, except_list: Optional[str] = None) -> bool:
 
 
 @admin_router.patch("/lists/{lid}")
-async def adm_rename_list(lid: str, body: RenameBody, user: dict = Depends(require_admin)):
+async def adm_rename_list(lid: str, body: ListRenameBody, user: dict = Depends(require_admin)):
     """Rename a list or segment (Dec 2026, record keeping). Campaigns and
     contacts point at the list's id, so nothing else changes — except the
     import that created it, whose list_name follows so the two records agree.
@@ -3456,7 +3456,7 @@ async def adm_rename_list(lid: str, body: RenameBody, user: dict = Depends(requi
 
 
 @admin_router.patch("/imports/{iid}")
-async def adm_rename_import(iid: str, body: RenameBody, user: dict = Depends(require_admin)):
+async def adm_rename_import(iid: str, body: ListRenameBody, user: dict = Depends(require_admin)):
     """Rename an import (the name its list gets). Pending: the list will be
     created with the new name on approval. Approved: its list is renamed too."""
     name = _clean_list_name(body.name)
