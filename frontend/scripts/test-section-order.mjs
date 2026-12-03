@@ -195,6 +195,18 @@ check(/media="\(max-width: 767px\)"/.test(carousel),
 check(/h-\[300px\] sm:h-\[420px\] lg:h-\[520px\]/.test(carousel),
       "the frame has a fixed height at every breakpoint — uploaded banners have no intrinsic size, so this is the only thing standing between a late image and a CLS report");
 
+{
+    // Events (Dec 2026): the live saved order, read from /api/settings on 3 Dec.
+    const { EVENTS_ANCHORS } = await import(pathToFileURL(SECTIONS).href);
+    const live = ["flagship:law-ai-tech-summit", "summit_speakers", "who_attends", "flagship:vidhi-utsav", "vidhi_speakers", "experiences", "cta"];
+    const defs = ["flagship:law-ai-tech-summit", "flagship:vidhi-utsav", "experiences", "summit_highlights", "summit_speakers",
+                  "who_attends", "vidhi_highlights", "vidhi_speakers", "cta"];
+    const o = resolveSectionOrder(defs, live, [], EVENTS_ANCHORS);
+    check(eq(o, ["flagship:law-ai-tech-summit", "summit_highlights", "summit_speakers", "who_attends", "flagship:vidhi-utsav",
+                 "vidhi_highlights", "vidhi_speakers", "experiences", "cta"]),
+          `events: each event's highlights below its listing and above its speakers (${o.join(", ")})`);
+}
+
 console.log();
 if (failed) {
     console.log(`${failed} assertion(s) failed`);

@@ -51,7 +51,7 @@ public_router = APIRouter(prefix="/api/events", tags=["event-highlights"])
 admin_router = APIRouter(prefix="/api/admin/event-highlights", tags=["event-highlights-admin"], dependencies=[Depends(require_admin)])
 
 # key -> label. The key is also the flagship event id used on /events.
-EVENTS = {"law-ai-tech-summit": "India Law, AI & Tech Summit"}
+EVENTS = {"law-ai-tech-summit": "India Law, AI & Tech Summit", "vidhi-utsav": "Vidhi Utsav"}
 MAX_ITEMS = 200
 MAX_PHOTO = 25 * 1024 * 1024          # a phone's full-resolution photo, before we shrink it
 MAX_PIXELS = 60_000_000               # ~ a 60 MP camera; beyond that it's a decompression bomb, not a photo

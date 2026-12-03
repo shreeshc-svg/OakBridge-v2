@@ -2,16 +2,17 @@ import React, { useEffect, useState } from "react";
 import Breadcrumbs from "../components/Breadcrumbs";
 import Seo from "../components/Seo";
 import { fetchSiteContent, fetchCollection, fetchSettings, resolveCollection, mediaUrl } from "../lib/api";
-import { hiddenSet, resolveSectionOrder } from "../lib/sections";
+import { hiddenSet, resolveSectionOrder, EVENTS_ANCHORS } from "../lib/sections";
 import EventHighlights from "../components/EventHighlights";
 
 // Reorderable sections of the Events page, in their default order.
 const EVENT_SECTION_DEFS = [
     { key: "flagship", label: "Flagship Events" },
     { key: "experiences", label: "The Experience" },
-    { key: "summit_speakers", label: "Summit Speakers" },
     { key: "summit_highlights", label: "Summit Highlights" },
+    { key: "summit_speakers", label: "Summit Speakers" },
     { key: "who_attends", label: "Who Attends" },
+    { key: "vidhi_highlights", label: "Vidhi Utsav Highlights" },
     { key: "vidhi_speakers", label: "Vidhi Utsav Speakers" },
     { key: "cta", label: "Get Involved (CTA)" },
 ];
@@ -409,13 +410,21 @@ export default function Events() {
                 />
             </section>
         ),
-        // Photos + YouTube videos, managed in Admin → Event highlights. Renders
-        // nothing while there are none, so it's safe to ship before any upload.
+        // Photos + YouTube videos per event, managed in Admin → Event highlights;
+        // each sits above its event's speakers (EVENTS_ANCHORS). Renders nothing
+        // while an event has none, so it's safe to ship before any upload.
         summit_highlights: (
             <EventHighlights
                 event="law-ai-tech-summit"
                 overline={site.events_highlights_overline || "Summit Highlights"}
                 title={site.events_highlights_title || "India Law, AI & Tech Summit, in pictures."}
+            />
+        ),
+        vidhi_highlights: (
+            <EventHighlights
+                event="vidhi-utsav"
+                overline={site.events_vidhi_highlights_overline || "Vidhi Utsav Highlights"}
+                title={site.events_vidhi_highlights_title || "Vidhi Utsav, in pictures."}
             />
         ),
         who_attends: (
@@ -550,7 +559,7 @@ export default function Events() {
      * so Summit Highlights would have landed below "Get Involved" on the live
      * site while Admin showed it after Summit Speakers.
      */
-    const eventOrder = resolveSectionOrder(defaultOrder, savedRaw, flagshipKeys).filter((k) => sectionMap[k]).filter(
+    const eventOrder = resolveSectionOrder(defaultOrder, savedRaw, flagshipKeys, EVENTS_ANCHORS).filter((k) => sectionMap[k]).filter(
         (k) =>
             !hidden.has(`events.${k}`) &&
             !(k.startsWith("flagship:") && hidden.has("events.flagship")),

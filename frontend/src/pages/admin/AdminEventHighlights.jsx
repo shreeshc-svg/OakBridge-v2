@@ -7,7 +7,7 @@ import { isSuperadmin } from "../../lib/rbac";
 
 /*
  * Admin → Website → Event highlights (Dec 2026; backend/event_highlights.py).
- * Shown on /events under "Summit Highlights".
+ * Shown on /events above each event's speakers (Summit, Vidhi Utsav).
  *
  *   Add photos: drop several onto the box (or tap it on a phone and pick from
  *     the gallery). They upload one at a time — one request each, so a slow
