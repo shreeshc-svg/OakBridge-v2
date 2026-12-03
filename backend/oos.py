@@ -265,7 +265,9 @@ async def titles_list(status: str = "active", c: Ctx = Depends(member_ctx)):
         rec = (t.get("stages") or {}).get(t.get("current") or "") or {}
         out.append({k: t.get(k) for k in ("id", "title", "authors", "type", "status", "current", "trial", "created_at")}
                    | {"assignee": (c.people.get(rec.get("assignee_id") or "") or {}).get("name", ""), "due": rec.get("due"),
-                      "urgency": core.urgency(rec.get("due"), today) if t.get("status") == "active" else "none"})
+                      "urgency": core.urgency(rec.get("due"), today) if t.get("status") == "active" else "none",
+                      # Each stage's status, for the Pipeline's green / yellow / red step colours.
+                      "stage_status": {k: (v or {}).get("status") for k, v in (t.get("stages") or {}).items()}})
     return out
 
 

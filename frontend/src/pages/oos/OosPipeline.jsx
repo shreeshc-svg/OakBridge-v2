@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Plus, Search } from "lucide-react";
+import { Check, Plus, Search } from "lucide-react";
 import { oos } from "../../lib/oos";
 import { BookPicker, Due, Empty, Label, Sheet, btnGhost, btnPrimary, card, errText, input } from "./OosBits";
 
@@ -56,16 +56,26 @@ export default function OosPipeline({ me, meta, go }) {
                 /* Every stage, top to bottom, with all its titles visible (Dec 2026:
                    no sideways board or one-stage-at-a-time picker). Empty stages
                    stay as a slim line so the 13 steps always read in order. */
+                <>
+                <StepLegend />
                 <ol className="space-y-3" data-testid="oos-pipeline-stages">
                     {meta.stages.map((s, i) => {
                         const list = by[s.key] || [];
                         const late = list.filter((r) => r.urgency === "overdue").length;
+                        const done = shown.filter((r) => r.stage_status?.[s.key] === "done").length;
+                        // Red: a title here is past its due date (a missed step).
+                        // Yellow: titles are at this step, on time. Green: titles
+                        // have finished it and none is waiting here. Grey: none yet.
+                        const tone = late ? STEP.late : list.length ? STEP.now : done ? STEP.done : STEP.none;
+                        const bits = [done && `${done} done`, (list.length - late) > 0 && `${list.length - late} in progress`, late && `${late} late`].filter(Boolean);
                         return (
-                            <li key={s.key} className={list.length ? "" : "opacity-70"}>
-                                <div className="flex items-center gap-2 py-1.5 border-b border-[#E5E7EB]">
-                                    <span className={`w-6 h-6 shrink-0 rounded-full text-[11px] flex items-center justify-center ${list.length ? "bg-[#002B5C] text-white" : "bg-[#E5E7EB] text-[#6B7280]"}`}>{i + 1}</span>
-                                    <span className="flex-1 text-sm font-medium text-[#002B5C]">{s.label}</span>
-                                    <span className="text-xs text-[#6B7280]">{list.length ? `${list.length} title${list.length === 1 ? "" : "s"}` : "—"}{late > 0 && <span className="text-[#A61B1B]"> · {late} late</span>}</span>
+                            <li key={s.key} data-testid={`oos-step-${s.key}`} data-tone={tone.key}>
+                                <div className={`flex items-center gap-2 px-2 py-2 border-l-4 ${tone.row}`}>
+                                    <span className={`w-7 h-7 shrink-0 rounded-full text-[12px] font-medium flex items-center justify-center ${tone.dot}`} aria-hidden="true">
+                                        {tone.key === "done" ? <Check size={14} /> : i + 1}
+                                    </span>
+                                    <span className="flex-1 text-sm font-medium text-[#002B5C]">{s.label}<span className="sr-only"> — {tone.label}</span></span>
+                                    <span className={`text-xs text-right ${tone.text}`}>{bits.length ? bits.join(" · ") : "Not started"}</span>
                                 </div>
                                 {list.length > 0 && (
                                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mt-2">
@@ -76,8 +86,26 @@ export default function OosPipeline({ me, meta, go }) {
                         );
                     })}
                 </ol>
+                </>
             )}
             {adding && <NewTitle meta={meta} onClose={() => setAdding(false)} onDone={(t) => { setAdding(false); go("pipeline", t.id); }} />}
+        </div>
+    );
+}
+
+const STEP = {
+    done: { key: "done", label: "done", row: "border-l-[#16A34A] bg-[#E7F6EC]", dot: "bg-[#16A34A] text-white", text: "text-[#166534]" },
+    now: { key: "now", label: "in progress", row: "border-l-[#F5B841] bg-[#FFF8E6]", dot: "bg-[#F5B841] text-[#5B3D00]", text: "text-[#8A5A00]" },
+    late: { key: "late", label: "late", row: "border-l-[#CC0033] bg-[#FDECEC]", dot: "bg-[#CC0033] text-white", text: "text-[#A61B1B] font-medium" },
+    none: { key: "none", label: "not started", row: "border-l-[#E5E7EB] bg-white", dot: "bg-[#E5E7EB] text-[#6B7280]", text: "text-[#9CA3AF]" },
+};
+
+function StepLegend() {
+    return (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#4B5563]" aria-hidden="true">
+            {[STEP.done, STEP.now, STEP.late, STEP.none].map((t) => (
+                <span key={t.key} className="inline-flex items-center gap-1.5"><span className={`w-3 h-3 rounded-full ${t.dot}`} />{t.label[0].toUpperCase() + t.label.slice(1)}</span>
+            ))}
         </div>
     );
 }

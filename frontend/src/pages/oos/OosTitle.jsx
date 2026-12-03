@@ -198,14 +198,16 @@ function StageRow({ i, s, rec, t, can }) {
     const [open, setOpen] = useState(false);
     const st = rec.status;
     const Icon = st === "done" ? Check : st === "active" ? CircleDot : st === "not_needed" ? MinusCircle : Circle;
-    const color = st === "done" ? "text-[#16A34A]" : st === "active" ? "text-[#B4750F]" : "text-[#9CA3AF]";
+    // Green done · yellow current · red current and past its due date · grey not yet / not needed.
+    const late = st === "active" && t.status === "active" && rec.due && rec.due < new Date().toISOString().slice(0, 10);
+    const color = st === "done" ? "text-[#16A34A]" : late ? "text-[#CC0033]" : st === "active" ? "text-[#B4750F]" : "text-[#9CA3AF]";
     const shown = s.fields.filter((f) => rec.fields?.[f.key] != null && f.type !== "file" && f.type !== "book");
     return (
         <li>
             <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full flex items-center gap-3 px-3 min-h-[52px] text-left">
                 <Icon size={18} className={`shrink-0 ${color}`} aria-hidden="true" />
                 <span className={`flex-1 text-sm ${st === "pending" ? "text-[#6B7280]" : "text-[#002B5C]"}`}>{i + 1}. {s.label}</span>
-                <span className="text-xs text-[#6B7280]">{st === "done" ? fmtDate(rec.done_on) : st === "not_needed" ? "Not needed" : st === "active" ? "Now" : ""}</span>
+                <span className={`text-xs ${late ? "text-[#A61B1B] font-medium" : "text-[#6B7280]"}`}>{st === "done" ? `Done ${fmtDate(rec.done_on)}` : st === "not_needed" ? "Not needed" : late ? `Late — was due ${fmtDate(rec.due)}` : st === "active" ? "In progress" : ""}</span>
             </button>
             {open && st !== "pending" && (
                 <div className="px-10 pb-3 text-xs text-[#4B5563] space-y-0.5">
