@@ -207,7 +207,60 @@ def add_days(start: date, days: int) -> str:
     return (start + timedelta(days=days)).isoformat()
 
 
-def new_stages(kind: str, today: date, settings: dict) -> tuple[dict, str]:
+# ------------------------------------------------------ working days (Dec 2026) ---
+# A "calendar" is (company holidays: set of ISO dates, weekly off: {weekdays,
+# saturdays}) from the HRM. With one, target days and "days late" count
+# WORKING days, so a 3-day stage started on a Friday isn't due on Monday.
+# Without one (None), plain calendar days — the old behaviour.
+def _working(d: date, cal) -> bool:
+    if not cal:
+        return True
+    holidays, weekly = cal
+    w = weekly or {}
+    if d.weekday() in (w.get("weekdays") or []):
+        return False
+    if d.weekday() == 5 and ((d.day - 1) // 7 + 1) in (w.get("saturdays") or []):
+        return False
+    return d.isoformat() not in holidays
+
+
+def add_working(start: date, n: int, cal=None) -> str:
+    """The date n working days after start (n=0: start itself)."""
+    if not cal:
+        return (start + timedelta(days=n)).isoformat()
+    d, left = start, n
+    while left > 0:
+        d += timedelta(days=1)
+        if _working(d, cal):
+            left -= 1
+    return d.isoformat()
+
+
+def next_working(d: date, cal=None) -> date:
+    n = d + timedelta(days=1)
+    while cal and not _working(n, cal):
+        n += timedelta(days=1)
+    return n
+
+
+def late_days(due: Optional[str], on: date, cal=None) -> int:
+    """How many (working) days after `due` the date `on` is; 0 if not late."""
+    try:
+        d = date.fromisoformat(str(due)[:10])
+    except (TypeError, ValueError):
+        return 0
+    if on <= d:
+        return 0
+    if not cal:
+        return (on - d).days
+    n, x = 0, d
+    while x < on:
+        x += timedelta(days=1)
+        n += _working(x, cal)
+    return n
+
+
+def new_stages(kind: str, today: date, settings: dict, cal=None) -> tuple[dict, str]:
     """All 13 stage records for a new project and the key of the first one."""
     t = TYPES[kind]
     stages, first = {}, None
@@ -219,7 +272,7 @@ def new_stages(kind: str, today: date, settings: dict) -> tuple[dict, str]:
         if first is None:
             first = key
     st = settings[first]
-    stages[first].update({"status": "active", "assignee_id": st["owner"], "due": add_days(today, st["days"]),
+    stages[first].update({"status": "active", "assignee_id": st["owner"], "due": add_working(today, st["days"], cal),
                           "started_on": today.isoformat()})
     return stages, first
 
@@ -439,18 +492,21 @@ def days_between(a: Optional[str], b: date) -> Optional[int]:
         return None
 
 
-def digests(rows: list, people: dict, may_email) -> dict:
-    """{employee id: [tasks overdue or due today]} for the 10 am email — only
-    people who may receive it (may_email(employee) → bool)."""
+def digests(rows: list, people: dict, may_email, soon: Optional[date] = None) -> dict:
+    """{employee id: [tasks overdue, due today, or due on the next working
+    day (`soon`, the early warning)]} for the 10 am email — only people who
+    may receive it (may_email(employee) → bool)."""
     out: dict = {}
+    s = soon.isoformat() if soon else None
     for r in rows:
         pid = r.get("assignee_id")
-        if r["urgency"] in ("overdue", "today") and pid and pid in people and may_email(people[pid]):
-            out.setdefault(pid, []).append(r)
+        tomorrow = bool(s and r.get("due") == s and r["urgency"] not in ("overdue", "today"))
+        if (r["urgency"] in ("overdue", "today") or tomorrow) and pid and pid in people and may_email(people[pid]):
+            out.setdefault(pid, []).append({**r, "tomorrow": tomorrow} if tomorrow else r)
     return {k: sort_tasks(v) for k, v in out.items()}
 
 
-def escalations(rows: list, people: dict, today: date, after_days: int, may_email, managers_fallback: list) -> dict:
+def escalations(rows: list, people: dict, today: date, after_days: int, may_email, managers_fallback: list, cal=None) -> dict:
     """{employee id to tell: [tasks]} — tasks overdue by `after_days` or more go
     to the assignee's manager (HRM reporting line); unassigned ones, or ones
     whose person has no manager, go to `managers_fallback` (people with
@@ -458,8 +514,8 @@ def escalations(rows: list, people: dict, today: date, after_days: int, may_emai
     that's what their digest is for."""
     out: dict = {}
     for r in rows:
-        late = days_between(r.get("due"), today)
-        if r["urgency"] != "overdue" or late is None or late < after_days:
+        late = late_days(r.get("due"), today, cal)
+        if r["urgency"] != "overdue" or late < after_days:
             continue
         who = people.get(r.get("assignee_id") or "") or {}
         boss = who.get("manager_id")
@@ -470,22 +526,36 @@ def escalations(rows: list, people: dict, today: date, after_days: int, may_emai
     return out
 
 
-def report(titles: list, today: date, settings: dict, people: dict) -> dict:
+def report(titles: list, today: date, settings: dict, people: dict, todos: Optional[list] = None) -> dict:
     """Where books get stuck: per stage (titles there now, overdue, average
-    days there, and how long it really took over the last 90 days against its
-    target) and per person (open and overdue)."""
+    days there, how long it really took over the last 90 days against its
+    target, how often its due date was moved, and its on-time rate) and per
+    person (open, overdue, and the on-time rate of what they finished in the
+    last 90 days — stages and tasks)."""
     stages = {s["key"]: {"key": s["key"], "label": s["label"], "target": settings[s["key"]]["days"], "now": 0, "overdue": 0,
-                         "waiting_days": [], "took": []} for s in STAGES}
+                         "waiting_days": [], "took": [], "moves": 0, "finished": []} for s in STAGES}
     persons: dict = {}
+    finished_by: dict = {}
+
+    def person(pid):
+        return persons.setdefault(pid or "", {"id": pid, "name": (people.get(pid or "") or {}).get("name", "") if pid else "Unassigned",
+                                              "open": 0, "overdue": 0})
     for t in titles:
         for key, rec in (t.get("stages") or {}).items():
             if key not in stages:
                 continue
-            if rec.get("status") == "done" and rec.get("started_on") and rec.get("done_on"):
-                if (days_between(rec["done_on"], today) or 0) <= 90:
-                    d = days_between(rec["started_on"], date.fromisoformat(rec["done_on"][:10]))
-                    if d is not None:
-                        stages[key]["took"].append(d)
+            recent = rec.get("done_on") and (days_between(rec["done_on"], today) or 0) <= 90
+            if rec.get("status") == "done" and rec.get("started_on") and recent:
+                d = days_between(rec["started_on"], date.fromisoformat(rec["done_on"][:10]))
+                if d is not None:
+                    stages[key]["took"].append(d)
+            if rec.get("status") == "done" and recent:
+                item = {"late_days": rec.get("late_days") or 0}
+                stages[key]["finished"].append(item)
+                if rec.get("assignee_id"):
+                    finished_by.setdefault(rec["assignee_id"], []).append(item)
+            if rec.get("status") == "active" or recent:
+                stages[key]["moves"] += len(rec.get("due_history") or [])
         if t.get("status") != "active" or not t.get("current"):
             continue
         rec = t["stages"].get(t["current"]) or {}
@@ -496,18 +566,62 @@ def report(titles: list, today: date, settings: dict, people: dict) -> dict:
         w = days_between(rec.get("started_on"), today)
         if w is not None:
             st["waiting_days"].append(w)
-        pid = rec.get("assignee_id")
-        p = persons.setdefault(pid or "", {"id": pid, "name": (people.get(pid or "") or {}).get("name", "") if pid else "Unassigned",
-                                           "open": 0, "overdue": 0})
+        p = person(rec.get("assignee_id"))
         p["open"] += 1
         p["overdue"] += u == "overdue"
+    for d in todos or []:
+        if d.get("status") == "open":
+            p = person(d.get("assignee_id"))
+            p["open"] += 1
+            p["overdue"] += urgency(d.get("due"), today) == "overdue"
+        elif d.get("status") == "done" and _within_90(d.get("done_at"), today):
+            finished_by.setdefault(d.get("assignee_id"), []).append({"late_days": d.get("late_days") or 0})
+    for pid, items in finished_by.items():
+        if pid in people:
+            person(pid)["on_time"] = on_time_stats(items)
     avg = (lambda xs: round(sum(xs) / len(xs), 1) if xs else None)
     out_stages = []
     for s in stages.values():
         out_stages.append({"key": s["key"], "label": s["label"], "target": s["target"], "now": s["now"], "overdue": s["overdue"],
                            "avg_waiting": avg(s["waiting_days"]), "avg_took": avg(s["took"]), "done_90d": len(s["took"]),
-                           "slow": bool(s["took"]) and avg(s["took"]) > s["target"]})
+                           "slow": bool(s["took"]) and avg(s["took"]) > s["target"],
+                           "moves": s["moves"], "on_time": on_time_stats(s["finished"])})
     return {"stages": out_stages,
             "people": sorted(persons.values(), key=lambda p: (-p["overdue"], -p["open"], p["name"])),
             "titles": {"active": sum(1 for t in titles if t.get("status") == "active"),
-                       "done_90d": sum(1 for t in titles if t.get("status") == "done" and (days_between(t.get("completed_on"), today) or 999) <= 90)}}
+                       "done_90d": sum(1 for t in titles if t.get("status") == "done" and _within_90(t.get("completed_on"), today))}}
+
+
+def _within_90(d: Optional[str], today: date) -> bool:
+    """Finished in the last 90 days. (Not `days_between(...) or 999`: that
+    treated work finished TODAY — 0 days ago — as never finished.)"""
+    n = days_between(d, today)
+    return n is not None and n <= 90
+
+
+def escalation_key(r: dict) -> str:
+    """One late item at one due date — moving the date starts it afresh."""
+    return f"{r['kind']}:{r['id']}:{r.get('stage', '')}:{r.get('due', '')}"
+
+
+def escalate_now(prev: Optional[dict], today: date, repeat_days: int) -> bool:
+    """Escalate once, then remind every `repeat_days` (0 = never again)."""
+    if not prev:
+        return True
+    if repeat_days <= 0:
+        return False
+    return (days_between(prev.get("last_on"), today) or 0) >= repeat_days
+
+
+def clean_reason(v: Optional[str]) -> str:
+    r = " ".join((v or "").split())[:300]
+    if len(r) < 3:
+        raise ValueError("Say why the date is moving.")
+    return r
+
+
+def on_time_stats(items: list) -> dict:
+    """items: [{late_days: int}] for finished work → {done, on_time, rate}."""
+    done = len(items)
+    ok = sum(1 for i in items if not i.get("late_days"))
+    return {"done": done, "on_time": ok, "rate": round(100 * ok / done) if done else None}

@@ -159,7 +159,7 @@ function Stages({ meta, s, people, onSave }) {
     return (
         <section className="space-y-2">
             <h2 className="text-sm font-medium text-[#002B5C]">Stages: target days and default owner</h2>
-            <p className="text-xs text-[#6B7280]">When a stage starts it goes to its default owner, due after its target days. The owner must have update access to that stage's area.</p>
+            <p className="text-xs text-[#6B7280]">When a stage starts it goes to its default owner, due after its target days (working days, if “Count working days” is on). The owner must have update access to that stage's area.</p>
             <ul className={`${card} divide-y divide-[#E5E7EB]`}>
                 {meta.stages.map((st, i) => (
                     <li key={st.key} className="p-3 grid grid-cols-1 sm:grid-cols-[1fr_96px_220px] gap-2 items-center">
@@ -204,6 +204,8 @@ function GoLive({ s, onClose, onDone }) {
    who would get what today; "Send me a test" sends it all to you alone. */
 function DailyEmail({ s, save }) {
     const [days, setDays] = useState(s.escalate_after);
+    const [rep, setRep] = useState(s.escalate_repeat);
+    useEffect(() => { setRep(s.escalate_repeat); }, [s.escalate_repeat]);
     const [plan, setPlan] = useState(null);
     const [busy, setBusy] = useState(false);
     useEffect(() => { setDays(s.escalate_after); }, [s.escalate_after]);
@@ -227,14 +229,25 @@ function DailyEmail({ s, save }) {
                     hint="Assignments, new tasks, due-date and access changes. Whoever makes the change picks: email now (urgent), in the 10 am mail, or no email." />
                 <Toggle on={s.digest} onChange={(v) => save({ digest: v })} label="10 am mail" hint="Each person gets their overdue and due-today tasks, plus the updates saved for 10 am." />
                 <Toggle on={s.escalate} onChange={(v) => save({ escalate: v })} label="Escalate late work"
-                    hint="Tasks this many days late go to the person's manager (HRM), or to Management if they have none." />
+                    hint="Work this many days late goes to the person's manager (HRM), or to Management if they have none — once, then a reminder every few days." />
                 {s.escalate && (
-                    <div className="flex items-center gap-2 pl-8">
-                        <input type="number" inputMode="numeric" min="1" max="30" value={days} onChange={(e) => setDays(e.target.value)} className={`${input} !w-20`} aria-label="Days late before escalating" />
-                        <span className="text-sm">days late</span>
-                        {Number(days) !== s.escalate_after && <button type="button" onClick={() => save({ escalate_after: Number(days) })} className={btnGhost}>Save</button>}
+                    <div className="pl-8 space-y-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm">Escalate at</span>
+                            <input type="number" inputMode="numeric" min="1" max="30" value={days} onChange={(e) => setDays(e.target.value)} className={`${input} !w-20`} aria-label="Days late before escalating" />
+                            <span className="text-sm">days late</span>
+                            {Number(days) !== s.escalate_after && <button type="button" onClick={() => save({ escalate_after: Number(days) })} className={btnGhost}>Save</button>}
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm">then remind every</span>
+                            <input type="number" inputMode="numeric" min="0" max="30" value={rep} onChange={(e) => setRep(e.target.value)} className={`${input} !w-20`} aria-label="Remind every N days" />
+                            <span className="text-sm">days (0 = once only)</span>
+                            {Number(rep) !== s.escalate_repeat && <button type="button" onClick={() => save({ escalate_repeat: Number(rep) })} className={btnGhost}>Save</button>}
+                        </div>
                     </div>
                 )}
+                <Toggle on={s.working_days} onChange={(v) => save({ working_days: v })} label="Count working days"
+                    hint="Target days, “days late” and escalation skip weekly offs and company holidays from the HRM calendar." />
                 <p className="text-xs text-[#6B7280]">{s.mode === "hidden" ? "OOS is hidden, so no daily emails go out." : s.mode === "trial" ? "Trial: only testers get these." : "Live: everyone with access gets these."}
                     {s.last_daily && ` Last run: ${s.last_daily}.`}</p>
                 <div className="flex flex-wrap gap-2">

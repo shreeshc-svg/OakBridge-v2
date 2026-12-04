@@ -171,7 +171,15 @@ class Coll:
             d[k] = [x for x in d.get(k) or []
                     if not ((isinstance(v, dict) and isinstance(x, dict) and _match(x, v)) or x == v)]
         for k, v in (upd.get("$push") or {}).items():
-            d[k] = list(d.get(k) or []) + (list(v["$each"]) if isinstance(v, dict) and "$each" in v else [v])
+            cur, last = d, k
+            if "." in k:   # Mongo dotted path: push into the nested document's list
+                parts = k.split(".")
+                for p in parts[:-1]:
+                    if not isinstance(cur.get(p), dict):
+                        cur[p] = {}
+                    cur = cur[p]
+                last = parts[-1]
+            cur[last] = list(cur.get(last) or []) + (list(v["$each"]) if isinstance(v, dict) and "$each" in v else [v])
         for k, v in (upd.get("$addToSet") or {}).items():
             cur = list(d.get(k) or [])
             for x in (v["$each"] if isinstance(v, dict) and "$each" in v else [v]):

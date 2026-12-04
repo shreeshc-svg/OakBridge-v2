@@ -88,8 +88,31 @@ async def _settings() -> dict:
             "digest": d.get("digest", True) is not False, "escalate": d.get("escalate", True) is not False,
             "escalate_after": d.get("escalate_after") if isinstance(d.get("escalate_after"), int) and 1 <= d["escalate_after"] <= 30 else 3,
             "last_daily": d.get("last_daily"),
+            # Deadlines (Dec 2026): count working days from the HRM calendar;
+            # escalate once, then remind every N days (0 = once only).
+            "working_days": d.get("working_days", True) is not False,
+            "escalate_repeat": d.get("escalate_repeat") if isinstance(d.get("escalate_repeat"), int) and 0 <= d["escalate_repeat"] <= 30 else 3,
             # Emails about assignments / tasks / access to each person (Dec 2026).
             "notify": d.get("notify", True) is not False}
+
+
+async def _calendar(st: Optional[dict] = None):
+    """The company calendar from the HRM (national holidays + the company's
+    weekly off) when Settings → "Count working days" is on, else None
+    (calendar days). Never raises: no calendar = calendar days."""
+    st = st or await _settings()
+    if not st.get("working_days", True):
+        return None
+    try:
+        hs = await db.integrations.find_one({"key": "hr_settings"}, {"_id": 0, "weekly_off": 1}) or {}
+        weekly = hr_core.clean_weekly_off(hs.get("weekly_off"))
+        holidays: set = set()
+        async for doc in db.hr_holidays.find({}, {"_id": 0, "rows": 1}):
+            holidays |= {r["date"] for r in doc.get("rows") or [] if r.get("kind") == "national" and r.get("date")}
+        return (holidays, weekly)
+    except Exception:  # noqa: BLE001
+        log.exception("oos: calendar unavailable — using calendar days")
+        return None
 
 
 async def _ctx(user: dict) -> Ctx:
@@ -97,7 +120,8 @@ async def _ctx(user: dict) -> Ctx:
     people = await hrm._people()
     me = await hrm._me(user, people)
     access = await db.oos_access.find_one({"employee_id": me["id"]}, {"_id": 0}) if me else None
-    has_tasks = bool(me and await db.oos_todos.find_one({"assignee_id": me["id"], "deleted": {"$ne": True}}, {"_id": 1}))
+    has_tasks = bool(me and (await db.oos_todos.find_one({"assignee_id": me["id"], "deleted": {"$ne": True}}, {"_id": 1})
+                             or await db.oos_extensions.find_one({"approvers": me["id"], "status": "pending"}, {"_id": 1})))
     return Ctx(user, people, me, rbac.is_superadmin(user.get("role")), access, await _settings(), has_tasks)
 
 
@@ -289,8 +313,11 @@ async def _task_rows(c: Ctx, scope: str) -> dict:
             return any(_sees(c, k) for k in ("sales", "fulfilment", "management"))
         return c.sa or r.get("assignee_id") == me or r.get("created_by_id") == me or _sees(c, "management")
     rows = [r for r in rows if visible(r)]
+    cal = await _calendar(c.settings)
     for r in rows:
         r["assignee"] = (c.people.get(r.get("assignee_id") or "") or {}).get("name", "")
+        if r["urgency"] == "overdue":
+            r["late_days"] = core.late_days(r.get("due"), today, cal)   # working days when the calendar is on
     if scope == "all":
         _need(c.sa or c.can("management", "view"), "Only management sees everyone's tasks.")
         picked, free = rows, []
@@ -397,7 +424,7 @@ async def titles_create(body: TitleBody, c: Ctx = Depends(member_ctx)):
 async def _create_title(c: Ctx, kind: str, title: str, authors, category, formats, prev, notes, extra: Optional[dict] = None,
                         first_checks: Optional[list] = None) -> dict:
     settings = core.stage_settings(c.settings["stages"])
-    stages, first = core.new_stages(kind, _today(), settings)
+    stages, first = core.new_stages(kind, _today(), settings, await _calendar(c.settings))
     if first_checks:
         stages[first]["checks"] = core.clean_checks(first, first_checks)
     doc = {"id": uuid.uuid4().hex, "type": kind, "title": title, "authors": " ".join((authors or "").split())[:200],
@@ -471,6 +498,7 @@ class StagePatch(BaseModel):
     assignee_id: Optional[str] = None
     clear_assignee: bool = False
     due: Optional[str] = None
+    reason: Optional[str] = None       # required when the due date moves
     notify: Optional[str] = "digest"   # now | digest | none — the pop-up's choice
     checks: Optional[List[int]] = None
     fields: Optional[dict] = None
@@ -507,17 +535,25 @@ async def stage_patch(title_id: str, key: str, body: StagePatch, c: Ctx = Depend
             await _assignee_ok(body.assignee_id, area, c)
             upd[f"stages.{key}.assignee_id"] = body.assignee_id
             notes.append(f"Assigned to {c.people[body.assignee_id].get('name', '')}.")
-        if body.due is not None:
+        push = None
+        if body.due is not None and body.due != rec.get("due"):
             try:
                 date.fromisoformat(body.due)
             except ValueError:
                 raise HTTPException(status_code=400, detail="Due date: use a date.")
+            try:
+                reason = core.clean_reason(body.reason)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
             upd[f"stages.{key}.due"] = body.due
-            notes.append(f"Due date set to {body.due}.")
+            push = {f"stages.{key}.due_history": {"from": rec.get("due"), "to": body.due, "reason": reason, "by": c.name, "at": _now()}}
+            notes.append(f"Due date moved {rec.get('due') or '—'} → {body.due}: {reason}")
+    else:
+        push = None
     if not upd:
         raise HTTPException(status_code=400, detail="Nothing to change.")
     upd["updated_at"] = _now()
-    res = await db.oos_titles.update_one({"id": title_id, "current": key, "status": "active"}, {"$set": upd})
+    res = await db.oos_titles.update_one({"id": title_id, "current": key, "status": "active"}, {"$set": upd, **({"$push": push} if push else {})})
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="This title just changed — refresh.")
     if notes:
@@ -538,11 +574,14 @@ async def _advance(t: dict, key: str, c: Ctx, status: str, note: str) -> dict:
     settings = core.stage_settings(c.settings["stages"])
     stages = t["stages"]
     nxt = core.next_key({**stages, key: {"status": status}}, key)
-    upd = {f"stages.{key}.status": status, f"stages.{key}.done_on": today.isoformat(), f"stages.{key}.done_by": c.name, "updated_at": _now()}
+    cal = await _calendar(c.settings)
+    upd = {f"stages.{key}.status": status, f"stages.{key}.done_on": today.isoformat(), f"stages.{key}.done_by": c.name, "updated_at": _now(),
+           # Late history: how many (working) days after its due date it finished; 0 = on time.
+           f"stages.{key}.late_days": core.late_days((stages.get(key) or {}).get("due"), today, cal) if status == "done" else 0}
     if nxt:
         st = settings[nxt]
         upd.update({"current": nxt, f"stages.{nxt}.status": "active", f"stages.{nxt}.assignee_id": st["owner"],
-                    f"stages.{nxt}.due": core.add_days(today, st["days"]), f"stages.{nxt}.started_on": today.isoformat()})
+                    f"stages.{nxt}.due": core.add_working(today, st["days"], cal), f"stages.{nxt}.started_on": today.isoformat()})
     else:
         upd.update({"current": None, "status": "done", "completed_on": today.isoformat()})
         if t.get("type") == "new_edition":
@@ -1019,6 +1058,8 @@ class SettingsBody(BaseModel):
     escalate: Optional[bool] = None
     escalate_after: Optional[int] = None
     notify: Optional[bool] = None
+    working_days: Optional[bool] = None
+    escalate_repeat: Optional[int] = None
 
 
 @router.get("/settings")
@@ -1046,6 +1087,12 @@ async def settings_put(body: SettingsBody, c: Ctx = Depends(member_ctx)):
         upd["escalate"] = bool(body.escalate)
     if body.notify is not None:
         upd["notify"] = bool(body.notify)
+    if body.working_days is not None:
+        upd["working_days"] = bool(body.working_days)
+    if body.escalate_repeat is not None:
+        if not 0 <= int(body.escalate_repeat) <= 30:
+            raise HTTPException(status_code=400, detail="Remind every 0 to 30 days (0 = escalate once only).")
+        upd["escalate_repeat"] = int(body.escalate_repeat)
     if body.escalate_after is not None:
         if not 1 <= int(body.escalate_after) <= 30:
             raise HTTPException(status_code=400, detail="Escalate after 1 to 30 days.")
@@ -1066,7 +1113,7 @@ async def settings_put(body: SettingsBody, c: Ctx = Depends(member_ctx)):
             clean[k] = o
         upd["stages"] = clean
     await db.integrations.update_one({"key": SETTINGS_KEY}, {"$set": upd}, upsert=True)
-    await _audit(c, "OOS_SETTINGS_SAVED", {k: v for k, v in upd.items() if k in ("mode", "testers", "digest", "escalate", "escalate_after", "notify")})
+    await _audit(c, "OOS_SETTINGS_SAVED", {k: v for k, v in upd.items() if k in ("mode", "testers", "digest", "escalate", "escalate_after", "notify", "working_days", "escalate_repeat")})
     return await settings_get(await _ctx(c.user))
 
 
@@ -1129,7 +1176,9 @@ async def reports(c: Ctx = Depends(member_ctx)):
     _need(c.sa or c.can("reports", "view"), "Reports need Reports access.")
     await sync_all()
     titles = await db.oos_titles.find({"deleted": {"$ne": True}}, {"_id": 0, "status": 1, "current": 1, "stages": 1, "completed_on": 1}).to_list(5000)
-    r = core.report(titles, _today(), core.stage_settings(c.settings["stages"]), c.people)
+    todos = await db.oos_todos.find({"deleted": {"$ne": True}}, {"_id": 0, "assignee_id": 1, "status": 1, "due": 1, "done_at": 1,
+                                                                 "late_days": 1}).to_list(5000)
+    r = core.report(titles, _today(), core.stage_settings(c.settings["stages"]), c.people, todos)
     if not c.sa:   # stages Hidden for this person aren't reported to them
         r["stages"] = [s if _sees(c, s["key"]) else {"key": s["key"], "label": s["label"], "restricted": True} for s in r["stages"]]
     return r
@@ -1139,9 +1188,11 @@ def _task_html(rows: list, late: bool = False) -> str:
     e = html.escape
     items = []
     for r in rows:
-        link = f"{SITE}/oos?v=dispatch" if r["kind"] == "dispatch" else f"{SITE}/oos?v=pipeline&t={r['id']}"
+        link = (f"{SITE}/oos?v=dispatch" if r["kind"] == "dispatch" else f"{SITE}/oos?v=tasks&task={r['id']}" if r["kind"] == "todo"
+                else f"{SITE}/oos?v=pipeline&t={r['id']}")
         when = (f"{r['days_late']} days late" if late else
-                "overdue" if r["urgency"] == "overdue" else "due today")
+                f"{r.get('late_days') or ''} days late".strip() if r["urgency"] == "overdue" else
+                "due tomorrow" if r.get("tomorrow") else "due today")
         who = f" · {e(r.get('assignee') or 'Unassigned')}" if late else ""
         items.append(f"<li style='margin:0 0 8px'><a href='{link}' style='color:#002B5C'><b>{e(r['stage_label'])}</b> · {e(r['title'])}</a>"
                      f" <span style='color:{'#A61B1B' if r['urgency'] == 'overdue' else '#8A5A00'}'>({when}{who})</span></li>")
@@ -1169,9 +1220,16 @@ async def _daily_plan() -> dict:
     a.can = lambda area, need="update": True
     rows = (await _task_rows(a, "all"))["tasks"]
     today = _today()
-    digest = core.digests(rows, people, may_email) if st["digest"] else {}
+    cal = await _calendar(st)
+    # Early warning: work due on the next working day is in today's mail too.
+    digest = core.digests(rows, people, may_email, soon=core.next_working(today, cal)) if st["digest"] else {}
     managers = [pid for pid, p in people.items() if may_email(p) and core.can(acc.get(pid), "management", "update")]
-    esc = core.escalations(rows, people, today, st["escalate_after"], may_email, managers) if st["escalate"] else {}
+    esc = core.escalations(rows, people, today, st["escalate_after"], may_email, managers, cal) if st["escalate"] else {}
+    # Escalate once, then remind every N days — not every morning.
+    prev = {e["key"]: e async for e in db.oos_escalations.find({}, {"_id": 0})}
+    esc = {to: [r for r in items if core.escalate_now(prev.get(f"{to}|{core.escalation_key(r)}"), today, st["escalate_repeat"])]
+           for to, items in esc.items()}
+    esc = {to: items for to, items in esc.items() if items}
     # Updates queued for the 10 am email (assignments, access changes, … where
     # "In the 10 am mail" was chosen). Sent with the task list, once.
     notices: dict = {}
@@ -1221,10 +1279,15 @@ async def _send_daily(plan: dict, only_to: Optional[str] = None) -> dict:
                 await db.oos_notices.update_many({"id": {"$in": [n["id"] for n in notes]}}, {"$set": {"sent_at": _now()}})
     for pid, rows in plan["escalations"].items():
         to = only_to or pp[pid]["work_email"]
-        body = (f"<p>These OOS tasks are {plan['settings']['escalate_after']}+ days late:</p>{_task_html(rows, late=True)}"
-                f"<p>Reassign or move the due date in <a href='{SITE}/oos'>OOS</a> if needed.</p>")
+        body = (f"<p>These OOS tasks are {plan['settings']['escalate_after']}+ working days late:</p>{_task_html(rows, late=True)}"
+                f"<p>Reassign, approve more time, or move the due date (with a reason) in <a href='{SITE}/oos'>OOS</a>.</p>")
         if await send_email(to, f"OOS: {len(rows)} task(s) running late in your team" + (f" (preview for {pp[pid].get('name', '')})" if only_to else ""), body):
             sent["escalations"] += 1
+            if not only_to:
+                for r in rows:
+                    k = f"{pid}|{core.escalation_key(r)}"
+                    await db.oos_escalations.update_one({"key": k}, {"$set": {"key": k, "last_on": _today().isoformat()}, "$inc": {"count": 1}},
+                                                        upsert=True)
     return sent
 
 
@@ -1284,6 +1347,7 @@ class TodoBody(BaseModel):
 
 
 class TodoPatch(BaseModel):
+    reason: Optional[str] = None       # required when the due date moves
     what: Optional[str] = None
     category: Optional[str] = None
     details: Optional[str] = None
@@ -1355,6 +1419,9 @@ async def todo_create(body: TodoBody, c: Ctx = Depends(member_ctx)):
         link_title = await db.oos_titles.find_one({"id": body.title_id, "deleted": {"$ne": True}}, {"_id": 0, "id": 1, "title": 1})
         if not link_title:
             raise HTTPException(status_code=400, detail="That book isn't in OOS.")
+    if not body.due:
+        # Every task has a deadline (Dec 2026): without one it can never be late or escalate.
+        raise HTTPException(status_code=400, detail="Give the task a due date.")
     d = {"id": uuid.uuid4().hex, "what": what, "category": body.category, "details": (body.details or "").strip()[:2000], "assignee_id": body.assignee_id,
          "due": _clean_due(body.due), "priority": body.priority, "title_id": link_title["id"] if link_title else None,
          "title_name": link_title["title"] if link_title else None, "status": "open", "notes": [],
@@ -1396,10 +1463,16 @@ async def todo_patch(todo_id: str, body: TodoPatch, c: Ctx = Depends(member_ctx)
         if body.priority not in ("normal", "urgent"):
             raise HTTPException(status_code=400, detail="Priority is normal or urgent.")
         upd["priority"] = body.priority
+    push = {"notes": None}
     if body.clear_due:
-        upd["due"] = None
-    elif body.due is not None:
+        raise HTTPException(status_code=400, detail="Every task needs a due date — move it instead.")
+    if body.due is not None and body.due != d.get("due"):
         upd["due"] = _clean_due(body.due)
+        try:
+            reason = core.clean_reason(body.reason)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        push["due_history"] = {"from": d.get("due"), "to": upd["due"], "reason": reason, "by": c.name, "at": _now()}
     reassigned = body.assignee_id and body.assignee_id != d.get("assignee_id")
     if reassigned:
         await _todo_assignee_ok(body.assignee_id, c)
@@ -1407,8 +1480,9 @@ async def todo_patch(todo_id: str, body: TodoPatch, c: Ctx = Depends(member_ctx)
     if not upd:
         raise HTTPException(status_code=400, detail="Nothing to change.")
     upd["updated_at"] = _now()
-    await db.oos_todos.update_one({"id": todo_id}, {"$set": upd, "$push": {"notes": {"at": _now(), "by": c.name, "text": "Changed: " + ", ".join(
-        k for k in upd if k != "updated_at")}}})
+    push["notes"] = {"at": _now(), "by": c.name, "text": "Changed: " + ", ".join(k for k in upd if k != "updated_at")
+                     + (f" — due {d.get('due')} → {upd['due']}: {push['due_history']['reason']}" if "due_history" in push else "")}
+    await db.oos_todos.update_one({"id": todo_id}, {"$set": upd, "$push": push})
     n = {**d, **upd}
     if reassigned or "due" in upd or "priority" in upd:
         when = body.notify or ("now" if n.get("priority") == "urgent" else "digest")
@@ -1438,7 +1512,8 @@ async def todo_note(todo_id: str, body: TodoNote, c: Ctx = Depends(member_ctx)):
 async def todo_done(todo_id: str, c: Ctx = Depends(member_ctx)):
     d = await _todo(todo_id)
     _need(_todo_can_close(d, c), "Only the person it's assigned to, or who made it, can mark it done.")
-    res = await db.oos_todos.update_one({"id": todo_id, "status": "open"}, {"$set": {"status": "done", "done_at": _now(), "done_by": c.name},
+    late = core.late_days(d.get("due"), _today(), await _calendar(c.settings))
+    res = await db.oos_todos.update_one({"id": todo_id, "status": "open"}, {"$set": {"status": "done", "done_at": _now(), "done_by": c.name, "late_days": late},
                                                                           "$push": {"notes": {"at": _now(), "by": c.name, "text": "Marked done."}}})
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="Already done.")
@@ -1464,3 +1539,138 @@ async def todo_delete(todo_id: str, c: Ctx = Depends(member_ctx)):
     await db.oos_todos.update_one({"id": todo_id}, {"$set": {"deleted": True, "deleted_at": _now()}})
     await _audit(c, "OOS_TASK_DELETED", {"id": todo_id})
     return {"ok": True}
+
+
+# ------------------------------------------------- asking for more time (Dec 2026) ---
+class ExtensionBody(BaseModel):
+    kind: str          # stage | todo
+    ref_id: str        # the title's id (stage) or the task's id
+    new_due: str
+    reason: str
+
+
+class DecideBody(BaseModel):
+    approve: bool
+    note: Optional[str] = ""
+
+
+async def _approvers(c: Ctx, requester: str, extra: list) -> list:
+    """Who decides: the requester's manager in the HRM, the person who made the
+    task (for a task), and everyone with Management update access. Super
+    admins can always decide as well. Never the requester themselves."""
+    acc = await _access_map()
+    out = []
+    boss = (c.people.get(requester) or {}).get("manager_id")
+    for pid in [boss, *extra, *[p for p in acc if core.can(acc.get(p), "management", "update")]]:
+        if pid and pid != requester and _active_emp(c, pid) and pid not in out:
+            out.append(pid)
+    return out
+
+
+@router.post("/extensions")
+async def extension_request(body: ExtensionBody, c: Ctx = Depends(member_ctx)):
+    """The person doing the work asks for a later due date, with a reason.
+    One open request per item; the approvers are emailed straight away."""
+    me = (c.me or {}).get("id")
+    _need(bool(me), "Only employees can ask for more time.")
+    try:
+        new_due = date.fromisoformat(body.new_due).isoformat()
+        reason = core.clean_reason(body.reason)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e) if "why" in str(e) else "New due date: use a date.")
+    if body.kind == "stage":
+        t = await _title(body.ref_id)
+        key = t.get("current")
+        rec = (t.get("stages") or {}).get(key or "") or {}
+        _need(t["status"] == "active" and rec.get("assignee_id") == me, "Only the person this stage is assigned to can ask for more time.")
+        cur, label, link, extra, stage = rec.get("due"), f"{core.STAGE[key]['label']} · {t['title']}", f"/oos?v=pipeline&t={t['id']}", [], key
+    elif body.kind == "todo":
+        d = await _todo(body.ref_id)
+        _need(d["status"] == "open" and d.get("assignee_id") == me, "Only the person this task is for can ask for more time.")
+        cur, label, link, extra, stage = d.get("due"), f"Task · {d['what']}", f"/oos?v=tasks&task={d['id']}", [d.get("created_by_id")], None
+    else:
+        raise HTTPException(status_code=400, detail="kind is stage or todo")
+    if new_due < _today().isoformat() or (cur and new_due <= cur):
+        raise HTTPException(status_code=400, detail="Pick a date later than the current due date.")
+    if await db.oos_extensions.find_one({"kind": body.kind, "ref_id": body.ref_id, "stage": stage, "status": "pending"}, {"_id": 1}):
+        raise HTTPException(status_code=409, detail="There's already a request waiting for a decision.")
+    approvers = await _approvers(c, me, [x for x in extra if x])
+    doc = {"id": uuid.uuid4().hex, "kind": body.kind, "ref_id": body.ref_id, "stage": stage, "label": label, "link": link,
+           "current_due": cur, "new_due": new_due, "reason": reason, "requested_by": me, "requested_by_name": c.name,
+           "approvers": approvers, "status": "pending", "at": _now(), "trial": c.trial}
+    await db.oos_extensions.insert_one(dict(doc))
+    if body.kind == "stage":
+        await _event(body.ref_id, c, f"{core.STAGE[stage]['label']}: {c.name} asked to move the due date {cur} → {new_due}: {reason}", stage=stage)
+    else:
+        await db.oos_todos.update_one({"id": body.ref_id}, {"$push": {"notes": {"at": _now(), "by": c.name,
+                                                                                 "text": f"Asked for more time: {cur} → {new_due} — {reason}"}}})
+    for pid in approvers:
+        await _notify(c, pid, f"OOS: more time requested — {label}",
+                      f"{c.name} asks to move “{label}” from {cur} to {new_due}: {reason}. Approve or reject it in OOS → My tasks.",
+                      "/oos?v=tasks", "now")
+    if not approvers:   # nobody to ask in OOS — the super admins hear directly
+        try:
+            import hrm
+            from emailer import send_email
+            to = await hrm.superadmin_emails()
+            if to and c.settings["mode"] != "hidden":
+                await send_email(to, f"OOS: more time requested — {label}",
+                                 f"<p>{html.escape(c.name)} asks to move “{html.escape(label)}” from {cur} to {new_due}: {html.escape(reason)}.</p>"
+                                 f"<p><a href='{SITE}/oos?v=tasks'>Decide in OOS</a></p>")
+        except Exception:  # noqa: BLE001
+            log.exception("oos: extension email to super admins failed")
+    await _audit(c, "OOS_EXTENSION_REQUESTED", {"id": doc["id"], "kind": body.kind, "ref": body.ref_id, "to": new_due})
+    return doc
+
+
+@router.get("/extensions")
+async def extension_list(c: Ctx = Depends(member_ctx)):
+    me = (c.me or {}).get("id")
+    q = {"status": "pending"} if c.sa else {"status": "pending", "approvers": me or "-"}
+    to_decide = [e for e in await db.oos_extensions.find(q, {"_id": 0}).sort("at", 1).to_list(200) if e.get("requested_by") != me]
+    mine = await db.oos_extensions.find({"requested_by": me or "-"}, {"_id": 0}).sort("at", -1).to_list(20)
+    return {"to_decide": to_decide, "mine": mine}
+
+
+@router.post("/extensions/{ext_id}/decide")
+async def extension_decide(ext_id: str, body: DecideBody, c: Ctx = Depends(member_ctx)):
+    e = await db.oos_extensions.find_one({"id": ext_id}, {"_id": 0})
+    if not e:
+        raise HTTPException(status_code=404, detail="Request not found")
+    me = (c.me or {}).get("id")
+    _need(c.sa or (me and me in (e.get("approvers") or [])), "You're not one of the people who decide this.")
+    _need(me != e["requested_by"] or c.sa, "You can't decide your own request.")
+    if e["status"] != "pending":
+        raise HTTPException(status_code=409, detail=f"Already {e['status']}.")
+    note = (body.note or "").strip()[:300]
+    if body.approve:
+        reason = f"More time approved by {c.name}: {e['reason']}"
+        hist = {"from": e["current_due"], "to": e["new_due"], "reason": reason, "by": c.name, "at": _now()}
+        if e["kind"] == "stage":
+            res = await db.oos_titles.update_one({"id": e["ref_id"], "current": e["stage"], "status": "active"},
+                                                 {"$set": {f"stages.{e['stage']}.due": e["new_due"], "updated_at": _now()},
+                                                  "$push": {f"stages.{e['stage']}.due_history": hist}})
+            if not res.modified_count:
+                raise HTTPException(status_code=409, detail="That stage has moved on — nothing to extend.")
+            await _event(e["ref_id"], c, f"{core.STAGE[e['stage']]['label']}: due date moved {e['current_due']} → {e['new_due']} ({reason}).", stage=e["stage"])
+        else:
+            res = await db.oos_todos.update_one({"id": e["ref_id"], "status": "open"},
+                                                {"$set": {"due": e["new_due"], "updated_at": _now()},
+                                                 "$push": {"due_history": hist, "notes": {"at": _now(), "by": c.name,
+                                                                                          "text": f"More time approved: due {e['new_due']}." + (f" {note}" if note else "")}}})
+            if not res.modified_count:
+                raise HTTPException(status_code=409, detail="That task is already finished.")
+    elif e["kind"] == "todo":
+        await db.oos_todos.update_one({"id": e["ref_id"]}, {"$push": {"notes": {"at": _now(), "by": c.name,
+                                                                                 "text": "More time refused." + (f" {note}" if note else "")}}})
+    else:
+        await _event(e["ref_id"], c, f"{core.STAGE[e['stage']]['label']}: request for more time refused." + (f" {note}" if note else ""), stage=e["stage"])
+    status = "approved" if body.approve else "rejected"
+    await db.oos_extensions.update_one({"id": ext_id, "status": "pending"},
+                                       {"$set": {"status": status, "decided_by": c.name, "decided_at": _now(), "note": note}})
+    await _notify(c, e["requested_by"], f"OOS: more time {status} — {e['label']}",
+                  (f"{c.name} approved your request: “{e['label']}” is now due {e['new_due']}." if body.approve
+                   else f"{c.name} didn't approve more time for “{e['label']}” — it's still due {e['current_due']}.") + (f" Note: {note}" if note else ""),
+                  e["link"], "now")
+    await _audit(c, "OOS_EXTENSION_" + status.upper(), {"id": ext_id})
+    return {"ok": True, "status": status}

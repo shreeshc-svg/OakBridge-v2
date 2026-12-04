@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeft, Check, Circle, CircleDot, Lock, MinusCircle, FileUp, FileText } from "lucide-react";
 import { oos, fmtDate, canDo } from "../../lib/oos";
-import { BookPicker, Due, Label, PersonSelect, btnGhost, btnPrimary, card, errText, input, useNotifyAsk } from "./OosBits";
+import { BookPicker, Due, Label, MoreTimeSheet, PersonSelect, askReason, btnGhost, btnPrimary, card, errText, input, useNotifyAsk } from "./OosBits";
 
 /* One title: where it is in the 13 stages, the current stage's checklist and
    details (the "gate"), every stage's record, and the timeline. Phone first:
@@ -92,11 +92,15 @@ function CurrentStage({ t, s, gate, book, me, people, can, onChange }) {
         return act(() => oos.patchStage(t.id, s.key, { assignee_id: v, notify }), "Assigned.");
     };
     const setDue = async (due) => {
-        if (!due) return null;
-        const notify = rec.assignee_id ? await tell(rec.assignee_id, `The due date of “${s.label}” moves to ${fmtDate(due)}.`) : "none";
+        if (!due || due === rec.due) return null;
+        const reason = askReason(rec.due, due);          // every move is explained and kept
+        if (!reason) return null;
+        const notify = rec.assignee_id ? await tell(rec.assignee_id, `The due date of “${s.label}” moves to ${fmtDate(due)}: ${reason}`) : "none";
         if (notify === null) return null;
-        return act(() => oos.patchStage(t.id, s.key, { due, notify }), "Due date changed.");
+        return act(() => oos.patchStage(t.id, s.key, { due, reason, notify }), "Due date changed.");
     };
+    const [asking, setAsking] = useState(false);
+    const mine = rec.assignee_id && rec.assignee_id === me.employee_id;
     const [checks, setChecks] = useState(rec.checks || []);
     const [fields, setFields] = useState(rec.fields || {});
     const [pick, setPick] = useState(book || null);
@@ -174,6 +178,15 @@ function CurrentStage({ t, s, gate, book, me, people, can, onChange }) {
                     )}
                 </div>
             ) : <p className="text-xs text-[#6B7280]">You can view this stage. Updating it needs update access to {s.label}.</p>}
+            {mine && (
+                <button type="button" onClick={() => setAsking(true)} className={`${btnGhost} w-full`} data-testid="oos-more-time">Ask for more time</button>
+            )}
+            {(rec.due_history || []).length > 0 && (
+                <details className="text-xs text-[#4B5563]"><summary className="cursor-pointer min-h-[36px] flex items-center">Due date moved {rec.due_history.length} time{rec.due_history.length === 1 ? "" : "s"}</summary>
+                    <ul className="space-y-1 pl-1">{rec.due_history.map((h) => <li key={h.at}>{fmtDate(h.from)} → {fmtDate(h.to)} · {h.reason} — {h.by}</li>)}</ul>
+                </details>
+            )}
+            {asking && <MoreTimeSheet kind="stage" refId={t.id} currentDue={rec.due} label={`${s.label} · ${t.title}`} onClose={() => setAsking(false)} onDone={() => { setAsking(false); onChange(); }} />}
             {notifyUi}
         </section>
     );
@@ -245,7 +258,8 @@ function StageRow({ i, s, rec, t, can }) {
             </button>
             {open && st !== "pending" && (
                 <div className="px-10 pb-3 text-xs text-[#4B5563] space-y-0.5">
-                    {rec.done_by && <div>Done by {rec.done_by}</div>}
+                    {rec.done_by && <div>Done by {rec.done_by}{st === "done" ? (rec.late_days ? ` — ${rec.late_days} day${rec.late_days === 1 ? "" : "s"} late` : " — on time") : ""}</div>}
+                    {(rec.due_history || []).map((h) => <div key={h.at}>Due moved {fmtDate(h.from)} → {fmtDate(h.to)}: {h.reason}</div>)}
                     {rec.assignee && <div>Assigned to {rec.assignee}</div>}
                     {shown.map((f) => <div key={f.key}>{f.label}: <b className="font-medium">{f.type === "check" ? (rec.fields[f.key] ? "Yes" : "No") : String(rec.fields[f.key])}</b></div>)}
                     {s.key === "agreement" && rec.fields?.agreement_file && !can("agreements", "view") && <div className="flex items-center gap-1"><Lock size={12} />Agreement on file</div>}

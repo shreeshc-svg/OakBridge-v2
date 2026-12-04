@@ -25,7 +25,9 @@ export default function OosReports() {
             <section>
                 <h2 className="text-sm font-medium text-[#002B5C] mb-2">By stage</h2>
                 <ul className={`${card} divide-y divide-[#E5E7EB]`}>
-                    {r.stages.map((s, i) => (
+                    {r.stages.map((s, i) => s.restricted ? (
+                        <li key={s.key} className="p-3 text-sm text-[#6B7280]">{i + 1}. {s.label} · Restricted</li>
+                    ) : (
                         <li key={s.key} className="p-3">
                             <div className="flex items-baseline justify-between gap-2">
                                 <span className="text-sm text-[#002B5C]">{i + 1}. {s.label}</span>
@@ -35,6 +37,8 @@ export default function OosReports() {
                                 Target {s.target} days
                                 {s.avg_waiting != null && <> · waiting {s.avg_waiting} days on average</>}
                                 {s.avg_took != null && <> · took <span className={s.slow ? "text-[#A61B1B] font-medium" : ""}>{s.avg_took} days</span> on average ({s.done_90d} done in 90 days)</>}
+                                {s.on_time?.rate != null && <> · <span className={s.on_time.rate < 80 ? "text-[#A61B1B] font-medium" : "text-[#166534]"}>{s.on_time.rate}% on time</span></>}
+                                {s.moves > 0 && <> · due date moved {s.moves}×</>}
                             </div>
                         </li>
                     ))}
@@ -47,7 +51,8 @@ export default function OosReports() {
                         {r.people.map((p) => (
                             <li key={p.id || "none"} className="px-3 py-2.5 flex justify-between text-sm">
                                 <span className={p.id ? "text-[#002B5C]" : "text-[#6B7280] italic"}>{p.name}</span>
-                                <span>{p.open} open{p.overdue > 0 && <span className="text-[#A61B1B]"> · {p.overdue} late</span>}</span>
+                                <span className="text-right">{p.open} open{p.overdue > 0 && <span className="text-[#A61B1B]"> · {p.overdue} late</span>}
+                                    {p.on_time?.rate != null && <span className={`block text-xs ${p.on_time.rate < 80 ? "text-[#A61B1B]" : "text-[#166534]"}`}>{p.on_time.rate}% on time ({p.on_time.on_time}/{p.on_time.done}, 90 days)</span>}</span>
                             </li>
                         ))}
                     </ul>

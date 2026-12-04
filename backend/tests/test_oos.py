@@ -196,7 +196,7 @@ async def run():
     r = await oos.stage_done(tid, "proposal", ravi)
     check(r["title"]["current"] == "review" and r["title"]["stages"]["proposal"]["status"] == "done", "done → next stage starts")
     await expect(oos.stage_patch(tid, "review", oos.StagePatch(assignee_id="e3"), ravi), 400, "can't assign to someone without update on that area")
-    await oos.stage_patch(tid, "review", oos.StagePatch(assignee_id="e1", due="2026-12-01"), ravi)
+    await oos.stage_patch(tid, "review", oos.StagePatch(assignee_id="e1", due="2026-12-01", reason="Author is travelling"), ravi)
     tasks = await oos._task_rows(ravi, "mine")
     check(len(tasks["tasks"]) == 1 and tasks["tasks"][0]["urgency"] == "overdue", "assigned + past due → overdue on My tasks")
     # walk to the agreement
@@ -431,7 +431,7 @@ async def run_r3():
     MAILS.clear()
     await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"last_daily": None}})
     t = await oos.titles_create(oos.TitleBody(title="Late book"), ravi)
-    await oos.stage_patch(t["id"], "proposal", oos.StagePatch(assignee_id="e1", due="2026-11-01"), ravi)
+    await oos.stage_patch(t["id"], "proposal", oos.StagePatch(assignee_id="e1", due="2026-11-01", reason="Backdated for the test"), ravi)
     oos._last_sync = 0
     pv = await oos.daily_preview(sa)
     check(any(x["email"] == "ravi@x" for x in pv["digest"]), "preview: Ravi would get his task email")
@@ -488,9 +488,9 @@ async def run_r4():
     d = await oos.todo_create(oos.TodoBody(what="Chase the ISBN agency", assignee_id="e3", due="2026-11-30", priority="urgent"), pankaj)
     check(MAILS and MAILS[-1][0] == "priya@x" and "URGENT" in MAILS[-1][1], "urgent task: emailed straight away")
     MAILS.clear()
-    d2 = await oos.todo_create(oos.TodoBody(what="Update the catalogue sheet", assignee_id="e3", notify="digest"), pankaj)
+    d2 = await oos.todo_create(oos.TodoBody(what="Update the catalogue sheet", assignee_id="e3", due="2026-12-20", notify="digest"), pankaj)
     check(MAILS == [] and await db.oos_notices.find_one({"to": "e3", "when": "digest", "sent_at": None}), "normal task: queued for the 10 am mail")
-    await oos.todo_create(oos.TodoBody(what="No email for this", assignee_id="e3", notify="none"), pankaj)
+    await oos.todo_create(oos.TodoBody(what="No email for this", assignee_id="e3", due="2026-12-20", notify="none"), pankaj)
     check(MAILS == [], "“Don't email” respected")
     await expect(oos.todo_create(oos.TodoBody(what="x", assignee_id="e3"), pankaj), 400, "needs a real description")
     await expect(oos.todo_create(oos.TodoBody(what="For a leaver", assignee_id="e4"), pankaj), 403, "can't assign to someone who left")
@@ -517,7 +517,7 @@ async def run_r4():
     await oos.settings_put(oos.SettingsBody(notify=False), sa)
     pankaj = await ctx("u2")   # a new request reads the new setting
     MAILS.clear()
-    await oos.todo_create(oos.TodoBody(what="Emails switched off", assignee_id="e3", priority="urgent"), pankaj)
+    await oos.todo_create(oos.TodoBody(what="Emails switched off", assignee_id="e3", due="2026-12-20", priority="urgent"), pankaj)
     check(MAILS == [], "Settings → emails off: nothing sent")
 
 asyncio.run(run())
@@ -562,7 +562,7 @@ async def run_ops():
     check(not mohan.member, "Mohan (no access, not a tester) can't open OOS yet")
     await expect(oos.todo_create(oos.TodoBody(what="Count the stock in rack B", assignee_id="e5", category="books-and-stuff"), sa), 400, "unknown category refused")
     MAILS.clear()
-    d = await oos.todo_create(oos.TodoBody(what="Count the stock in rack B", category="warehouse", assignee_id="e5", notify="now"), sa)
+    d = await oos.todo_create(oos.TodoBody(what="Count the stock in rack B", category="warehouse", assignee_id="e5", due="2026-12-20", notify="now"), sa)
     check(d["category"] == "warehouse" and MAILS and MAILS[-1][0] == "mohan@x", "task for anyone (no access, not a tester): created and emailed")
     mohan = await ctx("u5")
     check(mohan.member, "…and now he can open OOS, in Trial too")
@@ -579,5 +579,89 @@ async def run_ops():
     await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"mode": "trial"}})
 
 asyncio.run(run_ops())
+
+
+async def run_deadlines():
+    print("-- deadlines: working days, reasons, warning, escalation cadence, more time, late history --")
+    cal = ({"2026-12-25"}, {"weekdays": [6], "saturdays": [2, 4]})
+    check(core.add_working(date(2026, 12, 24), 3, cal) == "2026-12-30", "3 working days from Thu 24 Dec skips Christmas, 4th Sat, Sunday → Wed 30")
+    check(core.late_days("2026-12-24", date(2026, 12, 28), cal) == 1 and core.late_days("2026-12-24", date(2026, 12, 28)) == 4,
+          "days late: 1 working day (4 calendar days)")
+    check(core.next_working(date(2026, 12, 24), cal) == date(2026, 12, 28), "next working day after Thu 24 Dec is Mon 28")
+    check(core.escalate_now(None, date(2026, 12, 10), 3) and not core.escalate_now({"last_on": "2026-12-09"}, date(2026, 12, 10), 3)
+          and core.escalate_now({"last_on": "2026-12-07"}, date(2026, 12, 10), 3) and not core.escalate_now({"last_on": "2026-12-01"}, date(2026, 12, 10), 0),
+          "escalate once, then every 3 days; 0 = once only")
+    rows = [{"kind": "todo", "id": "x", "title": "X", "stage_label": "Task", "assignee_id": "a", "due": "2026-12-11", "urgency": "week"}]
+    dg = core.digests(rows, {"a": {"id": "a"}}, lambda p: True, soon=date(2026, 12, 11))
+    check(dg["a"][0]["tomorrow"] is True, "early warning: due on the next working day is in today's mail")
+
+    sa = await ctx("sa", "superadmin")
+    await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"mode": "live", "notify": True, "working_days": True}})
+    await db.integrations.update_one({"key": "hr_settings"}, {"$set": {"key": "hr_settings", "weekly_off": {"weekdays": [6], "saturdays": []}}}, upsert=True)
+    await oos.access_put("e2", oos.AccessBody(sections={"management": "update", "create_tasks": "update"}), sa)
+    pankaj, priya = await ctx("u2"), await ctx("u3")
+    await expect(oos.todo_create(oos.TodoBody(what="No date given", category="other", assignee_id="e3"), pankaj), 400, "every task needs a due date")
+    d = await oos.todo_create(oos.TodoBody(what="Send GST returns", category="accounts", assignee_id="e3", due="2026-12-10"), pankaj)
+    await expect(oos.todo_patch(d["id"], oos.TodoPatch(due="2026-12-12"), pankaj), 400, "moving a due date needs a reason")
+    await oos.todo_patch(d["id"], oos.TodoPatch(due="2026-12-12", reason="CA is on leave"), pankaj)
+    dd = await db.oos_todos.find_one({"id": d["id"]})
+    check(dd["due_history"][-1]["reason"] == "CA is on leave" and dd["due_history"][-1]["from"] == "2026-12-10", "date move recorded with reason")
+
+    print("-- asking for more time --")
+    await expect(oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due="2026-12-20", reason="Waiting"), pankaj), 403,
+                 "only the person it's for can ask")
+    await expect(oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due="2026-12-11", reason="Waiting on bank"), priya), 400,
+                 "must be later than the current due date")
+    MAILS.clear()
+    e = await oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due="2026-12-20", reason="Waiting on bank statements"), priya)
+    check("e2" in e["approvers"] and "e3" not in e["approvers"], "approvers: her manager / the task's creator / Management — not herself")
+    check(any(m[0] == "pankaj@x" and "more time" in m[1] for m in MAILS), "approvers emailed straight away")
+    await expect(oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due="2026-12-21", reason="Again"), priya), 409,
+                 "one open request at a time")
+    lst = await oos.extension_list(pankaj)
+    check([x["id"] for x in lst["to_decide"]] == [e["id"]], "shows on the approver's My tasks")
+    await expect(oos.extension_decide(e["id"], oos.DecideBody(approve=True), priya), 403, "can't approve your own request")
+    MAILS.clear()
+    await oos.extension_decide(e["id"], oos.DecideBody(approve=True, note="OK, but no later"), pankaj)
+    dd = await db.oos_todos.find_one({"id": d["id"]})
+    check(dd["due"] == "2026-12-20" and "approved" in dd["due_history"][-1]["reason"], "approved: new due date, recorded with the reason")
+    check(any(m[0] == "priya@x" and "approved" in m[1] for m in MAILS), "she's told straight away")
+    await expect(oos.extension_decide(e["id"], oos.DecideBody(approve=False), pankaj), 409, "can't decide twice")
+    e2 = await oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due="2026-12-31", reason="Bank holiday"), priya)
+    await oos.extension_decide(e2["id"], oos.DecideBody(approve=False, note="Needed for the audit"), pankaj)
+    check((await db.oos_todos.find_one({"id": d["id"]}))["due"] == "2026-12-20", "refused: the date stays")
+
+    print("-- late history and on-time rate --")
+    await db.oos_todos.update_one({"id": d["id"]}, {"$set": {"due": "2026-11-02"}})
+    await oos.todo_done(d["id"], priya)
+    late = (await db.oos_todos.find_one({"id": d["id"]}))["late_days"]
+    check(late > 0, f"finished late is recorded ({late} working days)")
+    d3 = await oos.todo_create(oos.TodoBody(what="Book the hall", category="events", assignee_id="e3", due="2099-01-01"), pankaj)
+    await oos.todo_done(d3["id"], priya)
+    rep = await oos.reports(sa)
+    pr = next(p for p in rep["people"] if p["id"] == "e3")
+    check(pr["on_time"]["done"] >= 2 and pr["on_time"]["on_time"] >= 1 and pr["on_time"]["rate"] < 100, "Reports: on-time rate per person")
+    check(all("moves" in st and "on_time" in st for st in rep["stages"]), "Reports: date moves and on-time rate per stage")
+
+    print("-- escalation cadence --")
+    late_t = await oos.todo_create(oos.TodoBody(what="Overdue thing", category="other", assignee_id="e3", due="2026-11-01"), pankaj)
+    await db.oos_escalations.delete_many({})
+    await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"last_daily": None, "escalate": True, "escalate_after": 1, "escalate_repeat": 3}})
+    MAILS.clear()
+    await oos.daily()
+    first = [m for m in MAILS if "late in your team" in m[1]]
+    check(first, "first day over the limit: escalated")
+    await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"last_daily": None}})
+    MAILS.clear()
+    await oos.daily()
+    check(not [m for m in MAILS if "late in your team" in m[1]], "next morning: not escalated again (every 3 days)")
+    await db.oos_escalations.update_many({}, {"$set": {"last_on": "2000-01-01"}})
+    await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"last_daily": None}})
+    MAILS.clear()
+    await oos.daily()
+    check([m for m in MAILS if "late in your team" in m[1]], "3+ days later: reminded again")
+    await oos.todo_done(late_t["id"], priya)
+
+asyncio.run(run_deadlines())
 print(f"\n{failed} FAILED" if failed else "\nALL PASSED")
 sys.exit(1 if failed else 0)

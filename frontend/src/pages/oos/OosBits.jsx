@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Mail, Clock, BellOff, X } from "lucide-react";
+import { toast } from "sonner";
 import { oos, URGENCY, fmtDate, daysLate } from "../../lib/oos";
 import { formatApiError } from "../../lib/api";
 
@@ -12,9 +13,10 @@ export const btnGhost = `${btn} border border-[#CBD5E1] bg-white text-[#002B5C] 
 export const input = "w-full min-h-[44px] border border-[#CBD5E1] bg-white px-3 text-[15px] focus:outline-none focus:border-[#002B5C]";
 export const card = "bg-white border border-[#E5E7EB]";
 
-export function Due({ due, urgency }) {
+export function Due({ due, urgency, lateDays }) {
     const u = URGENCY[urgency || "none"];
-    const late = urgency === "overdue" ? daysLate(due) : 0;
+    // lateDays from the server counts WORKING days (HRM calendar) when that's on.
+    const late = urgency === "overdue" ? (lateDays ?? daysLate(due)) : 0;
     return (
         <span className={`inline-block text-[11px] font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${u.cls}`}>
             {urgency === "overdue" ? `${late} day${late === 1 ? "" : "s"} late` : urgency === "today" ? "Due today" : due ? `Due ${fmtDate(due)}` : u.label}
@@ -104,6 +106,37 @@ export function Empty({ children }) {
 }
 
 export const errText = formatApiError;
+
+/** "Ask for more time": a later date and why. The person's manager / the task's
+ *  creator / Management decide in My tasks. */
+export function MoreTimeSheet({ kind, refId, currentDue, label, onClose, onDone }) {
+    const [due, setDue] = useState("");
+    const [reason, setReason] = useState("");
+    const [busy, setBusy] = useState(false);
+    const send = async () => {
+        if (!due) { toast.error("Pick the new date."); return; }
+        if (reason.trim().length < 3) { toast.error("Say why you need more time."); return; }
+        setBusy(true);
+        try { await oos.requestMoreTime({ kind, ref_id: refId, new_due: due, reason: reason.trim() }); toast.success("Asked — you'll get an email with the answer."); onDone(); }
+        catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
+    };
+    return (
+        <Sheet title="Ask for more time" onClose={onClose}
+            footer={<><button type="button" onClick={onClose} className={`${btnGhost} flex-1`}>Cancel</button><button type="button" disabled={busy} onClick={send} className={`${btnPrimary} flex-1`}>{busy ? "Sending…" : "Send request"}</button></>}>
+            <p className="text-sm text-[#4B5563]">{label} · due now {fmtDate(currentDue)}</p>
+            <label className="block"><Label>New due date</Label><input type="date" min={currentDue || undefined} value={due} onChange={(e) => setDue(e.target.value)} className={input} /></label>
+            <label className="block"><Label>Why</Label><textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} className={`${input} py-2`} placeholder="Waiting for the author's corrections" /></label>
+        </Sheet>
+    );
+}
+
+/** A due-date change needs a reason (it's kept and shown in Reports). */
+export function askReason(from, to) {
+    const r = window.prompt(`Why is the due date moving${from ? ` from ${fmtDate(from)}` : ""} to ${fmtDate(to)}?`);
+    if (r === null) return null;
+    if (r.trim().length < 3) { toast.error("Say why the date is moving."); return null; }
+    return r.trim();
+}
 
 /**
  * The "how should we tell them?" pop-up (Dec 2026). Shown before an

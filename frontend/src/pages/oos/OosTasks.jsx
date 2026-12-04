@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ChevronRight, Printer, Truck, BookOpen, ClipboardCheck, Plus } from "lucide-react";
 import { oos, fmtDate, canDo } from "../../lib/oos";
-import { Due, Empty, Label, Sheet, btnGhost, btnPrimary, card, errText, input, useNotifyAsk } from "./OosBits";
+import { Due, Empty, Label, MoreTimeSheet, Sheet, askReason, btnGhost, btnPrimary, card, errText, input, useNotifyAsk } from "./OosBits";
 
 /* My tasks — the Pending Tasks dashboard. Overdue first, then today, this week.
    "Up for grabs": unassigned work in areas this person can update. */
@@ -28,6 +28,15 @@ export default function OosTasks({ me, meta, people, go, reloadMe, taskId }) {
     };
     const open = (t) => (t.kind === "dispatch" ? go("dispatch") : t.kind === "todo" ? setOpenTodo(t.id) : go("pipeline", t.id));
     const c = data?.counts || {};
+    const [ext, setExt] = useState({ to_decide: [], mine: [] });
+    const loadExt = useCallback(() => oos.extensions().then(setExt).catch(() => {}), []);
+    useEffect(() => { loadExt(); }, [loadExt, data]);
+    const decide = async (e, approve) => {
+        const note = window.prompt(approve ? `Approve moving “${e.label}” to ${fmtDate(e.new_due)}? Add a note (optional).` : `Refuse more time for “${e.label}”? Say why (optional).`, "");
+        if (note === null) return;
+        try { await oos.decideMoreTime(e.id, approve, note); toast.success(approve ? "Approved — they've been told." : "Refused — they've been told."); load(); loadExt(); }
+        catch (err) { toast.error(errText(err)); }
+    };
 
     return (
         <div className="space-y-5" data-testid="oos-tasks">
@@ -63,6 +72,25 @@ export default function OosTasks({ me, meta, people, go, reloadMe, taskId }) {
                     </div>
                 )}
             </div>
+
+            {ext.to_decide.length > 0 && (
+                <section className="border border-[#B9D6F5] bg-[#EEF6FF] p-3 space-y-2" data-testid="oos-more-time-requests">
+                    <h2 className="text-sm font-medium text-[#0B3A6B]">Asking for more time ({ext.to_decide.length})</h2>
+                    {ext.to_decide.map((e) => (
+                        <div key={e.id} className="bg-white border border-[#D6E4F5] p-3 text-sm">
+                            <div className="text-[#002B5C]"><b className="font-medium">{e.requested_by_name}</b> · {e.label}</div>
+                            <div className="text-xs text-[#4B5563] mt-0.5">{fmtDate(e.current_due)} → <b>{fmtDate(e.new_due)}</b> · “{e.reason}”</div>
+                            <div className="grid grid-cols-2 gap-2 mt-2">
+                                <button type="button" onClick={() => decide(e, false)} className={btnGhost}>Refuse</button>
+                                <button type="button" onClick={() => decide(e, true)} className={btnPrimary}>Approve</button>
+                            </div>
+                        </div>
+                    ))}
+                </section>
+            )}
+            {ext.mine.filter((e) => e.status === "pending").map((e) => (
+                <p key={e.id} className="text-xs text-[#4B5563] bg-white border border-[#E5E7EB] p-2">You asked to move “{e.label}” to {fmtDate(e.new_due)} — waiting for a decision.</p>
+            ))}
 
             <div className="grid grid-cols-3 gap-2">
                 {[["Overdue", c.overdue, "text-[#A61B1B]"], ["Due today", c.today, "text-[#8A5A00]"], ["This week", c.week, "text-[#002B5C]"]].map(([l, n, cls]) => (
@@ -110,7 +138,7 @@ function TaskRow({ t, onOpen, showWho, action }) {
                 <div className="flex-1 min-w-0">
                     <div className="text-sm text-[#002B5C] truncate"><b className="font-medium">{t.stage_label}</b> · {t.title}</div>
                     <div className="mt-1 flex items-center gap-2 flex-wrap">
-                        <Due due={t.due} urgency={t.urgency} />
+                        <Due due={t.due} urgency={t.urgency} lateDays={t.late_days} />
                         {showWho && <span className="text-xs text-[#6B7280]">{t.assignee || "Unassigned"}</span>}
                     </div>
                 </div>
@@ -124,7 +152,8 @@ function TaskRow({ t, onOpen, showWho, action }) {
    Before it's saved, the pop-up asks how to tell the assignee — urgent tasks
    default to "Email now", others to the 10 am mail. */
 function TodoForm({ people, me, meta, onClose, onDone, initial }) {
-    const [f, setF] = useState(initial || { what: "", category: "", details: "", assignee_id: "", due: "", priority: "normal" });
+    const inDays = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+    const [f, setF] = useState(initial || { what: "", category: "", details: "", assignee_id: "", due: inDays(3), priority: "normal" });
     const [book, setBook] = useState(null);
     const [busy, setBusy] = useState(false);
     const [ask, notifyUi] = useNotifyAsk();
@@ -136,6 +165,7 @@ function TodoForm({ people, me, meta, onClose, onDone, initial }) {
     const save = async () => {
         if (f.what.trim().length < 3) { toast.error("Say what needs doing."); return; }
         if (!f.category) { toast.error("Pick what it's about."); return; }
+        if (!f.due) { toast.error("Every task needs a due date."); return; }
         if (!f.assignee_id) { toast.error("Pick who it's for."); return; }
         const p = who.find((x) => x.id === f.assignee_id);
         const notify = f.assignee_id === me.employee_id ? "none"
@@ -175,7 +205,7 @@ function TodoForm({ people, me, meta, onClose, onDone, initial }) {
                 </span>
             </label>
             <div className="grid grid-cols-2 gap-2">
-                <label className="block"><Label hint="optional">Due</Label><input type="date" value={f.due} onChange={(e) => set("due", e.target.value)} className={input} /></label>
+                <label className="block"><Label>Due</Label><input type="date" required value={f.due} onChange={(e) => set("due", e.target.value)} className={input} /></label>
                 <div><Label>Priority</Label>
                     <div className="grid grid-cols-2 border border-[#CBD5E1]">
                         {[["normal", "Normal"], ["urgent", "Urgent"]].map(([k, l]) => (
@@ -216,6 +246,7 @@ function TodoSheet({ id, me, meta, people, go, onClose, onChange }) {
     const [d, setD] = useState(null);
     const [note, setNote] = useState("");
     const [ask, notifyUi] = useNotifyAsk();
+    const [asking, setAsking] = useState(false);
     const load = useCallback(() => oos.todo(id).then(setD).catch((e) => { toast.error(errText(e)); onClose(); }), [id, onClose]);
     useEffect(() => { load(); }, [load]);
     if (!d) return null;
@@ -228,9 +259,12 @@ function TodoSheet({ id, me, meta, people, go, onClose, onChange }) {
         act(() => oos.patchTodo(id, { assignee_id: v, notify }), "Reassigned.");
     };
     const changeDue = async (v) => {
-        const notify = d.assignee_id === me.employee_id ? "none" : await ask({ name: d.assignee, urgent: d.priority === "urgent", what: `Due date moves to ${v ? fmtDate(v) : "none"}.` });
+        if (!v || v === d.due) return;
+        const reason = askReason(d.due, v);
+        if (!reason) return;
+        const notify = d.assignee_id === me.employee_id ? "none" : await ask({ name: d.assignee, urgent: d.priority === "urgent", what: `Due date moves to ${fmtDate(v)}: ${reason}` });
         if (notify === null) return;
-        act(() => oos.patchTodo(id, v ? { due: v, notify } : { clear_due: true, notify }), "Due date changed.");
+        act(() => oos.patchTodo(id, { due: v, reason, notify }), "Due date changed.");
     };
     return (
         <Sheet title={d.priority === "urgent" ? "Urgent task" : "Task"} onClose={onClose}
@@ -264,6 +298,15 @@ function TodoSheet({ id, me, meta, people, go, onClose, onChange }) {
                     <li key={n.at + n.text}><span className="text-xs text-[#6B7280]">{new Date(n.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {n.by}</span><div>{n.text}</div></li>
                 ))}</ol>
             </section>
+            {d.status === "open" && d.assignee_id === me.employee_id && (
+                <button type="button" onClick={() => setAsking(true)} className={`${btnGhost} w-full`}>Ask for more time</button>
+            )}
+            {(d.due_history || []).length > 0 && (
+                <details className="text-xs text-[#4B5563]"><summary className="cursor-pointer min-h-[36px] flex items-center">Due date moved {d.due_history.length} time{d.due_history.length === 1 ? "" : "s"}</summary>
+                    <ul className="space-y-1 pl-1">{d.due_history.map((h) => <li key={h.at}>{fmtDate(h.from)} → {fmtDate(h.to)} · {h.reason} — {h.by}</li>)}</ul></details>
+            )}
+            {d.status === "done" && <p className="text-xs text-[#6B7280]">{d.late_days ? `Finished ${d.late_days} working day${d.late_days === 1 ? "" : "s"} late.` : "Finished on time."}</p>}
+            {asking && <MoreTimeSheet kind="todo" refId={id} currentDue={d.due} label={`Task · ${d.what}`} onClose={() => setAsking(false)} onDone={() => { setAsking(false); load(); onChange(); }} />}
             {me.superadmin && <button type="button" onClick={() => window.confirm("Delete this task? It's hidden from everyone (kept in the records).") && act(() => oos.deleteTodo(id), "Deleted.").then(onClose)}
                 className="text-sm text-[#CC0033] underline">Delete task</button>}
             {notifyUi}

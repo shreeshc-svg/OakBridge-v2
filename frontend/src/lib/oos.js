@@ -68,6 +68,10 @@ export const oos = {
     todoDone: (id) => post(`/todos/${id}/done`),
     todoReopen: (id) => post(`/todos/${id}/reopen`),
     deleteTodo: (id) => del(`/todos/${id}`),
+    // More time (Dec 2026).
+    requestMoreTime: (b) => post("/extensions", b),
+    extensions: () => g("/extensions"),
+    decideMoreTime: (id, approve, note) => post(`/extensions/${id}/decide`, { approve, note }),
 };
 
 /**
