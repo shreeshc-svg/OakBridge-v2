@@ -47,7 +47,7 @@ import hrm_lifecycle  # noqa: E402,F401  (registers the HRM daily job: finalise 
 import warehouse  # noqa: E402,F401  (registers the daily tidy of unfinished warehouse drafts)
 import cart_reminders  # noqa: E402,F401  (registers the hourly cart-reminder job)
 import search_learning  # noqa: E402,F401  (registers the nightly search-learning job)
-import oos  # noqa: E402,F401  (registers the OOS 9 am task email + escalation job)
+import oos  # noqa: E402,F401  (registers the OOS 10 am task email + escalation job)
 from extensions import db  # noqa: E402
 
 CONCURRENCY = max(1, int(os.environ.get("WORKER_CONCURRENCY", "3")))

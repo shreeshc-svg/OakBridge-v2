@@ -11,7 +11,7 @@ import { canDelete } from "../../lib/rbac";
 import AdminToolbar from "../../components/AdminToolbar";
 import { Trash2, FileText, BookCopy } from "lucide-react";
 import { Link } from "react-router-dom";
-import { oos, useOosAccess } from "../../lib/oos";
+import { oos, useOosAccess, canDo } from "../../lib/oos";
 import { sendProposalForm, proposalSentLabel } from "../../lib/proposalForm";
 import ExportButton from "../../components/admin/ExportButton";
 
@@ -32,7 +32,7 @@ export default function AdminSubmissions() {
     // OOS (R2): "Start OOS title" for people with Editorial / Management
     // update access in OOS; the server checks again.
     const oosMe = useOosAccess(me);
-    const canStartOos = !!oosMe && (oosMe.superadmin || ["editorial", "management"].some((a) => oosMe.areas?.[a] === "update"));
+    const canStartOos = canDo(oosMe, "proposal") || canDo(oosMe, "management");
     const [oosLinks, setOosLinks] = useState({});
     useEffect(() => { if (oosMe) oos.submissionLinks().then(setOosLinks).catch(() => {}); }, [oosMe]);
     const startOos = async (s) => {

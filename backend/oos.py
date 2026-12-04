@@ -83,10 +83,12 @@ async def _settings() -> dict:
     d = await db.integrations.find_one({"key": SETTINGS_KEY}, {"_id": 0}) or {}
     return {"mode": d.get("mode") if d.get("mode") in core.MODES else "hidden", "testers": d.get("testers") or [],
             "stages": d.get("stages") or {}, "went_live_at": d.get("went_live_at"),
-            # R3: the 9 am email and escalation (on unless switched off).
+            # R3: the 10 am email and escalation (on unless switched off).
             "digest": d.get("digest", True) is not False, "escalate": d.get("escalate", True) is not False,
             "escalate_after": d.get("escalate_after") if isinstance(d.get("escalate_after"), int) and 1 <= d["escalate_after"] <= 30 else 3,
-            "last_daily": d.get("last_daily")}
+            "last_daily": d.get("last_daily"),
+            # Emails about assignments / tasks / access to each person (Dec 2026).
+            "notify": d.get("notify", True) is not False}
 
 
 async def _ctx(user: dict) -> Ctx:
@@ -113,8 +115,11 @@ async def _audit(c: Ctx, action: str, meta: dict) -> None:
     await audit_log(db, action, email=c.user.get("email", ""), role=c.user.get("role", ""), meta=meta)
 
 
-async def _event(title_id: str, c: Ctx, text: str, kind: str = "system") -> None:
-    await db.oos_events.insert_one({"id": uuid.uuid4().hex, "title_id": title_id, "at": _now(), "by": c.name, "kind": kind, "text": text[:1000]})
+async def _event(title_id: str, c, text: str, kind: str = "system", stage: Optional[str] = None) -> None:
+    """A timeline line. `stage` tags it, so people for whom that stage is
+    Hidden don't see its details on the timeline either."""
+    await db.oos_events.insert_one({"id": uuid.uuid4().hex, "title_id": title_id, "at": _now(), "by": c.name, "kind": kind,
+                                    "text": text[:1000], "stage": stage})
 
 
 def _active_emp(c: Ctx, emp_id: Optional[str]) -> Optional[dict]:
@@ -126,15 +131,54 @@ async def _access_map() -> dict:
     return {a["employee_id"]: a async for a in db.oos_access.find({}, {"_id": 0})}
 
 
-async def _assignee_ok(emp_id: Optional[str], area: str, c: Ctx) -> None:
-    """A task may only go to an active employee who can update that area —
+async def _assignee_ok(emp_id: Optional[str], section: str, c: Ctx) -> None:
+    """A task may only go to an active employee who can update that section —
     otherwise it would sit on someone who can't act on it."""
     if not emp_id:
         return
     _need(bool(_active_emp(c, emp_id)), "That person isn't an active employee.")
     acc = await db.oos_access.find_one({"employee_id": emp_id}, {"_id": 0})
-    if not core.can(acc, area, "update"):
-        raise HTTPException(status_code=400, detail=f"{c.people[emp_id].get('name', 'They')} doesn't have update access to {core.AREAS[area]} — give it in Settings first.")
+    if not core.can(acc, section, "update"):
+        raise HTTPException(status_code=400, detail=f"{c.people[emp_id].get('name', 'They')} doesn't have update access to "
+                                                    f"{core.SECTIONS.get(section, section)} — give it in Settings first.")
+
+
+def _sees(c: Ctx, section: str) -> bool:
+    return c.can(section, "view")
+
+
+# --------------------------------------------------------------- notifications ---
+NOTIFY_WHEN = ("now", "digest", "none")
+
+
+async def _notify(c, emp_id: Optional[str], subject: str, text: str, link: str, when: str = "digest") -> None:
+    """Tell one employee by email (Dec 2026): "now" sends straight away,
+    "digest" waits for the 10 am email, "none" doesn't email. The person who
+    acts chooses (a pop-up in OOS); nobody is emailed about their own action.
+    Nothing goes out while OOS is Hidden, to people who can't open OOS, or
+    when Settings → Emails is off. Never raises."""
+    try:
+        if when not in ("now", "digest") or not emp_id:
+            return
+        if getattr(c, "me", None) and c.me and c.me.get("id") == emp_id:
+            return
+        st = c.settings
+        p = (c.people or {}).get(emp_id) or {}
+        acc = await db.oos_access.find_one({"employee_id": emp_id}, {"_id": 0})
+        if not st.get("notify", True) or st["mode"] == "hidden" or not p.get("work_email") \
+                or not core.member(st["mode"], False, p, acc, st.get("testers") or []):
+            return
+        doc = {"id": uuid.uuid4().hex, "to": emp_id, "subject": subject[:160], "text": text[:1000], "link": link, "when": when,
+               "at": _now(), "by": c.name, "sent_at": None}
+        await db.oos_notices.insert_one(dict(doc))
+        if when == "now":
+            from emailer import send_email
+            body = (f"<p>{html.escape(text)}</p><p><a href='{SITE}{link}'>Open in OOS</a></p>"
+                    f"<p style='color:#6B7280'>From {html.escape(c.name)} via OakBridge OOS</p>")
+            if await send_email(p["work_email"], subject, body):
+                await db.oos_notices.update_one({"id": doc["id"]}, {"$set": {"sent_at": _now()}})
+    except Exception:  # noqa: BLE001 — an email problem must not undo the change
+        log.exception("oos: notify failed")
 
 
 # ---------------------------------------------------------------- me / meta ---
@@ -145,7 +189,7 @@ async def oos_me(user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="OOS isn't open for you yet — ask a super admin for access.")
     mine = await _task_rows(c, "mine")
     return {"name": c.name, "employee_id": (c.me or {}).get("id"), "superadmin": c.sa, "mode": c.settings["mode"],
-            "areas": {a: core.level(c.access, a, c.sa) for a in core.AREAS},
+            "sections": {k: core.level(c.access, k, c.sa) for k in core.SECTIONS},
             "team": bool(c.me and hr_core.reports_of(c.people, c.me["id"])),
             "counts": core.counts(mine["tasks"])}
 
@@ -153,7 +197,7 @@ async def oos_me(user: dict = Depends(get_current_user)):
 @router.get("/meta")
 async def oos_meta(c: Ctx = Depends(member_ctx)):
     st = core.stage_settings(c.settings["stages"])
-    return {"stages": [{**s, **st[s["key"]]} for s in core.STAGES], "areas": core.AREAS,
+    return {"stages": [{**s, **st[s["key"]]} for s in core.STAGES], "sections": core.SECTIONS,
             "types": {k: {"label": v["label"], "skip": sorted(v["skip"]), "optional": sorted(v["optional"])} for k, v in core.TYPES.items()},
             "channels": core.DISPATCH_CHANNELS, "flow": core.DISPATCH_FLOW}
 
@@ -169,9 +213,10 @@ async def oos_people(c: Ctx = Depends(member_ctx)):
             continue
         a = acc.get(p["id"])
         row = {"id": p["id"], "name": p.get("name", ""), "designation": p.get("designation", ""), "department": p.get("department", ""),
-               "can_update": [k for k in core.AREAS if core.can(a, k, "update")]}
+               "can_update": [k for k in core.SECTIONS if core.can(a, k, "update")],
+               "member": core.has_any(a)}
         if c.sa:
-            row["areas"] = (a or {}).get("areas") or {}
+            row["sections"] = {k: v for k, v in core.sections_of(a).items() if v != "none"}
             row["tester"] = p["id"] in c.settings["testers"]
         rows.append(row)
     return sorted(rows, key=lambda r: r["name"].lower())
@@ -202,9 +247,23 @@ async def _task_rows(c: Ctx, scope: str) -> dict:
         rows.append({"kind": "dispatch", "id": d["id"], "title": d.get("customer") or core.DISPATCH_CHANNELS.get(d["channel"], ""),
                      "stage": nxt, "stage_label": f"Dispatch → {nxt}", "area": core.DISPATCH_AREA[nxt], "channel": d["channel"],
                      "assignee_id": d.get("assignee_id"), "due": d.get("needed_by"), "urgency": core.urgency(d.get("needed_by"), today)})
+    # Tasks made by a person (Dec 2026).
+    async for d in db.oos_todos.find({"status": "open", "deleted": {"$ne": True}}, {"_id": 0}):
+        rows.append({"kind": "todo", "id": d["id"], "title": d["what"], "stage": "todo", "area": "create_tasks",
+                     "stage_label": "Urgent task" if d.get("priority") == "urgent" else "Task", "priority": d.get("priority", "normal"),
+                     "assignee_id": d.get("assignee_id"), "created_by_id": d.get("created_by_id"), "due": d.get("due"),
+                     "urgency": core.urgency(d.get("due"), today), "title_id": d.get("title_id")})
+    me = (c.me or {}).get("id")
+
+    def visible(r: dict) -> bool:
+        if r["kind"] == "stage":
+            return _sees(c, r["stage"])
+        if r["kind"] == "dispatch":
+            return any(_sees(c, k) for k in ("sales", "fulfilment", "management"))
+        return c.sa or r.get("assignee_id") == me or r.get("created_by_id") == me or _sees(c, "management")
+    rows = [r for r in rows if visible(r)]
     for r in rows:
         r["assignee"] = (c.people.get(r.get("assignee_id") or "") or {}).get("name", "")
-    me = (c.me or {}).get("id")
     if scope == "all":
         _need(c.sa or c.can("management", "view"), "Only management sees everyone's tasks.")
         picked, free = rows, []
@@ -214,7 +273,7 @@ async def _task_rows(c: Ctx, scope: str) -> dict:
         picked, free = [r for r in rows if r.get("assignee_id") in team], []
     else:
         picked = [r for r in rows if me and r.get("assignee_id") == me]
-        free = [r for r in rows if not r.get("assignee_id") and c.can(r["area"], "update")]
+        free = [r for r in rows if not r.get("assignee_id") and r["kind"] != "todo" and c.can(r["area"], "update")]
     return {"tasks": core.sort_tasks(picked), "unassigned": core.sort_tasks(free)}
 
 
@@ -228,20 +287,23 @@ async def oos_tasks(scope: str = "mine", c: Ctx = Depends(member_ctx)):
     # New editions that are out: send the alert (catalogue / management).
     out["reminders"] = ([{"id": t["id"], "title": t["title"], "previous_title": t.get("previous_title")}
                          async for t in db.oos_titles.find({"edition_alert": "pending", "deleted": {"$ne": True}}, {"_id": 0, "id": 1, "title": 1, "previous_title": 1})]
-                        if c.can("catalogue") or c.can("management") else [])
+                        if c.can("available") or c.can("management") else [])
     return out
 
 
 # ------------------------------------------------------------------- titles ---
 def _view_title(t: dict, c: Ctx) -> dict:
-    """The agreement file's details only for contracts access."""
+    """What this person may see of a title: stages Hidden for them are
+    "restricted" (status only), and the agreement file's details need
+    Agreements access."""
     t = dict(t)
     ag = (t.get("stages") or {}).get("agreement") or {}
     f = (ag.get("fields") or {}).get("agreement_file")
-    if f and not c.can("contracts", "view"):
+    if f and not c.can("agreements", "view"):
         stages = dict(t["stages"])
         stages["agreement"] = {**ag, "fields": {**ag["fields"], "agreement_file": {"present": True}}}
         t["stages"] = stages
+    t["stages"] = core.restrict(t.get("stages") or {}, c.access, c.sa)
     return t
 
 
@@ -263,6 +325,8 @@ async def titles_list(status: str = "active", c: Ctx = Depends(member_ctx)):
     out = []
     for t in rows:
         rec = (t.get("stages") or {}).get(t.get("current") or "") or {}
+        if t.get("current") and not _sees(c, t["current"]):
+            rec = {}   # the title is at a stage Hidden for this person: no who / when
         out.append({k: t.get(k) for k in ("id", "title", "authors", "type", "status", "current", "trial", "created_at")}
                    | {"assignee": (c.people.get(rec.get("assignee_id") or "") or {}).get("name", ""), "due": rec.get("due"),
                       "urgency": core.urgency(rec.get("due"), today) if t.get("status") == "active" else "none",
@@ -283,7 +347,8 @@ class TitleBody(BaseModel):
 
 @router.post("/titles")
 async def titles_create(body: TitleBody, c: Ctx = Depends(member_ctx)):
-    _need(c.can("editorial") or c.can("management"), "Starting a title needs update access to Editorial.")
+    first = "review" if body.type == "new_edition" else "proposal"
+    _need(c.can(first) or c.can("management"), f"Starting a title needs update access to {core.STAGE[first]['label']}.")
     if body.type not in core.TYPES:
         raise HTTPException(status_code=400, detail="Pick New title or New edition.")
     title = " ".join((body.title or "").split())[:200]
@@ -325,7 +390,7 @@ async def titles_from_submission(sub_id: str, c: Ctx = Depends(member_ctx)):
     unsuitable proposals, so nothing is created automatically. One title per
     submission. Only the author's NAME travels into OOS (everyone in OOS sees
     titles); email / phone stay in Submissions, linked by id."""
-    _need(c.can("editorial") or c.can("management"), "Starting a title needs update access to Editorial.")
+    _need(c.can("proposal") or c.can("management"), "Starting a title needs update access to Proposal.")
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
         raise HTTPException(status_code=404, detail="Submission not found")
@@ -353,7 +418,8 @@ async def titles_get(title_id: str, c: Ctx = Depends(member_ctx)):
     if t.get("status") == "active" and t.get("current") in core.AUTO_KEYS:
         await _sync_title(t, await _system())
         t = await _title(title_id)
-    events = await db.oos_events.find({"title_id": title_id}, {"_id": 0}).sort("at", -1).to_list(300)
+    events = [e for e in await db.oos_events.find({"title_id": title_id}, {"_id": 0}).sort("at", -1).to_list(300)
+              if not e.get("stage") or _sees(c, e["stage"])]
     out = _view_title(t, c)
     for rec in out["stages"].values():
         if rec.get("assignee_id"):
@@ -361,8 +427,9 @@ async def titles_get(title_id: str, c: Ctx = Depends(member_ctx)):
     nbi = (t["stages"].get("nbi") or {}).get("fields") or {}
     lid = ((t["stages"].get("listing") or {}).get("fields") or {}).get("book_id")
     book = await db.books.find_one({"id": lid}, {"_id": 0, "id": 1, "title": 1, "price": 1, "original_price": 1, "enabled": 1, "stock": 1}) if lid else None
-    out["gate"] = {t["current"]: core.gate(t["current"], t["stages"][t["current"]], {"book": book, "nbi_mrp": nbi.get("mrp")})} if t.get("current") and t["status"] == "active" else {}
-    out["listing_book"] = book
+    out["gate"] = ({t["current"]: core.gate(t["current"], t["stages"][t["current"]], {"book": book, "nbi_mrp": nbi.get("mrp")})}
+                   if t.get("current") and t["status"] == "active" and _sees(c, t["current"]) else {})
+    out["listing_book"] = book if _sees(c, "listing") else None
     return {"title": out, "events": events}
 
 
@@ -370,6 +437,7 @@ class StagePatch(BaseModel):
     assignee_id: Optional[str] = None
     clear_assignee: bool = False
     due: Optional[str] = None
+    notify: Optional[str] = "digest"   # now | digest | none — the pop-up's choice
     checks: Optional[List[int]] = None
     fields: Optional[dict] = None
 
@@ -381,10 +449,10 @@ async def stage_patch(title_id: str, key: str, body: StagePatch, c: Ctx = Depend
     t = await _title(title_id)
     rec = t["stages"][key]
     _need(t["status"] == "active" and rec.get("status") == "active", "Only the current stage of an active title can be changed.")
-    area = core.STAGE[key]["area"]
+    area = key   # each stage is its own section
     upd, notes = {}, []
     if body.checks is not None or body.fields is not None:
-        _need(c.can(area), f"Updating this stage needs update access to {core.AREAS[area]}.")
+        _need(c.can(area), f"Updating this stage needs update access to {core.STAGE[key]['label']}.")
         if body.checks is not None:
             upd[f"stages.{key}.checks"] = core.clean_checks(key, body.checks)
         if body.fields is not None:
@@ -397,7 +465,7 @@ async def stage_patch(title_id: str, key: str, body: StagePatch, c: Ctx = Depend
             if key == "listing" and f.get("book_id"):
                 _need(bool(await db.books.find_one({"id": f["book_id"]}, {"_id": 1})), "That book isn't in the catalogue.")
     if body.assignee_id is not None or body.clear_assignee or body.due is not None:
-        _need(c.can(area) or c.can("management"), "Reassigning needs update access to this area or to Management.")
+        _need(c.can(area) or c.can("management"), "Reassigning needs update access to this stage or to Management.")
         if body.clear_assignee:
             upd[f"stages.{key}.assignee_id"] = None
             notes.append("Unassigned.")
@@ -419,7 +487,15 @@ async def stage_patch(title_id: str, key: str, body: StagePatch, c: Ctx = Depend
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="This title just changed — refresh.")
     if notes:
-        await _event(title_id, c, f"{core.STAGE[key]['label']}: " + " ".join(notes))
+        await _event(title_id, c, f"{core.STAGE[key]['label']}: " + " ".join(notes), stage=key)
+        # Tell whoever now holds this stage (assigned to them, or its due date moved).
+        who = body.assignee_id or (None if body.clear_assignee else rec.get("assignee_id"))
+        if who and (body.assignee_id or body.due is not None):
+            due = body.due or rec.get("due")
+            await _notify(c, who, f"OOS: {core.STAGE[key]['label']} · {t['title']}",
+                          (f"{c.name} assigned you “{core.STAGE[key]['label']}” for {t['title']}" if body.assignee_id else
+                           f"{c.name} changed the due date of “{core.STAGE[key]['label']}” for {t['title']}") + (f", due {due}." if due else "."),
+                          f"/oos?v=pipeline&t={title_id}", body.notify or "digest")
     return await titles_get(title_id, c)
 
 
@@ -445,7 +521,12 @@ async def _advance(t: dict, key: str, c: Ctx, status: str, note: str) -> dict:
     tail = f" Next: {core.STAGE[nxt]['label']}, due {upd[f'stages.{nxt}.due']}." if nxt else " All stages done — the book is available."
     if upd.get("edition_alert") == "pending":
         tail += f" Reminder: send the new-edition alert to readers of {t.get('previous_title') or 'the old edition'}."
-    await _event(t["id"], c, note + tail)
+    await _event(t["id"], c, note + tail, stage=key)
+    if nxt and upd.get(f"stages.{nxt}.assignee_id"):
+        # The next stage's default owner hears about it in the 10 am email.
+        await _notify(c, upd[f"stages.{nxt}.assignee_id"], f"OOS: {core.STAGE[nxt]['label']} · {t['title']}",
+                      f"{t['title']} has reached “{core.STAGE[nxt]['label']}”, assigned to you, due {upd[f'stages.{nxt}.due']}.",
+                      f"/oos?v=pipeline&t={t['id']}", "digest")
     return upd
 
 
@@ -456,8 +537,7 @@ async def stage_done(title_id: str, key: str, c: Ctx = Depends(member_ctx)):
     t = await _title(title_id)
     rec = t["stages"][key]
     _need(t["status"] == "active" and t.get("current") == key, "Only the current stage can be marked done.")
-    area = core.STAGE[key]["area"]
-    _need(c.can(area), f"Marking this done needs update access to {core.AREAS[area]}.")
+    _need(c.can(key), f"Marking this done needs update access to {core.STAGE[key]['label']}.")
     lid = (rec.get("fields") or {}).get("book_id")
     book = await db.books.find_one({"id": lid}, {"_id": 0}) if lid else None
     missing = core.gate(key, rec, {"book": book, "nbi_mrp": ((t["stages"].get("nbi") or {}).get("fields") or {}).get("mrp")})
@@ -473,7 +553,7 @@ async def stage_skip(title_id: str, key: str, c: Ctx = Depends(member_ctx)):
     t = await _title(title_id)
     _need(key in core.TYPES[t["type"]]["optional"], "This stage can't be skipped.")
     _need(t["status"] == "active" and t.get("current") == key, "Only the current stage can be skipped.")
-    _need(c.can(core.STAGE[key]["area"]), f"Needs update access to {core.AREAS[core.STAGE[key]['area']]}.")
+    _need(c.can(key), f"Needs update access to {core.STAGE[key]['label']}.")
     await _advance(t, key, c, "not_needed", f"{core.STAGE[key]['label']} marked not needed (same terms).")
     await _audit(c, "OOS_STAGE_SKIPPED", {"title": title_id, "stage": key})
     return await titles_get(title_id, c)
@@ -483,7 +563,7 @@ async def stage_skip(title_id: str, key: str, c: Ctx = Depends(member_ctx)):
 async def agreement_upload(title_id: str, file: UploadFile = File(...), c: Ctx = Depends(member_ctx)):
     from features import APP_NAME, put_object
     from uploads_guard import is_pdf, read_limited, require_safe_pdf
-    _need(c.can("contracts"), "Agreements need update access to Contracts.")
+    _need(c.can("agreements"), "Uploading agreements needs update access to Agreements.")
     t = await _title(title_id)
     _need(t["status"] == "active" and t.get("current") == "agreement", "Upload the agreement while its stage is current.")
     data = await read_limited(file, AGREEMENT_MAX, "Agreement")
@@ -496,7 +576,7 @@ async def agreement_upload(title_id: str, file: UploadFile = File(...), c: Ctx =
     await asyncio.to_thread(put_object, path, data, "application/pdf")
     meta = {"path": path, "name": (file.filename or "agreement.pdf")[-120:], "size": len(data), "at": _now(), "by": c.name}
     await db.oos_titles.update_one({"id": title_id}, {"$set": {"stages.agreement.fields.agreement_file": meta, "updated_at": _now()}})
-    await _event(title_id, c, "Signed agreement uploaded (visible to Contracts access only).")
+    await _event(title_id, c, "Signed agreement uploaded (visible to Agreements access only).", stage="agreement")
     await _audit(c, "OOS_AGREEMENT_UPLOADED", {"title": title_id, "size": len(data)})
     return await titles_get(title_id, c)
 
@@ -504,7 +584,7 @@ async def agreement_upload(title_id: str, file: UploadFile = File(...), c: Ctx =
 @router.get("/titles/{title_id}/agreement")
 async def agreement_get(title_id: str, c: Ctx = Depends(member_ctx)):
     from features import get_object
-    _need(c.can("contracts", "view"), "Only Contracts access can open agreements.")
+    _need(c.can("agreements", "view"), "Only Agreements access can open agreements.")
     t = await _title(title_id)
     f = (((t["stages"].get("agreement") or {}).get("fields") or {}).get("agreement_file")) or {}
     if not f.get("path"):
@@ -521,7 +601,7 @@ class NoteBody(BaseModel):
 
 @router.post("/titles/{title_id}/updates")
 async def title_note(title_id: str, body: NoteBody, c: Ctx = Depends(member_ctx)):
-    _need(c.sa or any(c.can(a) for a in core.AREAS), "Adding updates needs update access to some part of OOS.")
+    _need(c.sa or any(c.can(a) for a in core.SECTIONS), "Adding updates needs update access to some part of OOS.")
     await _title(title_id)
     text = (body.text or "").strip()
     if not text:
@@ -562,7 +642,7 @@ async def title_delete(title_id: str, c: Ctx = Depends(member_ctx)):
 
 @router.post("/titles/{title_id}/edition-alert-done")
 async def edition_alert_done(title_id: str, c: Ctx = Depends(member_ctx)):
-    _need(c.can("catalogue") or c.can("management"), "Needs update access to Catalogue or Management.")
+    _need(c.can("available") or c.can("management"), "Needs update access to Available to buy or Management.")
     res = await db.oos_titles.update_one({"id": title_id, "edition_alert": "pending"}, {"$set": {"edition_alert": "done"}})
     if not res.modified_count:
         raise HTTPException(status_code=404, detail="No pending alert for this title")
@@ -657,7 +737,7 @@ async def _sync_title(t: dict, sysc) -> int:
             await audit_log(db, "OOS_AUTO_STAGE_DONE", email="system", role="system", meta={"title": t["id"], "stage": key})
             moved += 1
         elif step["fields"]:
-            await _event(t["id"], sysc, f"{core.STAGE[key]['label']}: {step['note']}")
+            await _event(t["id"], sysc, f"{core.STAGE[key]['label']}: {step['note']}", stage=key)
         t = await db.oos_titles.find_one({"id": t["id"]}, {"_id": 0})
         if not step["done"]:
             break
@@ -754,7 +834,7 @@ async def dispatch_patch(dispatch_id: str, body: DispatchPatch, c: Ctx = Depends
         if not core.dispatch_next_ok(d["status"], body.status):
             raise HTTPException(status_code=400, detail=f"Can't go from {d['status']} to {body.status}.")
         area = core.DISPATCH_AREA[body.status]
-        _need(c.can(area) or c.can("management"), f"Moving it to {body.status} needs update access to {core.AREAS[area]}.")
+        _need(c.can(area) or c.can("management"), f"Moving it to {body.status} needs update access to {core.SECTIONS[area]}.")
         upd["status"] = body.status
         hist["status"] = body.status
     if body.assignee_id is not None:
@@ -834,7 +914,7 @@ async def _notify_reprint(r: dict, mode: str, testers: list) -> None:
             a = acc.get(p["id"])
             if not p.get("work_email") or not core.member(mode, False, p, a, testers):
                 continue
-            if any(core.can(a, k, "view") for k in ("sales", "fulfilment", "production", "management")):
+            if core.can(a, "reprints", "view"):
                 to.append(p["work_email"])
         if to:
             subj = f"{'Gone for reprint' if r['kind'] == 'reprint' else 'Not reprinting'}: {r['book_title']}"
@@ -851,7 +931,7 @@ async def reprints_list(c: Ctx = Depends(member_ctx)):
 
 @router.post("/reprints")
 async def reprints_create(body: ReprintBody, bg: BackgroundTasks, c: Ctx = Depends(member_ctx)):
-    _need(c.can("production") or c.can("management"), "Reprint notices need update access to Production or Management.")
+    _need(c.can("reprints") or c.can("management"), "Reprint notices need update access to Reprints.")
     if body.kind not in ("reprint", "not_reprinting"):
         raise HTTPException(status_code=400, detail="Pick 'Gone for reprint' or 'Not reprinting'.")
     book = await db.books.find_one({"id": body.book_id}, {"_id": 0, "id": 1, "title": 1})
@@ -878,7 +958,7 @@ async def reprints_create(body: ReprintBody, bg: BackgroundTasks, c: Ctx = Depen
 
 @router.post("/reprints/{reprint_id}/close")
 async def reprints_close(reprint_id: str, c: Ctx = Depends(member_ctx)):
-    _need(c.can("production") or c.can("management"), "Needs update access to Production or Management.")
+    _need(c.can("reprints") or c.can("management"), "Needs update access to Reprints.")
     res = await db.oos_reprints.update_one({"id": reprint_id, "closed_at": None, "deleted": {"$ne": True}},
                                            {"$set": {"closed_at": _now(), "closed_reason": f"Closed by {c.name}."}})
     if not res.modified_count:
@@ -904,6 +984,7 @@ class SettingsBody(BaseModel):
     digest: Optional[bool] = None
     escalate: Optional[bool] = None
     escalate_after: Optional[int] = None
+    notify: Optional[bool] = None
 
 
 @router.get("/settings")
@@ -912,7 +993,7 @@ async def settings_get(c: Ctx = Depends(member_ctx)):
     s = c.settings
     return {**s, "stage_settings": core.stage_settings(s["stages"]),
             "trial_records": {k: await getattr(db, k).count_documents({"trial": True, "deleted": {"$ne": True}})
-                              for k in ("oos_titles", "oos_dispatch", "oos_reprints")}}
+                              for k in ("oos_titles", "oos_dispatch", "oos_reprints", "oos_todos")}}
 
 
 @router.put("/settings")
@@ -929,6 +1010,8 @@ async def settings_put(body: SettingsBody, c: Ctx = Depends(member_ctx)):
         upd["digest"] = bool(body.digest)
     if body.escalate is not None:
         upd["escalate"] = bool(body.escalate)
+    if body.notify is not None:
+        upd["notify"] = bool(body.notify)
     if body.escalate_after is not None:
         if not 1 <= int(body.escalate_after) <= 30:
             raise HTTPException(status_code=400, detail="Escalate after 1 to 30 days.")
@@ -944,12 +1027,12 @@ async def settings_put(body: SettingsBody, c: Ctx = Depends(member_ctx)):
             if isinstance(v.get("days"), int) and 0 < v["days"] <= 365:
                 o["days"] = v["days"]
             if v.get("owner"):
-                await _assignee_ok(v["owner"], core.STAGE[k]["area"], c)
+                await _assignee_ok(v["owner"], k, c)
                 o["owner"] = v["owner"]
             clean[k] = o
         upd["stages"] = clean
     await db.integrations.update_one({"key": SETTINGS_KEY}, {"$set": upd}, upsert=True)
-    await _audit(c, "OOS_SETTINGS_SAVED", {k: v for k, v in upd.items() if k in ("mode", "testers", "digest", "escalate", "escalate_after")})
+    await _audit(c, "OOS_SETTINGS_SAVED", {k: v for k, v in upd.items() if k in ("mode", "testers", "digest", "escalate", "escalate_after", "notify")})
     return await settings_get(await _ctx(c.user))
 
 
@@ -964,7 +1047,7 @@ async def go_live(body: GoLiveBody, c: Ctx = Depends(member_ctx)):
     _need(c.sa, "Super admins only.")
     cleared = {}
     if body.clear_trial:
-        for k in ("oos_titles", "oos_dispatch", "oos_reprints"):
+        for k in ("oos_titles", "oos_dispatch", "oos_reprints", "oos_todos"):
             res = await getattr(db, k).update_many({"trial": True, "deleted": {"$ne": True}},
                                                    {"$set": {"deleted": True, "deleted_at": _now(), "deleted_reason": "trial cleared at go-live"}})
             cleared[k] = res.modified_count
@@ -980,27 +1063,42 @@ async def access_list(c: Ctx = Depends(member_ctx)):
 
 
 class AccessBody(BaseModel):
-    areas: dict
+    sections: dict
+    notify: Optional[str] = "digest"
 
 
 @router.put("/access/{employee_id}")
 async def access_put(employee_id: str, body: AccessBody, c: Ctx = Depends(member_ctx)):
+    """Per person, per section: Hidden / View / Update (Dec 2026). Saving
+    replaces any older per-area record."""
     _need(c.sa, "Super admins only.")
     _need(bool(_active_emp(c, employee_id)), "That person isn't an active employee.")
-    areas = core.clean_areas(body.areas)
+    sections = core.clean_sections(body.sections)
+    before = core.sections_of(await db.oos_access.find_one({"employee_id": employee_id}, {"_id": 0}))
     await db.oos_access.update_one({"employee_id": employee_id},
-                                   {"$set": {"employee_id": employee_id, "areas": areas, "updated_at": _now(), "updated_by": c.name}}, upsert=True)
-    await _audit(c, "OOS_ACCESS_SET", {"employee": employee_id, "areas": areas})
-    return {"ok": True, "areas": areas}
+                                   {"$set": {"employee_id": employee_id, "sections": sections, "updated_at": _now(), "updated_by": c.name},
+                                    "$unset": {"areas": ""}}, upsert=True)
+    await _audit(c, "OOS_ACCESS_SET", {"employee": employee_id, "sections": sections})
+    after = core.sections_of({"sections": sections})
+    changed = [core.SECTIONS[k] for k in core.SECTIONS if before.get(k) != after.get(k)]
+    if changed:
+        c2 = await _ctx(c.user)   # settings + people as they are now
+        await _notify(c2, employee_id, "OOS: your access changed",
+                      f"{c.name} changed what you can see and do in OOS: {', '.join(changed[:8])}{' …' if len(changed) > 8 else ''}.",
+                      "/oos", body.notify or "digest")
+    return {"ok": True, "sections": sections}
 
 
-# ------------------------------------------------ reports and 9 am email (R3) ---
+# ------------------------------------------------ reports and 10 am email (R3) ---
 @router.get("/reports")
 async def reports(c: Ctx = Depends(member_ctx)):
-    _need(c.sa or c.can("management", "view"), "Reports are for Management.")
+    _need(c.sa or c.can("reports", "view"), "Reports need Reports access.")
     await sync_all()
     titles = await db.oos_titles.find({"deleted": {"$ne": True}}, {"_id": 0, "status": 1, "current": 1, "stages": 1, "completed_on": 1}).to_list(5000)
-    return core.report(titles, _today(), core.stage_settings(c.settings["stages"]), c.people)
+    r = core.report(titles, _today(), core.stage_settings(c.settings["stages"]), c.people)
+    if not c.sa:   # stages Hidden for this person aren't reported to them
+        r["stages"] = [s if _sees(c, s["key"]) else {"key": s["key"], "label": s["label"], "restricted": True} for s in r["stages"]]
+    return r
 
 
 def _task_html(rows: list, late: bool = False) -> str:
@@ -1037,19 +1135,27 @@ async def _daily_plan() -> dict:
     digest = core.digests(rows, people, may_email) if st["digest"] else {}
     managers = [pid for pid, p in people.items() if may_email(p) and core.can(acc.get(pid), "management", "update")]
     esc = core.escalations(rows, people, today, st["escalate_after"], may_email, managers) if st["escalate"] else {}
-    return {"settings": st, "people": people, "digest": digest, "escalations": esc}
+    # Updates queued for the 10 am email (assignments, access changes, … where
+    # "In the 10 am mail" was chosen). Sent with the task list, once.
+    notices: dict = {}
+    async for n in db.oos_notices.find({"when": "digest", "sent_at": None}, {"_id": 0}).sort("at", 1):
+        if n["to"] in people and may_email(people[n["to"]]):
+            notices.setdefault(n["to"], []).append(n)
+    return {"settings": st, "people": people, "digest": digest, "escalations": esc, "notices": notices}
 
 
 @router.get("/daily-preview")
 async def daily_preview(c: Ctx = Depends(member_ctx)):
-    """Super admin: who would get the 9 am email today, and about what — nothing is sent."""
+    """Super admin: who would get the 10 am email today, and about what — nothing is sent."""
     _need(c.sa, "Super admins only.")
     plan = await _daily_plan()
     pp = plan["people"]
     return {"mode": plan["settings"]["mode"], "digest_on": plan["settings"]["digest"], "escalate_on": plan["settings"]["escalate"],
             "escalate_after": plan["settings"]["escalate_after"], "last_daily": plan["settings"].get("last_daily"),
-            "digest": [{"name": pp[k].get("name", ""), "email": pp[k].get("work_email", ""), "tasks": [r["stage_label"] + " · " + r["title"] for r in v]}
-                       for k, v in plan["digest"].items()],
+            "digest": [{"name": pp[k].get("name", ""), "email": pp[k].get("work_email", ""),
+                        "tasks": [r["stage_label"] + " · " + r["title"] for r in plan["digest"].get(k, [])],
+                        "updates": [n["text"] for n in plan["notices"].get(k, [])]}
+                       for k in list(dict.fromkeys(list(plan["digest"]) + list(plan["notices"])))],
             "escalations": [{"name": pp[k].get("name", ""), "email": pp[k].get("work_email", ""),
                              "tasks": [f"{r['stage_label']} · {r['title']} ({r.get('assignee') or 'Unassigned'}, {r['days_late']} days late)" for r in v]}
                             for k, v in plan["escalations"].items()]}
@@ -1059,14 +1165,23 @@ async def _send_daily(plan: dict, only_to: Optional[str] = None) -> dict:
     from emailer import send_email
     pp = plan["people"]
     sent = {"digest": 0, "escalations": 0}
-    for pid, rows in plan["digest"].items():
+    for pid in dict.fromkeys(list(plan["digest"]) + list(plan["notices"])):
+        rows, notes = plan["digest"].get(pid, []), plan["notices"].get(pid, [])
         to = only_to or pp[pid]["work_email"]
         n_late = sum(1 for r in rows if r["urgency"] == "overdue")
-        subj = f"OOS: {n_late} overdue, {len(rows) - n_late} due today" if n_late else f"OOS: {len(rows)} due today"
-        body = (f"<p>Good morning {html.escape(pp[pid].get('name', '').split(' ')[0])},</p><p>Your OOS tasks for today:</p>"
-                f"{_task_html(rows)}<p><a href='{SITE}/oos'>Open My tasks</a></p>")
+        subj = (f"OOS: {n_late} overdue, {len(rows) - n_late} due today" if n_late else f"OOS: {len(rows)} due today" if rows
+                else f"OOS: {len(notes)} update(s)")
+        e = html.escape
+        upd_html = ("<p><b>Updates since yesterday</b></p><ul style='padding-left:18px'>"
+                    + "".join(f"<li style='margin:0 0 6px'><a href='{SITE}{n['link']}' style='color:#002B5C'>{e(n['text'])}</a></li>" for n in notes)
+                    + "</ul>") if notes else ""
+        body = (f"<p>Good morning {e(pp[pid].get('name', '').split(' ')[0])},</p>"
+                + (f"<p>Your OOS tasks for today:</p>{_task_html(rows)}" if rows else "")
+                + upd_html + f"<p><a href='{SITE}/oos'>Open My tasks</a></p>")
         if await send_email(to, subj + (f" (preview for {pp[pid].get('name', '')})" if only_to else ""), body):
             sent["digest"] += 1
+            if not only_to and notes:
+                await db.oos_notices.update_many({"id": {"$in": [n["id"] for n in notes]}}, {"$set": {"sent_at": _now()}})
     for pid, rows in plan["escalations"].items():
         to = only_to or pp[pid]["work_email"]
         body = (f"<p>These OOS tasks are {plan['settings']['escalate_after']}+ days late:</p>{_task_html(rows, late=True)}"
@@ -1083,13 +1198,13 @@ async def daily_test(c: Ctx = Depends(member_ctx)):
     if not c.user.get("email"):
         raise HTTPException(status_code=400, detail="Your account has no email address.")
     plan = await _daily_plan()
-    if not plan["digest"] and not plan["escalations"]:
+    if not plan["digest"] and not plan["escalations"] and not plan["notices"]:
         return {"ok": True, "sent": {"digest": 0, "escalations": 0}, "note": "Nobody has anything overdue or due today."}
     return {"ok": True, "sent": await _send_daily(plan, only_to=c.user["email"])}
 
 
 async def daily() -> dict:
-    """The 9 am job (marketing.periodic dispatches it after 09:00 IST). Once a
+    """The 10 am job (marketing.periodic dispatches it after 10:00 IST). Once a
     day, guaranteed by claiming the date in the settings first; then the
     automatic steps run, then the emails go. Hidden mode sends nothing (only
     super admins can open OOS then); trial mode emails testers only."""
@@ -1114,3 +1229,191 @@ try:
         await daily()
 except Exception:  # noqa: BLE001
     pass
+
+
+# ------------------------------------------------------- tasks made by people ---
+class TodoBody(BaseModel):
+    what: str
+    details: Optional[str] = ""
+    assignee_id: str
+    due: Optional[str] = None
+    priority: str = "normal"          # normal | urgent
+    title_id: Optional[str] = None    # optional link to a book in OOS
+    notify: Optional[str] = None      # now | digest | none — urgent defaults to now
+
+
+class TodoPatch(BaseModel):
+    what: Optional[str] = None
+    details: Optional[str] = None
+    assignee_id: Optional[str] = None
+    due: Optional[str] = None
+    clear_due: bool = False
+    priority: Optional[str] = None
+    notify: Optional[str] = None
+
+
+def _todo_view(d: dict, c: Ctx) -> dict:
+    return {**d, "assignee": (c.people.get(d.get("assignee_id") or "") or {}).get("name", ""),
+            "can_edit": _todo_can_edit(d, c), "can_close": _todo_can_close(d, c)}
+
+
+def _todo_can_edit(d: dict, c: Ctx) -> bool:
+    me = (c.me or {}).get("id")
+    return c.sa or (me and d.get("created_by_id") == me) or c.can("create_tasks")
+
+
+def _todo_can_close(d: dict, c: Ctx) -> bool:
+    me = (c.me or {}).get("id")
+    return _todo_can_edit(d, c) or bool(me and d.get("assignee_id") == me)
+
+
+def _todo_can_see(d: dict, c: Ctx) -> bool:
+    me = (c.me or {}).get("id")
+    return _todo_can_close(d, c) or _sees(c, "management")
+
+
+async def _todo(todo_id: str) -> dict:
+    d = await db.oos_todos.find_one({"id": todo_id, "deleted": {"$ne": True}}, {"_id": 0})
+    if not d:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return d
+
+
+async def _todo_assignee_ok(emp_id: str, c: Ctx) -> None:
+    _need(bool(_active_emp(c, emp_id)), "That person isn't an active employee.")
+    acc = await db.oos_access.find_one({"employee_id": emp_id}, {"_id": 0})
+    if not core.has_any(acc):
+        raise HTTPException(status_code=400, detail=f"{c.people[emp_id].get('name', 'They')} has no OOS access yet — give it in Settings first.")
+
+
+def _clean_due(v: Optional[str]) -> Optional[str]:
+    if not v:
+        return None
+    try:
+        date.fromisoformat(v)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Due date: use a date.")
+    return v
+
+
+@router.post("/todos")
+async def todo_create(body: TodoBody, c: Ctx = Depends(member_ctx)):
+    """A task anyone with "Create and assign tasks" (or a super admin) gives
+    to an employee. Urgent tasks email straight away unless told otherwise."""
+    _need(c.can("create_tasks"), "Creating tasks needs the “Create and assign tasks” access.")
+    what = " ".join((body.what or "").split())[:200]
+    if len(what) < 3:
+        raise HTTPException(status_code=400, detail="Say what needs doing.")
+    if body.priority not in ("normal", "urgent"):
+        raise HTTPException(status_code=400, detail="Priority is normal or urgent.")
+    await _todo_assignee_ok(body.assignee_id, c)
+    link_title = None
+    if body.title_id:
+        link_title = await db.oos_titles.find_one({"id": body.title_id, "deleted": {"$ne": True}}, {"_id": 0, "id": 1, "title": 1})
+        if not link_title:
+            raise HTTPException(status_code=400, detail="That book isn't in OOS.")
+    d = {"id": uuid.uuid4().hex, "what": what, "details": (body.details or "").strip()[:2000], "assignee_id": body.assignee_id,
+         "due": _clean_due(body.due), "priority": body.priority, "title_id": link_title["id"] if link_title else None,
+         "title_name": link_title["title"] if link_title else None, "status": "open", "notes": [],
+         "created_at": _now(), "created_by": c.name, "created_by_id": (c.me or {}).get("id"), "trial": c.trial, "deleted": False}
+    await db.oos_todos.insert_one(dict(d))
+    await _audit(c, "OOS_TASK_CREATED", {"id": d["id"], "assignee": body.assignee_id, "priority": body.priority})
+    when = body.notify or ("now" if body.priority == "urgent" else "digest")
+    await _notify(c, body.assignee_id, f"OOS: {'URGENT task' if body.priority == 'urgent' else 'New task'} — {what}",
+                  f"{c.name} gave you a task: {what}" + (f" (due {d['due']})" if d["due"] else "") + (f" — for {d['title_name']}" if d["title_name"] else "") + ".",
+                  f"/oos?v=tasks&task={d['id']}", when)
+    return _todo_view(d, c)
+
+
+@router.get("/todos/{todo_id}")
+async def todo_get(todo_id: str, c: Ctx = Depends(member_ctx)):
+    d = await _todo(todo_id)
+    _need(_todo_can_see(d, c), "This task isn't yours to see.")
+    return _todo_view(d, c)
+
+
+@router.patch("/todos/{todo_id}")
+async def todo_patch(todo_id: str, body: TodoPatch, c: Ctx = Depends(member_ctx)):
+    d = await _todo(todo_id)
+    _need(_todo_can_edit(d, c), "Only the person who made the task (or a super admin) can change it.")
+    _need(d["status"] == "open", "Reopen the task first.")
+    upd: dict = {}
+    if body.what is not None:
+        w = " ".join(body.what.split())[:200]
+        if len(w) < 3:
+            raise HTTPException(status_code=400, detail="Say what needs doing.")
+        upd["what"] = w
+    if body.details is not None:
+        upd["details"] = body.details.strip()[:2000]
+    if body.priority is not None:
+        if body.priority not in ("normal", "urgent"):
+            raise HTTPException(status_code=400, detail="Priority is normal or urgent.")
+        upd["priority"] = body.priority
+    if body.clear_due:
+        upd["due"] = None
+    elif body.due is not None:
+        upd["due"] = _clean_due(body.due)
+    reassigned = body.assignee_id and body.assignee_id != d.get("assignee_id")
+    if reassigned:
+        await _todo_assignee_ok(body.assignee_id, c)
+        upd["assignee_id"] = body.assignee_id
+    if not upd:
+        raise HTTPException(status_code=400, detail="Nothing to change.")
+    upd["updated_at"] = _now()
+    await db.oos_todos.update_one({"id": todo_id}, {"$set": upd, "$push": {"notes": {"at": _now(), "by": c.name, "text": "Changed: " + ", ".join(
+        k for k in upd if k != "updated_at")}}})
+    n = {**d, **upd}
+    if reassigned or "due" in upd or "priority" in upd:
+        when = body.notify or ("now" if n.get("priority") == "urgent" else "digest")
+        await _notify(c, n["assignee_id"], f"OOS: task {'assigned to you' if reassigned else 'changed'} — {n['what']}",
+                      (f"{c.name} assigned you a task: {n['what']}" if reassigned else f"{c.name} changed your task “{n['what']}”")
+                      + (f", due {n['due']}." if n.get("due") else "."), f"/oos?v=tasks&task={todo_id}", when)
+    await _audit(c, "OOS_TASK_EDITED", {"id": todo_id, "fields": sorted(k for k in upd if k != "updated_at")})
+    return _todo_view(await _todo(todo_id), c)
+
+
+class TodoNote(BaseModel):
+    text: str
+
+
+@router.post("/todos/{todo_id}/note")
+async def todo_note(todo_id: str, body: TodoNote, c: Ctx = Depends(member_ctx)):
+    d = await _todo(todo_id)
+    _need(_todo_can_close(d, c), "Only the people on this task can add notes.")
+    text = (body.text or "").strip()[:1000]
+    if not text:
+        raise HTTPException(status_code=400, detail="Write the note first.")
+    await db.oos_todos.update_one({"id": todo_id}, {"$push": {"notes": {"at": _now(), "by": c.name, "text": text}}})
+    return _todo_view(await _todo(todo_id), c)
+
+
+@router.post("/todos/{todo_id}/done")
+async def todo_done(todo_id: str, c: Ctx = Depends(member_ctx)):
+    d = await _todo(todo_id)
+    _need(_todo_can_close(d, c), "Only the person it's assigned to, or who made it, can mark it done.")
+    res = await db.oos_todos.update_one({"id": todo_id, "status": "open"}, {"$set": {"status": "done", "done_at": _now(), "done_by": c.name},
+                                                                          "$push": {"notes": {"at": _now(), "by": c.name, "text": "Marked done."}}})
+    if not res.modified_count:
+        raise HTTPException(status_code=409, detail="Already done.")
+    # The person who made it hears in the 10 am mail.
+    who = next((pid for pid, p in c.people.items() if pid == d.get("created_by_id")), None)
+    await _notify(c, who, f"OOS: done — {d['what']}", f"{c.name} finished the task “{d['what']}”.", f"/oos?v=tasks&task={todo_id}", "digest")
+    await _audit(c, "OOS_TASK_DONE", {"id": todo_id})
+    return _todo_view(await _todo(todo_id), c)
+
+
+@router.post("/todos/{todo_id}/reopen")
+async def todo_reopen(todo_id: str, c: Ctx = Depends(member_ctx)):
+    d = await _todo(todo_id)
+    _need(_todo_can_edit(d, c), "Only the person who made the task (or a super admin) can reopen it.")
+    await db.oos_todos.update_one({"id": todo_id}, {"$set": {"status": "open"}, "$push": {"notes": {"at": _now(), "by": c.name, "text": "Reopened."}}})
+    return _todo_view(await _todo(todo_id), c)
+
+
+@router.delete("/todos/{todo_id}")
+async def todo_delete(todo_id: str, c: Ctx = Depends(member_ctx)):
+    _need(c.sa, "Only a super admin can delete.")
+    await _todo(todo_id)
+    await db.oos_todos.update_one({"id": todo_id}, {"$set": {"deleted": True, "deleted_at": _now()}})
+    await _audit(c, "OOS_TASK_DELETED", {"id": todo_id})
+    return {"ok": True}

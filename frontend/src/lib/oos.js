@@ -59,7 +59,15 @@ export const oos = {
     dailyTest: () => post("/daily-test"),
     saveSettings: (b) => put("/settings", b),
     goLive: (clear_trial) => post("/go-live", { clear_trial }),
-    setAccess: (empId, areas) => put(`/access/${empId}`, { areas }),
+    setAccess: (empId, sections, notify) => put(`/access/${empId}`, { sections, notify }),
+    // Tasks made by people (Dec 2026).
+    todo: (id) => g(`/todos/${id}`),
+    createTodo: (b) => post("/todos", b),
+    patchTodo: (id, b) => patch(`/todos/${id}`, b),
+    todoNote: (id, text) => post(`/todos/${id}/note`, { text }),
+    todoDone: (id) => post(`/todos/${id}/done`),
+    todoReopen: (id) => post(`/todos/${id}/reopen`),
+    deleteTodo: (id) => del(`/todos/${id}`),
 };
 
 /**
@@ -84,6 +92,12 @@ export function useOosAccess(user) {
     }, [user]);
     return me;
 }
+
+/** What this person may do in one section (a stage key, "agreements",
+ *  "sales", "management", "create_tasks", …). Convenience only — the server
+ *  checks every request. */
+export const canDo = (me, key, need = "update") =>
+    !!me && (me.superadmin || (need === "view" ? ["view", "update"] : ["update"]).includes(me.sections?.[key]));
 
 export const fmtDate = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—");
 

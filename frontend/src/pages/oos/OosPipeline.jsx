@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Check, Plus, Search } from "lucide-react";
-import { oos } from "../../lib/oos";
+import { Check, Lock, Plus, Search } from "lucide-react";
+import { oos, canDo } from "../../lib/oos";
 import { BookPicker, Due, Empty, Label, Sheet, btnGhost, btnPrimary, card, errText, input } from "./OosBits";
 
 /* Pipeline: every title by stage — all 13 stages in one vertical list, each
@@ -14,7 +14,7 @@ export default function OosPipeline({ me, meta, go }) {
     const [adding, setAdding] = useState(false);
     const load = useCallback(() => oos.titles(status).then(setRows).catch((e) => { toast.error(errText(e)); setRows([]); }), [status]);
     useEffect(() => { load(); }, [load]);
-    const canStart = me.superadmin || me.areas?.editorial === "update" || me.areas?.management === "update";
+    const canStart = canDo(me, "proposal") || canDo(me, "review") || canDo(me, "management");
 
     const shown = useMemo(() => {
         const t = q.trim().toLowerCase();
@@ -66,6 +66,19 @@ export default function OosPipeline({ me, meta, go }) {
                         // Red: a title here is past its due date (a missed step).
                         // Yellow: titles are at this step, on time. Green: titles
                         // have finished it and none is waiting here. Grey: none yet.
+                        // Hidden for this person: "Restricted" — the step stays in the list
+                        // (numbering is the same for everyone) but shows nothing about it.
+                        if (!canDo(me, s.key, "view")) {
+                            return (
+                                <li key={s.key} data-testid={`oos-step-${s.key}`} data-tone="restricted">
+                                    <div className="flex items-center gap-2 px-2 py-2 border-l-4 border-l-[#E5E7EB] bg-[#F3F4F6]">
+                                        <span className="w-7 h-7 shrink-0 rounded-full text-[12px] flex items-center justify-center bg-[#E5E7EB] text-[#6B7280]" aria-hidden="true">{i + 1}</span>
+                                        <span className="flex-1 text-sm text-[#6B7280]">{s.label}</span>
+                                        <span className="text-xs text-[#6B7280] inline-flex items-center gap-1"><Lock size={12} />Restricted</span>
+                                    </div>
+                                </li>
+                            );
+                        }
                         const tone = late ? STEP.late : list.length ? STEP.now : done ? STEP.done : STEP.none;
                         const bits = [done && `${done} done`, (list.length - late) > 0 && `${list.length - late} in progress`, late && `${late} late`].filter(Boolean);
                         return (

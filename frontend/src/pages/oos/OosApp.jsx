@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ListChecks, KanbanSquare, Truck, Printer, Settings2, BarChart3 } from "lucide-react";
 import NoIndex from "../../components/NoIndex";
 import { useAuth } from "../../context/AuthContext";
-import { oos } from "../../lib/oos";
+import { oos, canDo } from "../../lib/oos";
 import { formatApiError } from "../../lib/api";
 import OosTasks from "./OosTasks";
 import OosPipeline from "./OosPipeline";
@@ -21,7 +21,7 @@ import OosReports from "./OosReports";
  * and the open title live in the URL (?v=…&t=…) so the phone's back button
  * goes back a screen instead of leaving OOS.
  *
- * What a person SEES follows what the server allows (/oos/me areas); every
+ * What a person SEES follows what the server allows (/oos/me sections); every
  * endpoint checks again, so hiding a tab here is convenience only.
  */
 export default function OosApp() {
@@ -63,14 +63,15 @@ export default function OosApp() {
     }
     if (!me || !meta) return <div className="py-32 text-center font-mono text-xs text-[#4B5563]">Loading…</div>;
 
-    const a = me.areas || {};
-    const seesDispatch = ["sales", "fulfilment", "management"].some((k) => a[k] && a[k] !== "none");
-    const seesReports = me.superadmin || ["view", "update"].includes(a.management);
+    const sees = (k) => canDo(me, k, "view");
+    const seesDispatch = ["sales", "fulfilment", "management"].some(sees);
+    const seesReprints = sees("reprints");
+    const seesReports = sees("reports");
     const tabs = [
         ["tasks", "My tasks", ListChecks],
         ["pipeline", "Pipeline", KanbanSquare],
         ...(seesDispatch ? [["dispatch", "Dispatch", Truck]] : []),
-        ["reprints", "Reprints", Printer],
+        ...(seesReprints ? [["reprints", "Reprints", Printer]] : []),
         ...(seesReports ? [["reports", "Reports", BarChart3]] : []),
         ...(me.superadmin ? [["settings", "Settings", Settings2]] : []),
     ];
@@ -109,10 +110,10 @@ export default function OosApp() {
                 {titleId ? <OosTitle id={titleId} {...shared} />
                     : view === "pipeline" ? <OosPipeline {...shared} />
                     : view === "dispatch" && seesDispatch ? <OosDispatch {...shared} />
-                    : view === "reprints" ? <OosReprints {...shared} />
+                    : view === "reprints" && seesReprints ? <OosReprints {...shared} />
                     : view === "reports" && seesReports ? <OosReports {...shared} />
                     : view === "settings" && me.superadmin ? <OosSettings {...shared} />
-                    : <OosTasks {...shared} />}
+                    : <OosTasks {...shared} taskId={params.get("task")} />}
             </main>
 
             {/* Phone: bottom tab bar, within thumb reach. */}

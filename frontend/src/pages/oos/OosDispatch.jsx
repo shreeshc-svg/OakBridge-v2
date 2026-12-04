@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Plus, Trash2, X } from "lucide-react";
-import { oos, fmtDate } from "../../lib/oos";
+import { oos, fmtDate, canDo } from "../../lib/oos";
 import { BookPicker, Empty, Label, PersonSelect, Sheet, btnGhost, btnPrimary, card, errText, input } from "./OosBits";
 
 /* Dispatch requests raised by Sales. B2B / bulk and website requests move
@@ -21,7 +21,7 @@ export default function OosDispatch({ me, meta, people }) {
     const [adding, setAdding] = useState(false);
     const load = useCallback(() => oos.dispatch(status).then(setRows).catch((e) => { toast.error(errText(e)); setRows([]); }), [status]);
     useEffect(() => { load(); }, [load]);
-    const can = (area) => me.superadmin || me.areas?.[area] === "update";
+    const can = (k) => canDo(me, k);
     const shown = (rows || []).filter((r) => !channel || r.channel === channel);
 
     const move = async (r, to) => {

@@ -101,13 +101,25 @@ _mod("features", APP_NAME="oakbridge", put_object=lambda p, d, t: STORED.__setit
 import oos_core as core  # noqa: E402
 import oos  # noqa: E402
 
+
+def AB(areas):
+    """Access given the old per-area way, saved as per-section access."""
+    return oos.AccessBody(sections={k: v for k, v in core.sections_of({"areas": areas}).items() if v != "none"})
+
 T = date(2026, 12, 4)
 
 print("-- core: access and visibility --")
 acc = {"areas": {"editorial": "update", "sales": "view"}}
-check(core.can(acc, "editorial", "update") and core.can(acc, "sales", "view") and not core.can(acc, "sales", "update"), "levels: update ⊇ view")
-check(not core.can(acc, "contracts", "view") and core.can(None, "contracts", "update", superadmin=True), "no access by default; super admin everything")
-check(core.clean_areas({"editorial": "update", "hacker": "update", "sales": "admin", "design": "none"}) == {"editorial": "update"}, "unknown areas / levels dropped")
+check(core.can(acc, "proposal", "update") and core.can(acc, "editorial", "update") and core.can(acc, "sales", "view")
+      and not core.can(acc, "sales", "update"), "old per-area access read per stage (editorial → stages 1, 2, 3, 5)")
+check(not core.can(acc, "agreements", "view") and not core.can(acc, "design", "view") and core.can(None, "agreements", "update", superadmin=True),
+      "no access by default; super admin everything")
+check(core.clean_sections({"proposal": "update", "hacker": "update", "sales": "admin", "design": "none", "create_tasks": "view"}) == {"proposal": "update"},
+      "unknown sections / levels dropped; create tasks is on/off")
+sec = {"sections": {"proposal": "view", "press": "update"}}
+check(core.level(sec, "press") == "update" and core.level(sec, "review") == "none", "per-section levels")
+r = core.restrict({"proposal": {"status": "done", "fields": {"x": 1}}, "review": {"status": "active", "assignee_id": "e9", "due": "2026-12-01"}}, sec, False)
+check(r["review"] == {"status": "active", "restricted": True} and r["proposal"]["fields"] == {"x": 1}, "Hidden stage: status only, marked restricted")
 emp = PEOPLE["e1"]
 check(not core.member("hidden", False, emp, acc, ["e1"]) and core.member("hidden", True, None, None, []), "hidden: super admins only")
 check(core.member("trial", False, emp, acc, ["e1"]) and not core.member("trial", False, emp, acc, []), "trial: testers only")
@@ -160,9 +172,9 @@ async def run():
     print("-- api: visibility --")
     sa = await ctx("sa", "superadmin")
     check(sa.member and sa.settings["mode"] == "hidden", "default mode hidden; super admin still in")
-    await oos.access_put("e1", oos.AccessBody(areas={"editorial": "update", "production": "update", "catalogue": "update", "warehouse": "update"}), sa)
-    await oos.access_put("e2", oos.AccessBody(areas={"management": "update", "contracts": "update", "sales": "update", "fulfilment": "update"}), sa)
-    await oos.access_put("e3", oos.AccessBody(areas={"sales": "update"}), sa)
+    await oos.access_put("e1", AB({"editorial": "update", "production": "update", "catalogue": "update", "warehouse": "update"}), sa)
+    await oos.access_put("e2", AB({"management": "update", "contracts": "update", "sales": "update", "fulfilment": "update"}), sa)
+    await oos.access_put("e3", AB({"sales": "update"}), sa)
     ravi = await ctx("u1")
     check(not ravi.member, "hidden: an employee with access still can't open OOS")
     await oos.settings_put(oos.SettingsBody(mode="trial", testers=["e1", "e2", "e4"]), sa)
@@ -204,15 +216,24 @@ async def run():
     await oos.agreement_upload(tid, F(), pankaj)
     path = next(p for p in STORED if "/contracts/" in p)
     check(path.startswith("oakbridge/contracts/"), "agreement stored under the private contracts/ path")
-    view_r = (await oos.titles_get(tid, ravi))["title"]["stages"]["agreement"]["fields"]["agreement_file"]
+    view_r = (await oos.titles_get(tid, ravi))["title"]["stages"]["agreement"]
     view_p = (await oos.titles_get(tid, pankaj))["title"]["stages"]["agreement"]["fields"]["agreement_file"]
-    check(view_r == {"present": True} and view_p.get("path") == path, "file details hidden from people without Contracts access")
+    check(view_r == {"status": "active", "restricted": True} and view_p.get("path") == path,
+          "agreement stage Restricted for someone without access to it; full details for Agreements access")
+    ev_r = (await oos.titles_get(tid, ravi))["events"]
+    check(not any("agreement uploaded" in e["text"] for e in ev_r), "…and its timeline lines are hidden from them too")
+    # Agreement stage visible but no Agreements (file) access: file shows only as present.
+    await oos.access_put("e1", oos.AccessBody(sections={**{k: v for k, v in core.sections_of({"areas": {"editorial": "update", "production": "update",
+                         "catalogue": "update", "warehouse": "update"}}).items() if v != "none"}, "agreement": "view"}), sa)
+    ravi = await ctx("u1")
+    check((await oos.titles_get(tid, ravi))["title"]["stages"]["agreement"]["fields"]["agreement_file"] == {"present": True},
+          "stage visible without Agreements access: file shows only as on file")
     await expect(oos.agreement_get(tid, ravi), 403, "only Contracts access opens the agreement")
     check((await oos.agreement_get(tid, pankaj))["media_type"] == "application/pdf", "Contracts access opens it")
     await oos.stage_patch(tid, "agreement", oos.StagePatch(fields={"signed_on": "2026-12-03"}), pankaj)
     await oos.stage_done(tid, "agreement", pankaj)
     await expect(oos.stage_patch(tid, "editorial", oos.StagePatch(checks=[0]), pankaj), 403, "contracts person can't tick editorial")
-    await oos.access_put("e1", oos.AccessBody(areas={"editorial": "update", "production": "update", "catalogue": "update",
+    await oos.access_put("e1", AB({"editorial": "update", "production": "update", "catalogue": "update",
                                                      "warehouse": "update", "design": "update"}), sa)
     ravi = await ctx("u1")
     for k in ("editorial", "design", "print_files"):
@@ -310,7 +331,7 @@ async def run_r2():
 
     print("-- R2: API --")
     sa = await ctx("sa", "superadmin")
-    await oos.access_put("e1", oos.AccessBody(areas={"editorial": "update", "production": "update", "catalogue": "update",
+    await oos.access_put("e1", AB({"editorial": "update", "production": "update", "catalogue": "update",
                                                      "warehouse": "update", "design": "update"}), sa)
     ravi = await ctx("u1")
     await db.submissions.insert_one({"id": "s1", "name": "Dr K Rao", "email": "rao@x", "phone": "+91-555-0100", "working_title": "Arbitration Today",
@@ -431,8 +452,77 @@ async def run_r3():
     await expect(oos.settings_put(oos.SettingsBody(escalate_after=0), sa), 400, "escalate-after must be 1–30")
     await expect(oos.daily_preview(ravi), 403, "preview: super admin only")
 
+
+
+async def run_r4():
+    print("-- sections, tasks, emails --")
+    sa = await ctx("sa", "superadmin")
+    await oos.settings_put(oos.SettingsBody(mode="live", notify=True), sa)
+    MAILS.clear()
+    await db.oos_notices.delete_many({})
+    # Priya: sees only Proposal + Review, can update Review; nothing else.
+    await oos.access_put("e3", oos.AccessBody(sections={"proposal": "view", "review": "update"}, notify="now"), sa)
+    check(MAILS and MAILS[-1][0] == "priya@x" and "access changed" in MAILS[-1][1], "access change emailed (super admin chose: now)")
+    priya = await ctx("u3")
+    t = await oos.titles_create(oos.TitleBody(title="Section test"), sa)
+    await db.oos_titles.update_one({"id": t["id"]}, {"$set": {"current": "design", "stages.proposal.status": "done", "stages.design.status": "active",
+                                                              "stages.design.assignee_id": "e1", "stages.design.due": "2026-11-01"}})
+    rows = await oos.titles_list("active", priya)
+    me_row = next(r for r in rows if r["id"] == t["id"])
+    check(me_row["assignee"] == "" and me_row["due"] is None, "Pipeline: title at a Hidden stage shows no who / when")
+    tt = (await oos.titles_get(t["id"], priya))["title"]
+    check(tt["stages"]["design"] == {"status": "active", "restricted": True} and "fields" in tt["stages"]["review"], "title page: Design restricted, Review visible")
+    check(tt["gate"] == {}, "no checklist / gate shown for a Hidden current stage")
+    alltasks = await oos._task_rows(sa, "all")
+    check(any(r["id"] == t["id"] for r in alltasks["tasks"]), "super admin sees the Design task")
+    await expect(oos.stage_patch(t["id"], "design", oos.StagePatch(checks=[0]), priya), 403, "can't update a Hidden stage")
+    await expect(oos.titles_create(oos.TitleBody(title="Nope"), priya), 403, "Proposal view only → can't start titles")
+    await expect(oos.reports(priya), 403, "no Reports section → no reports")
+
+    print("-- tasks made by people --")
+    ravi = await ctx("u1")
+    await expect(oos.todo_create(oos.TodoBody(what="Call printer", assignee_id="e3"), ravi), 403, "no Create tasks access → can't create")
+    await oos.access_put("e2", oos.AccessBody(sections={"management": "update", "create_tasks": "update", "sales": "update"}, notify="none"), sa)
+    pankaj = await ctx("u2")
+    MAILS.clear()
+    d = await oos.todo_create(oos.TodoBody(what="Chase the ISBN agency", assignee_id="e3", due="2026-11-30", priority="urgent"), pankaj)
+    check(MAILS and MAILS[-1][0] == "priya@x" and "URGENT" in MAILS[-1][1], "urgent task: emailed straight away")
+    MAILS.clear()
+    d2 = await oos.todo_create(oos.TodoBody(what="Update the catalogue sheet", assignee_id="e3", notify="digest"), pankaj)
+    check(MAILS == [] and await db.oos_notices.find_one({"to": "e3", "when": "digest", "sent_at": None}), "normal task: queued for the 10 am mail")
+    await oos.todo_create(oos.TodoBody(what="No email for this", assignee_id="e3", notify="none"), pankaj)
+    check(MAILS == [], "“Don't email” respected")
+    await expect(oos.todo_create(oos.TodoBody(what="x", assignee_id="e3"), pankaj), 400, "needs a real description")
+    await expect(oos.todo_create(oos.TodoBody(what="For a leaver", assignee_id="e4"), pankaj), 403, "can't assign to someone who left")
+    mine = await oos._task_rows(priya, "mine")
+    ids = [r["id"] for r in mine["tasks"]]
+    check(d["id"] in ids and d2["id"] in ids and mine["tasks"][0]["id"] == d["id"], "tasks on Priya's My tasks, overdue urgent first")
+    await expect(oos.todo_patch(d["id"], oos.TodoPatch(what="Changed by assignee"), priya), 403, "assignee can't rewrite the task")
+    await expect(oos.todo_get(d["id"], ravi), 403, "others can't see someone's task")
+    MAILS.clear()
+    await oos.todo_done(d["id"], priya)
+    check(MAILS == [] and await db.oos_notices.find_one({"to": "e2", "subject": {"$regex": "done"}}), "done → creator told in the 10 am mail")
+    await expect(oos.todo_done(d["id"], priya), 409, "can't finish twice")
+    await expect(oos.todo_delete(d2["id"], pankaj), 403, "only super admin deletes")
+
+    print("-- 10 am mail with updates --")
+    await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"last_daily": None}})
+    pv = await oos.daily_preview(sa)
+    pr = next(x for x in pv["digest"] if x["email"] == "priya@x")
+    check(any("Update the catalogue sheet" in u for u in pr["updates"]), "preview shows queued updates per person")
+    MAILS.clear()
+    await oos.daily()
+    check(any(m[0] == "priya@x" for m in MAILS) and any(m[0] == "pankaj@x" for m in MAILS), "10 am mail sent with tasks and updates")
+    check(await db.oos_notices.find_one({"when": "digest", "sent_at": None, "to": {"$in": ["e2", "e3"]}}) is None, "queued updates marked sent (not repeated)")
+    await oos.settings_put(oos.SettingsBody(notify=False), sa)
+    pankaj = await ctx("u2")   # a new request reads the new setting
+    MAILS.clear()
+    await oos.todo_create(oos.TodoBody(what="Emails switched off", assignee_id="e3", priority="urgent"), pankaj)
+    check(MAILS == [], "Settings → emails off: nothing sent")
+
 asyncio.run(run())
 asyncio.run(run_r2())
 asyncio.run(run_r3())
+asyncio.run(run_r4())
 print(f"\n{failed} FAILED" if failed else "\nALL PASSED")
 sys.exit(1 if failed else 0)

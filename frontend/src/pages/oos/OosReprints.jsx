@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Plus, Printer, Trash2 } from "lucide-react";
-import { oos, fmtDate } from "../../lib/oos";
+import { oos, fmtDate, canDo } from "../../lib/oos";
 import { BookPicker, Empty, Label, Sheet, btnGhost, btnPrimary, card, errText, input } from "./OosBits";
 
 /* Reprint notices: "gone for reprint" / "not reprinting" — a notification for
@@ -13,7 +13,7 @@ export default function OosReprints({ me }) {
     const [adding, setAdding] = useState(false);
     const load = useCallback(() => oos.reprints().then(setData).catch((e) => { toast.error(errText(e)); setData({ open: [], closed: [] }); }), []);
     useEffect(() => { load(); }, [load]);
-    const canRaise = me.superadmin || me.areas?.production === "update" || me.areas?.management === "update";
+    const canRaise = canDo(me, "reprints") || canDo(me, "management");
     const close = async (r) => { try { await oos.closeReprint(r.id); load(); } catch (e) { toast.error(errText(e)); } };
     const del = async (r) => {
         if (!window.confirm("Delete this notice? It's hidden from everyone (kept in the records).")) return;

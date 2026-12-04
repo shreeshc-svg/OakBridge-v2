@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Mail, Clock, BellOff, X } from "lucide-react";
 import { oos, URGENCY, fmtDate, daysLate } from "../../lib/oos";
 import { formatApiError } from "../../lib/api";
 
@@ -104,3 +104,33 @@ export function Empty({ children }) {
 }
 
 export const errText = formatApiError;
+
+/**
+ * The "how should we tell them?" pop-up (Dec 2026). Shown before an
+ * assignment, a due-date change, a new task or an access change reaches
+ * someone: email now (urgent), put it in their 10 am mail, or don't email.
+ *   const [ask, notifyUi] = useNotifyAsk();
+ *   const when = await ask({ name: "Ravi", urgent: false });   // null = cancelled
+ *   …render {notifyUi} somewhere in the component.
+ */
+export function useNotifyAsk() {
+    const [q, setQ] = useState(null);
+    const resolver = useRef(null);
+    const ask = useCallback((opts) => new Promise((resolve) => { resolver.current = resolve; setQ(opts || {}); }), []);
+    const done = (v) => { setQ(null); const r = resolver.current; resolver.current = null; if (r) r(v); };
+    const ui = q ? (
+        <Sheet title={`Tell ${q.name || "them"}?`} onClose={() => done(null)}>
+            <p className="text-sm text-[#4B5563]">{q.what || "They'll get an email about this."}</p>
+            {[["now", Mail, "Email now", "Urgent — they get it straight away."],
+              ["digest", Clock, "In the 10 am mail", "Bundled with their tasks tomorrow morning (or today, if before 10)."],
+              ["none", BellOff, "Don't email", "They'll still see it in OOS."]].map(([k, I, l, d]) => (
+                <button key={k} type="button" onClick={() => done(k)} data-testid={`notify-${k}`}
+                    className={`w-full text-left flex items-start gap-3 p-3 border min-h-[60px] ${(q.urgent ? "now" : "digest") === k ? "border-[#002B5C] bg-[#EEF2F7]" : "border-[#CBD5E1] bg-white"}`}>
+                    <I size={18} className="mt-0.5 text-[#002B5C] shrink-0" aria-hidden="true" />
+                    <span className="text-sm"><b className="font-medium text-[#002B5C]">{l}</b><span className="block text-xs text-[#6B7280]">{d}</span></span>
+                </button>
+            ))}
+        </Sheet>
+    ) : null;
+    return [ask, ui];
+}

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ChevronRight, EyeOff, FlaskConical, Rocket } from "lucide-react";
+import { ChevronRight, EyeOff, FlaskConical, Lock, Rocket } from "lucide-react";
 import { oos } from "../../lib/oos";
-import { Label, PersonSelect, Sheet, btnGhost, btnPrimary, card, errText, input } from "./OosBits";
+import { Label, PersonSelect, Sheet, btnGhost, btnPrimary, card, errText, input, useNotifyAsk } from "./OosBits";
 
 /* Super admin only (the server checks too): who sees OOS (hidden → trial →
    live), who may see / update which area, and each stage's target days and
@@ -68,18 +68,24 @@ export default function OosSettings({ meta, reloadMe }) {
 
             <section className="space-y-2">
                 <h2 className="text-sm font-medium text-[#002B5C]">Access by person</h2>
-                <p className="text-xs text-[#6B7280]">View = can see; Update = can change. Only super admins can delete. Contracts = can open signed agreements.</p>
+                <p className="text-xs text-[#6B7280]">For each pipeline stage and section: Hidden = shows as “Restricted”, View = can see, Update = can change. Only super admins can delete.</p>
                 <ul className={`${card} divide-y divide-[#E5E7EB]`}>
                     {people.map((p) => {
-                        const areas = Object.entries(p.areas || {}).filter(([, v]) => v !== "none");
+                        const sec = p.sections || {};
+                        const stageKeys = meta.stages.map((x) => x.key);
+                        const nUpd = stageKeys.filter((k) => sec[k] === "update").length;
+                        const nView = stageKeys.filter((k) => sec[k] === "view").length;
+                        const others = Object.entries(sec).filter(([k, v]) => !stageKeys.includes(k) && v !== "none");
                         return (
                             <li key={p.id}>
                                 <button type="button" onClick={() => setEdit(p)} className="w-full text-left flex items-center gap-3 px-3 py-3 min-h-[56px] hover:bg-[#F8FAFC]">
                                     <div className="flex-1 min-w-0">
                                         <div className="text-sm text-[#002B5C]">{p.name}{p.tester && <span className="ml-2 text-[10px] uppercase tracking-wider text-[#8A5A00]">Tester</span>}</div>
                                         <div className="flex flex-wrap gap-1 mt-1">
-                                            {areas.length ? areas.map(([a, v]) => <span key={a} className={`text-[11px] px-1.5 py-0.5 rounded ${LEVEL_TONE[v]}`}>{meta.areas[a]} · {v}</span>)
-                                                : <span className="text-xs text-[#9CA3AF]">No access</span>}
+                                            {nUpd + nView + others.length === 0 ? <span className="text-xs text-[#9CA3AF]">No access</span> : <>
+                                                {(nUpd + nView) > 0 && <span className="text-[11px] px-1.5 py-0.5 rounded bg-[#EEF2F7] text-[#334155]">Stages: {nUpd} update · {nView} view · {13 - nUpd - nView} hidden</span>}
+                                                {others.map(([a, v]) => <span key={a} className={`text-[11px] px-1.5 py-0.5 rounded ${LEVEL_TONE[v]}`}>{(meta.sections[a] || a).split(" (")[0]} · {v}</span>)}
+                                            </>}
                                         </div>
                                     </div>
                                     <ChevronRight size={18} className="text-[#9CA3AF]" aria-hidden="true" />
@@ -100,27 +106,47 @@ export default function OosSettings({ meta, reloadMe }) {
     );
 }
 
+const LEVEL_LABEL = { none: "Hidden", view: "View", update: "Update" };
+
 function AccessSheet({ p, meta, onClose, onSaved }) {
-    const [areas, setAreas] = useState({ ...(p.areas || {}) });
+    const [sec, setSec] = useState({ ...(p.sections || {}) });
     const [busy, setBusy] = useState(false);
+    const [ask, notifyUi] = useNotifyAsk();
+    const stageKeys = meta.stages.map((x) => x.key);
+    const otherKeys = Object.keys(meta.sections).filter((k) => !stageKeys.includes(k));
+    const setAllStages = (v) => setSec((x) => ({ ...x, ...Object.fromEntries(stageKeys.map((k) => [k, v])) }));
     const save = async () => {
+        const notify = await ask({ name: p.name, what: "They'll be told their OOS access changed (which sections)." });
+        if (notify === null) return;
         setBusy(true);
-        try { await oos.setAccess(p.id, areas); toast.success(`Access saved for ${p.name}.`); onSaved(); } catch (e) { toast.error(errText(e)); } finally { setBusy(false); }
+        try { await oos.setAccess(p.id, sec, notify); toast.success(`Access saved for ${p.name}.`); onSaved(); } catch (e) { toast.error(errText(e)); } finally { setBusy(false); }
     };
+    const Row = ({ k, label, onOff }) => (
+        <div>
+            <Label>{label}</Label>
+            <div className={`grid ${onOff ? "grid-cols-2" : "grid-cols-3"} border border-[#CBD5E1]`} role="radiogroup" aria-label={label}>
+                {(onOff ? ["none", "update"] : ["none", "view", "update"]).map((v) => (
+                    <button key={v} type="button" role="radio" aria-checked={(sec[k] || "none") === v} onClick={() => setSec({ ...sec, [k]: v })}
+                        className={`min-h-[44px] text-sm ${(sec[k] || "none") === v ? (v === "none" ? "bg-[#6B7280] text-white" : "bg-[#002B5C] text-white") : "bg-white text-[#002B5C]"}`}>
+                        {onOff ? (v === "none" ? "No" : "Yes") : LEVEL_LABEL[v]}
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
     return (
         <Sheet title={p.name} onClose={onClose}
             footer={<><button type="button" onClick={onClose} className={`${btnGhost} flex-1`}>Cancel</button><button type="button" disabled={busy} onClick={save} className={`${btnPrimary} flex-1`}>Save</button></>}>
-            {Object.entries(meta.areas).map(([a, l]) => (
-                <div key={a}>
-                    <Label>{l}</Label>
-                    <div className="grid grid-cols-3 border border-[#CBD5E1]" role="radiogroup" aria-label={l}>
-                        {["none", "view", "update"].map((v) => (
-                            <button key={v} type="button" role="radio" aria-checked={(areas[a] || "none") === v} onClick={() => setAreas({ ...areas, [a]: v })}
-                                className={`min-h-[44px] text-sm capitalize ${(areas[a] || "none") === v ? "bg-[#002B5C] text-white" : "bg-white text-[#002B5C]"}`}>{v}</button>
-                        ))}
-                    </div>
-                </div>
-            ))}
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-medium text-[#002B5C]">Pipeline stages</span>
+                <span className="text-xs text-[#6B7280]">all at once:</span>
+                {["none", "view", "update"].map((v) => <button key={v} type="button" onClick={() => setAllStages(v)} className="border border-[#CBD5E1] px-2.5 min-h-[36px] text-xs">{LEVEL_LABEL[v]}</button>)}
+            </div>
+            {meta.stages.map((st, i) => <Row key={st.key} k={st.key} label={`${i + 1}. ${st.label}`} />)}
+            <div className="text-sm font-medium text-[#002B5C] pt-2 border-t border-[#E5E7EB]">Other sections</div>
+            {otherKeys.map((k) => <Row key={k} k={k} label={meta.sections[k]} onOff={k === "create_tasks"} />)}
+            <p className="text-xs text-[#6B7280] flex items-center gap-1"><Lock size={12} />Hidden stages show as “Restricted” to them — no names, dates or details.</p>
+            {notifyUi}
         </Sheet>
     );
 }
@@ -137,10 +163,10 @@ function Stages({ meta, s, people, onSave }) {
             <ul className={`${card} divide-y divide-[#E5E7EB]`}>
                 {meta.stages.map((st, i) => (
                     <li key={st.key} className="p-3 grid grid-cols-1 sm:grid-cols-[1fr_96px_220px] gap-2 items-center">
-                        <div className="text-sm text-[#002B5C]">{i + 1}. {st.label}<span className="block text-xs text-[#6B7280]">{meta.areas[st.area]}</span></div>
+                        <div className="text-sm text-[#002B5C]">{i + 1}. {st.label}</div>
                         <label className="flex items-center gap-2 sm:block"><span className="text-xs text-[#6B7280] sm:hidden w-24">Target days</span>
                             <input type="number" inputMode="numeric" min="1" max="365" value={rows[st.key]?.days ?? ""} onChange={(e) => set(st.key, "days", e.target.value)} className={input} aria-label={`${st.label} target days`} /></label>
-                        <PersonSelect people={people} area={st.area} value={rows[st.key]?.owner} onChange={(v) => set(st.key, "owner", v)} label={`${st.label} default owner`} />
+                        <PersonSelect people={people} area={st.key} value={rows[st.key]?.owner} onChange={(v) => set(st.key, "owner", v)} label={`${st.label} default owner`} />
                     </li>
                 ))}
             </ul>
@@ -172,7 +198,7 @@ function GoLive({ s, onClose, onDone }) {
     );
 }
 
-/* R3: the 9 am email (each person's overdue + due-today tasks) and escalation
+/* R3: the 10 am email (each person's overdue + due-today tasks) and escalation
    (tasks N+ days late → that person's manager in the HRM, or Management). Hidden
    mode sends nothing; trial mode emails testers only. Preview shows exactly
    who would get what today; "Send me a test" sends it all to you alone. */
@@ -195,9 +221,11 @@ function DailyEmail({ s, save }) {
     );
     return (
         <section className="space-y-2">
-            <h2 className="text-sm font-medium text-[#002B5C]">Daily email (9 am)</h2>
+            <h2 className="text-sm font-medium text-[#002B5C]">Emails</h2>
             <div className={`${card} p-3 space-y-2`}>
-                <Toggle on={s.digest} onChange={(v) => save({ digest: v })} label="Task email" hint="Each person gets their overdue and due-today tasks." />
+                <Toggle on={s.notify} onChange={(v) => save({ notify: v })} label="Updates to each person"
+                    hint="Assignments, new tasks, due-date and access changes. Whoever makes the change picks: email now (urgent), in the 10 am mail, or no email." />
+                <Toggle on={s.digest} onChange={(v) => save({ digest: v })} label="10 am mail" hint="Each person gets their overdue and due-today tasks, plus the updates saved for 10 am." />
                 <Toggle on={s.escalate} onChange={(v) => save({ escalate: v })} label="Escalate late work"
                     hint="Tasks this many days late go to the person's manager (HRM), or to Management if they have none." />
                 {s.escalate && (
@@ -217,8 +245,8 @@ function DailyEmail({ s, save }) {
                     <div className="text-sm space-y-2 border-t border-[#E5E7EB] pt-2">
                         {plan.digest.length === 0 && plan.escalations.length === 0 && <p className="text-[#6B7280]">Nobody would get an email today.</p>}
                         {plan.digest.map((d) => (
-                            <details key={`d-${d.email}`}><summary className="cursor-pointer min-h-[36px]">{d.name} — {d.tasks.length} task(s)</summary>
-                                <ul className="pl-5 list-disc text-xs text-[#4B5563]">{d.tasks.map((t) => <li key={t}>{t}</li>)}</ul></details>
+                            <details key={`d-${d.email}`}><summary className="cursor-pointer min-h-[36px]">{d.name} — {d.tasks.length} task(s){d.updates?.length ? `, ${d.updates.length} update(s)` : ""}</summary>
+                                <ul className="pl-5 list-disc text-xs text-[#4B5563]">{d.tasks.map((t) => <li key={t}>{t}</li>)}{(d.updates || []).map((u) => <li key={u} className="text-[#0B4A8B]">{u}</li>)}</ul></details>
                         ))}
                         {plan.escalations.map((d) => (
                             <details key={`e-${d.email}`}><summary className="cursor-pointer min-h-[36px] text-[#A61B1B]">Escalation to {d.name} — {d.tasks.length}</summary>

@@ -83,6 +83,11 @@ STAGES = [
                 {"key": "kindle_asin", "label": "Kindle ASIN", "type": "text", "req": False}]},
 ]
 STAGE = {s["key"]: s for s in STAGES}
+# Everything a super admin grants per person (Dec 2026). Stages first, in order.
+SECTIONS = {**{s["key"]: s["label"] for s in STAGES},
+            "agreements": "Agreements (signed PDFs)", "sales": "Dispatch: Sales (raise requests)",
+            "fulfilment": "Dispatch: Fulfilment (pack, dispatch)", "management": "Management (approve, stop titles, everyone's tasks)",
+            "reprints": "Reprint notices", "reports": "Reports", "create_tasks": "Create and assign tasks"}
 ORDER = [s["key"] for s in STAGES]
 
 TYPES = {
@@ -98,24 +103,66 @@ ISBN_RE = re.compile(r"^(97[89])?\d{9}[\dX]$")
 
 
 # --------------------------------------------------------------- access ---
-def level(access: Optional[dict], area: str, superadmin: bool = False) -> str:
+def sections_of(access: Optional[dict]) -> dict:
+    """{section: level} for one person (Dec 2026: per SECTION, not per area).
+
+    A section is one of the 13 pipeline stages, or Agreements, Sales,
+    Fulfilment, Management, Reprints, Reports, Create tasks. "none" shows as
+    Hidden: that stage is "Restricted" for them everywhere.
+
+    Access saved before sections existed (per area) is read through the old
+    area of each stage, so nobody loses or gains anything at the switch."""
+    a = access or {}
+    if isinstance(a.get("sections"), dict):
+        sec = a["sections"]
+        return {k: (sec.get(k) if sec.get(k) in LEVELS else "none") for k in SECTIONS}
+    areas = a.get("areas") or {}
+    lv = (lambda k: areas.get(k) if areas.get(k) in LEVELS else "none")
+    out = {s["key"]: lv(s["area"]) for s in STAGES}
+    out.update({"agreements": lv("contracts"), "sales": lv("sales"), "fulfilment": lv("fulfilment"), "management": lv("management"),
+                "reports": lv("management"),
+                "reprints": "update" if "update" in (lv("production"), lv("management")) else ("view" if any(v != "none" for v in areas.values()) else "none"),
+                "create_tasks": "update" if lv("management") == "update" else "none"})
+    return out
+
+
+def level(access: Optional[dict], key: str, superadmin: bool = False) -> str:
     if superadmin:
         return "update"
-    v = ((access or {}).get("areas") or {}).get(area, "none")
-    return v if v in LEVELS else "none"
+    return sections_of(access).get(key, "none")
 
 
-def can(access: Optional[dict], area: str, need: str, superadmin: bool = False) -> bool:
-    return LEVELS.index(level(access, area, superadmin)) >= LEVELS.index(need)
+def can(access: Optional[dict], key: str, need: str, superadmin: bool = False) -> bool:
+    return LEVELS.index(level(access, key, superadmin)) >= LEVELS.index(need)
 
 
 def has_any(access: Optional[dict]) -> bool:
-    return any(v in ("view", "update") for v in ((access or {}).get("areas") or {}).values())
+    return any(v in ("view", "update") for v in sections_of(access).values())
+
+
+def clean_sections(sections: dict) -> dict:
+    """Only known sections and levels; anything else is dropped (never trusted).
+    Create tasks is on/off: view means nothing there, so it becomes none."""
+    out = {k: v for k, v in (sections or {}).items() if k in SECTIONS and v in LEVELS and v != "none"}
+    if out.get("create_tasks") == "view":
+        out.pop("create_tasks")
+    return out
 
 
 def clean_areas(areas: dict) -> dict:
-    """Only known areas and levels; anything else is dropped (never trusted)."""
+    """Legacy (per-area) access, kept for old records; new saves use sections."""
     return {a: v for a, v in (areas or {}).items() if a in AREAS and v in LEVELS and v != "none"}
+
+
+def restrict(stages: dict, access: Optional[dict], superadmin: bool) -> dict:
+    """A title's stages as this person may see them: a Hidden stage keeps only
+    its status (so the 13-step bar still reads right) and is marked restricted
+    — no assignee, dates, checklist or details."""
+    if superadmin:
+        return stages
+    sec = sections_of(access)
+    return {k: (v if sec.get(k, "none") != "none" else {"status": (v or {}).get("status"), "restricted": True})
+            for k, v in (stages or {}).items()}
 
 
 def member(mode: str, superadmin: bool, employee: Optional[dict], access: Optional[dict], testers: list) -> bool:
@@ -274,7 +321,7 @@ def tasks_from(titles: list, today: date) -> list:
             continue
         rec = t["stages"].get(t["current"]) or {}
         out.append({"kind": "stage", "id": t["id"], "title": t["title"], "type": t.get("type"),
-                    "stage": t["current"], "stage_label": STAGE[t["current"]]["label"], "area": STAGE[t["current"]]["area"],
+                    "stage": t["current"], "stage_label": STAGE[t["current"]]["label"], "area": t["current"],   # area = the permission key (the stage itself)
                     "assignee_id": rec.get("assignee_id"), "due": rec.get("due"), "urgency": urgency(rec.get("due"), today)})
     return out
 
@@ -380,7 +427,7 @@ def days_between(a: Optional[str], b: date) -> Optional[int]:
 
 
 def digests(rows: list, people: dict, may_email) -> dict:
-    """{employee id: [tasks overdue or due today]} for the 9 am email — only
+    """{employee id: [tasks overdue or due today]} for the 10 am email — only
     people who may receive it (may_email(employee) → bool)."""
     out: dict = {}
     for r in rows:

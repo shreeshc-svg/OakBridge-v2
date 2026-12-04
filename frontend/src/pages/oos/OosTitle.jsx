@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeft, Check, Circle, CircleDot, Lock, MinusCircle, FileUp, FileText } from "lucide-react";
-import { oos, fmtDate } from "../../lib/oos";
-import { BookPicker, Due, Label, PersonSelect, btnGhost, btnPrimary, card, errText, input } from "./OosBits";
+import { oos, fmtDate, canDo } from "../../lib/oos";
+import { BookPicker, Due, Label, PersonSelect, btnGhost, btnPrimary, card, errText, input, useNotifyAsk } from "./OosBits";
 
 /* One title: where it is in the 13 stages, the current stage's checklist and
    details (the "gate"), every stage's record, and the timeline. Phone first:
@@ -14,7 +14,7 @@ export default function OosTitle({ id, me, meta, people, go, reloadMe }) {
     if (!data) return <p className="text-sm text-[#6B7280]">Loading…</p>;
     const t = data.title;
     const S = Object.fromEntries(meta.stages.map((s) => [s.key, s]));
-    const can = (area, need = "update") => me.superadmin || (need === "view" ? ["view", "update"] : ["update"]).includes(me.areas?.[area]);
+    const can = (key, need = "update") => canDo(me, key, need);
     const cur = t.current && t.status === "active" ? S[t.current] : null;
     const idx = cur ? meta.stages.findIndex((s) => s.key === cur.key) : -1;
     const refresh = (d) => { if (d?.title) setData(d); else load(); reloadMe(); };
@@ -44,15 +44,20 @@ export default function OosTitle({ id, me, meta, people, go, reloadMe }) {
                 <div className="p-3 border bg-[#EEF6FF] border-[#B9D6F5] text-sm text-[#0B3A6B] space-y-2" data-testid="oos-edition-alert">
                     <div><b>Send the new-edition alert.</b> This edition is available — tell the people who wished for or bought {t.previous_title || "the old edition"}.</div>
                     <div className="flex flex-wrap gap-2">
-                        {(can("catalogue") || can("management")) && <a href="/admin/marketing/wishlists" className={btnGhost}>Open Wishlists (send alert)</a>}
-                        {(can("catalogue") || can("management")) && (
+                        {(can("available") || can("management")) && <a href="/admin/marketing/wishlists" className={btnGhost}>Open Wishlists (send alert)</a>}
+                        {(can("available") || can("management")) && (
                             <button type="button" className={btnPrimary} onClick={() => oos.editionAlertDone(t.id).then(() => { toast.success("Marked sent."); load(); }).catch((e) => toast.error(errText(e)))}>Alert sent</button>
                         )}
                     </div>
                 </div>
             )}
 
-            {cur && <CurrentStage t={t} s={cur} gate={data.gate?.[cur.key] || []} book={data.listing_book} me={me} meta={meta} people={people} can={can} onChange={refresh} />}
+            {cur && t.stages[cur.key]?.restricted && (
+                <section className={`${card} p-4 flex items-center gap-3 text-sm text-[#4B5563]`} data-testid="oos-current-restricted">
+                    <Lock size={18} aria-hidden="true" />This title is at <b className="font-medium">{cur.label}</b>, which is restricted for you.
+                </section>
+            )}
+            {cur && !t.stages[cur.key]?.restricted && <CurrentStage t={t} s={cur} gate={data.gate?.[cur.key] || []} book={data.listing_book} me={me} meta={meta} people={people} can={can} onChange={refresh} />}
 
             <section>
                 <h2 className="text-sm font-medium text-[#002B5C] mb-2">All stages</h2>
@@ -70,9 +75,28 @@ export default function OosTitle({ id, me, meta, people, go, reloadMe }) {
 
 function CurrentStage({ t, s, gate, book, me, people, can, onChange }) {
     const rec = t.stages[s.key];
-    const area = s.area;
-    const canEdit = can(area) && (s.key !== "agreement" || can("contracts"));
+    const area = s.key;   // each stage is its own section
+    const canEdit = can(area);
     const canAssign = can(area) || can("management");
+    const [ask, notifyUi] = useNotifyAsk();
+    // Before someone is told about an assignment / new due date: now, 10 am mail, or no email.
+    const tell = async (personId, what) => {
+        const p = (people || []).find((x) => x.id === personId);
+        if (!p || personId === me.employee_id) return "none";
+        return ask({ name: p.name, what });
+    };
+    const assign = async (v) => {
+        if (!v) return act(() => oos.patchStage(t.id, s.key, { clear_assignee: true }), "Unassigned.");
+        const notify = await tell(v, `They're being assigned “${s.label}” for ${t.title}.`);
+        if (notify === null) return null;
+        return act(() => oos.patchStage(t.id, s.key, { assignee_id: v, notify }), "Assigned.");
+    };
+    const setDue = async (due) => {
+        if (!due) return null;
+        const notify = rec.assignee_id ? await tell(rec.assignee_id, `The due date of “${s.label}” moves to ${fmtDate(due)}.`) : "none";
+        if (notify === null) return null;
+        return act(() => oos.patchStage(t.id, s.key, { due, notify }), "Due date changed.");
+    };
     const [checks, setChecks] = useState(rec.checks || []);
     const [fields, setFields] = useState(rec.fields || {});
     const [pick, setPick] = useState(book || null);
@@ -97,7 +121,7 @@ function CurrentStage({ t, s, gate, book, me, people, can, onChange }) {
         <section className={`${card} p-4 space-y-4 border-t-4 !border-t-[#F5B841]`} data-testid="oos-current-stage">
             <div className="flex items-start justify-between gap-3">
                 <div>
-                    <div className="text-xs uppercase tracking-wider text-[#6B7280]">Current stage · {s.area}</div>
+                    <div className="text-xs uppercase tracking-wider text-[#6B7280]">Current stage</div>
                     <h2 className="text-lg font-medium text-[#002B5C]">{s.label}</h2>
                 </div>
                 <Due due={rec.due} urgency={rec.due ? (rec.due < new Date().toISOString().slice(0, 10) ? "overdue" : rec.due === new Date().toISOString().slice(0, 10) ? "today" : "later") : "none"} />
@@ -105,11 +129,11 @@ function CurrentStage({ t, s, gate, book, me, people, can, onChange }) {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div><Label>Assigned to</Label>
-                    {canAssign ? <PersonSelect people={people} area={area} value={rec.assignee_id} onChange={(v) => act(() => oos.patchStage(t.id, s.key, v ? { assignee_id: v } : { clear_assignee: true }), "Assigned.")} />
+                    {canAssign ? <PersonSelect people={people} area={area} value={rec.assignee_id} onChange={assign} />
                         : <div className="text-sm min-h-[44px] flex items-center">{rec.assignee || "Unassigned"}</div>}
                 </div>
                 <label className="block"><Label hint={`target ${s.days} days`}>Due</Label>
-                    {canAssign ? <input type="date" value={rec.due || ""} onChange={(e) => e.target.value && act(() => oos.patchStage(t.id, s.key, { due: e.target.value }), "Due date changed.")} className={input} />
+                    {canAssign ? <input type="date" value={rec.due || ""} onChange={(e) => setDue(e.target.value)} className={input} />
                         : <div className="text-sm min-h-[44px] flex items-center">{fmtDate(rec.due)}</div>}
                 </label>
             </div>
@@ -144,12 +168,13 @@ function CurrentStage({ t, s, gate, book, me, people, can, onChange }) {
                 <div className="grid grid-cols-2 gap-2">
                     <button type="button" disabled={busy || !dirty} onClick={save} className={btnGhost}>Save</button>
                     <button type="button" disabled={busy} onClick={done} className={btnPrimary}><Check size={16} />Mark done</button>
-                    {optional && can("contracts") && (
+                    {optional && can(s.key) && (
                         <button type="button" disabled={busy} onClick={() => window.confirm("Mark the agreement not needed (same terms as the current edition)?") && act(() => oos.stageSkip(t.id, s.key), "Marked not needed.")}
                             className={`${btnGhost} col-span-2`}>Not needed (same terms)</button>
                     )}
                 </div>
-            ) : <p className="text-xs text-[#6B7280]">You can view this stage. Updating it needs update access to {s.area}.</p>}
+            ) : <p className="text-xs text-[#6B7280]">You can view this stage. Updating it needs update access to {s.label}.</p>}
+            {notifyUi}
         </section>
     );
 }
@@ -165,10 +190,10 @@ function FieldInput({ f, t, value, canEdit, can, pick, onPick, onChange, onUploa
         };
         return (
             <div><Label>{f.label}</Label>
-                {has && (can("contracts", "view")
+                {has && (can("agreements", "view")
                     ? <button type="button" onClick={() => oos.openAgreement(t.id).catch((e) => toast.error(errText(e)))} className={`${btnGhost} w-full`}><FileText size={16} />Open {value.name || "agreement"}</button>
-                    : <div className="text-sm flex items-center gap-2 min-h-[44px] text-[#4B5563]"><Lock size={14} />Uploaded — visible to Contracts access only</div>)}
-                {can("contracts") && (
+                    : <div className="text-sm flex items-center gap-2 min-h-[44px] text-[#4B5563]"><Lock size={14} />Uploaded — visible to Agreements access only</div>)}
+                {can("agreements") && (
                     <label className={`${btnGhost} w-full mt-2 cursor-pointer`}><FileUp size={16} />{busy ? "Uploading…" : has ? "Replace PDF" : "Upload signed PDF"}
                         <input type="file" accept="application/pdf" hidden onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} /></label>
                 )}
@@ -202,6 +227,15 @@ function StageRow({ i, s, rec, t, can }) {
     const late = st === "active" && t.status === "active" && rec.due && rec.due < new Date().toISOString().slice(0, 10);
     const color = st === "done" ? "text-[#16A34A]" : late ? "text-[#CC0033]" : st === "active" ? "text-[#B4750F]" : "text-[#9CA3AF]";
     const shown = s.fields.filter((f) => rec.fields?.[f.key] != null && f.type !== "file" && f.type !== "book");
+    if (rec.restricted) {
+        return (
+            <li className="flex items-center gap-3 px-3 min-h-[52px] bg-[#F9FAFB]">
+                <Icon size={18} className={`shrink-0 ${st === "done" ? "text-[#16A34A]" : "text-[#9CA3AF]"}`} aria-hidden="true" />
+                <span className="flex-1 text-sm text-[#6B7280]">{i + 1}. {s.label}</span>
+                <span className="text-xs text-[#6B7280] inline-flex items-center gap-1"><Lock size={12} />Restricted</span>
+            </li>
+        );
+    }
     return (
         <li>
             <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full flex items-center gap-3 px-3 min-h-[52px] text-left">
@@ -214,7 +248,7 @@ function StageRow({ i, s, rec, t, can }) {
                     {rec.done_by && <div>Done by {rec.done_by}</div>}
                     {rec.assignee && <div>Assigned to {rec.assignee}</div>}
                     {shown.map((f) => <div key={f.key}>{f.label}: <b className="font-medium">{f.type === "check" ? (rec.fields[f.key] ? "Yes" : "No") : String(rec.fields[f.key])}</b></div>)}
-                    {s.key === "agreement" && rec.fields?.agreement_file && !can("contracts", "view") && <div className="flex items-center gap-1"><Lock size={12} />Agreement on file</div>}
+                    {s.key === "agreement" && rec.fields?.agreement_file && !can("agreements", "view") && <div className="flex items-center gap-1"><Lock size={12} />Agreement on file</div>}
                 </div>
             )}
         </li>
@@ -223,7 +257,7 @@ function StageRow({ i, s, rec, t, can }) {
 
 function Timeline({ id, events, me, onAdded }) {
     const [text, setText] = useState("");
-    const canNote = me.superadmin || Object.values(me.areas || {}).includes("update");
+    const canNote = me.superadmin || Object.values(me.sections || {}).includes("update");
     const add = async () => {
         if (!text.trim()) return;
         try { await oos.note(id, text.trim()); setText(""); onAdded(); } catch (e) { toast.error(errText(e)); }

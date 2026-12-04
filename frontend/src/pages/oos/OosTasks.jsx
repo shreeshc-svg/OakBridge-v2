@@ -1,17 +1,22 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ChevronRight, Printer, Truck, BookOpen } from "lucide-react";
-import { oos, fmtDate } from "../../lib/oos";
-import { Due, Empty, card, errText } from "./OosBits";
+import { ChevronRight, Printer, Truck, BookOpen, ClipboardCheck, Plus } from "lucide-react";
+import { oos, fmtDate, canDo } from "../../lib/oos";
+import { Due, Empty, Label, Sheet, btnGhost, btnPrimary, card, errText, input, useNotifyAsk } from "./OosBits";
 
 /* My tasks — the Pending Tasks dashboard. Overdue first, then today, this week.
    "Up for grabs": unassigned work in areas this person can update. */
-export default function OosTasks({ me, meta, go, reloadMe }) {
+export default function OosTasks({ me, meta, people, go, reloadMe, taskId }) {
     const [scope, setScope] = useState("mine");
     const [data, setData] = useState(null);
     const load = useCallback(() => oos.tasks(scope).then(setData).catch((e) => { toast.error(errText(e)); setData({ tasks: [], unassigned: [], counts: {}, reprints: [] }); }), [scope]);
     useEffect(() => { load(); }, [load]);
-    const seeAll = me.superadmin || ["view", "update"].includes(me.areas?.management);
+    const seeAll = canDo(me, "management", "view");
+    const canCreate = canDo(me, "create_tasks");
+    const [creating, setCreating] = useState(false);
+    const [openTodo, setOpenTodo] = useState(taskId || null);   // ?task=<id> from an email link
+    useEffect(() => { if (taskId) setOpenTodo(taskId); }, [taskId]);
+    const closeTodo = useCallback(() => setOpenTodo(null), []);
     const scopes = [["mine", "Mine"], ...(me.team ? [["team", "My team"]] : []), ...(seeAll ? [["all", "Everyone"]] : [])];
 
     const take = async (t) => {
@@ -21,7 +26,7 @@ export default function OosTasks({ me, meta, go, reloadMe }) {
             load(); reloadMe();
         } catch (e) { toast.error(errText(e)); }
     };
-    const open = (t) => (t.kind === "dispatch" ? go("dispatch") : go("pipeline", t.id));
+    const open = (t) => (t.kind === "dispatch" ? go("dispatch") : t.kind === "todo" ? setOpenTodo(t.id) : go("pipeline", t.id));
     const c = data?.counts || {};
 
     return (
@@ -47,7 +52,8 @@ export default function OosTasks({ me, meta, go, reloadMe }) {
             ))}
 
             <div className="flex items-center justify-between gap-3 flex-wrap">
-                <h1 className="font-serif text-2xl text-[#002B5C]">{scope === "mine" ? "My tasks" : scope === "team" ? "My team's tasks" : "Everyone's tasks"}</h1>
+                <h1 className="font-serif text-2xl text-[#002B5C] flex-1">{scope === "mine" ? "My tasks" : scope === "team" ? "My team's tasks" : "Everyone's tasks"}</h1>
+                {canCreate && <button type="button" onClick={() => setCreating(true)} className={btnPrimary} data-testid="oos-new-task"><Plus size={16} />New task</button>}
                 {scopes.length > 1 && (
                     <div className="flex border border-[#CBD5E1] bg-white" role="tablist">
                         {scopes.map(([k, l]) => (
@@ -87,13 +93,15 @@ export default function OosTasks({ me, meta, go, reloadMe }) {
                     </ul>
                 </section>
             )}
-            <p className="text-xs text-[#6B7280]">{meta.stages.length} stages per book. Tasks come from each title's current stage and from open B2B dispatch requests.</p>
+            <p className="text-xs text-[#6B7280]">{meta.stages.length} stages per book. Tasks come from each title's current stage, open B2B dispatch requests and tasks people give you.</p>
+            {creating && <TodoForm people={people} me={me} onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); reloadMe(); }} />}
+            {openTodo && <TodoSheet id={openTodo} me={me} people={people} go={go} onClose={closeTodo} onChange={() => { load(); reloadMe(); }} />}
         </div>
     );
 }
 
 function TaskRow({ t, onOpen, showWho, action }) {
-    const I = t.kind === "dispatch" ? Truck : BookOpen;
+    const I = t.kind === "dispatch" ? Truck : t.kind === "todo" ? ClipboardCheck : BookOpen;
     return (
         <li>
             <div role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}
@@ -109,5 +117,137 @@ function TaskRow({ t, onOpen, showWho, action }) {
                 {action || <ChevronRight size={18} className="text-[#9CA3AF]" aria-hidden="true" />}
             </div>
         </li>
+    );
+}
+
+/* Tasks made by people (Dec 2026): what, who, when, priority, optional book.
+   Before it's saved, the pop-up asks how to tell the assignee — urgent tasks
+   default to "Email now", others to the 10 am mail. */
+function TodoForm({ people, me, onClose, onDone, initial }) {
+    const [f, setF] = useState(initial || { what: "", details: "", assignee_id: "", due: "", priority: "normal" });
+    const [book, setBook] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [ask, notifyUi] = useNotifyAsk();
+    const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+    const who = (people || []).filter((p) => p.member);
+    const save = async () => {
+        if (f.what.trim().length < 3) { toast.error("Say what needs doing."); return; }
+        if (!f.assignee_id) { toast.error("Pick who it's for."); return; }
+        const p = who.find((x) => x.id === f.assignee_id);
+        const notify = f.assignee_id === me.employee_id ? "none"
+            : await ask({ name: p?.name, urgent: f.priority === "urgent", what: `New task: ${f.what.trim()}${f.due ? `, due ${fmtDate(f.due)}` : ""}.` });
+        if (notify === null) return;
+        setBusy(true);
+        try {
+            await oos.createTodo({ ...f, due: f.due || null, title_id: book?.oos_id || null, notify });
+            toast.success("Task created.");
+            onDone();
+        } catch (e) { toast.error(errText(e)); } finally { setBusy(false); }
+    };
+    return (
+        <Sheet title="New task" onClose={onClose}
+            footer={<><button type="button" onClick={onClose} className={`${btnGhost} flex-1`}>Cancel</button><button type="button" disabled={busy} onClick={save} className={`${btnPrimary} flex-1`}>{busy ? "Saving…" : "Create task"}</button></>}>
+            <label className="block"><Label>What needs doing</Label><input value={f.what} onChange={(e) => set("what", e.target.value)} className={input} placeholder="Chase the cover proof from the designer" /></label>
+            <label className="block"><Label hint="optional">Details</Label><textarea rows={3} value={f.details} onChange={(e) => set("details", e.target.value)} className={`${input} py-2`} /></label>
+            <label className="block"><Label>For</Label>
+                <select value={f.assignee_id} onChange={(e) => set("assignee_id", e.target.value)} className={input}>
+                    <option value="">Pick a person</option>
+                    {who.map((p) => <option key={p.id} value={p.id}>{p.name}{p.designation ? ` · ${p.designation}` : ""}</option>)}
+                </select>
+                <span className="block text-xs text-[#6B7280] mt-1">Only people with OOS access are listed.</span>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+                <label className="block"><Label hint="optional">Due</Label><input type="date" value={f.due} onChange={(e) => set("due", e.target.value)} className={input} /></label>
+                <div><Label>Priority</Label>
+                    <div className="grid grid-cols-2 border border-[#CBD5E1]">
+                        {[["normal", "Normal"], ["urgent", "Urgent"]].map(([k, l]) => (
+                            <button key={k} type="button" aria-pressed={f.priority === k} onClick={() => set("priority", k)}
+                                className={`min-h-[44px] text-sm ${f.priority === k ? (k === "urgent" ? "bg-[#CC0033] text-white" : "bg-[#002B5C] text-white") : "bg-white"}`}>{l}</button>
+                        ))}
+                    </div>
+                </div>
+            </div>
+            <TitlePicker value={book} onPick={setBook} />
+            {notifyUi}
+        </Sheet>
+    );
+}
+
+/** Pick a book that's in OOS (optional link for a task). */
+function TitlePicker({ value, onPick }) {
+    const [rows, setRows] = useState(null);
+    const [q, setQ] = useState("");
+    useEffect(() => { oos.titles("active").then(setRows).catch(() => setRows([])); }, []);
+    if (value) {
+        return <div><Label>Book</Label><div className="flex items-center gap-2 border border-[#CBD5E1] px-3 py-2 bg-[#F8FAFC]"><span className="flex-1 text-sm">{value.title}</span>
+            <button type="button" onClick={() => onPick(null)} className="text-sm underline p-2 -m-2">Remove</button></div></div>;
+    }
+    const t = q.trim().toLowerCase();
+    const shown = t.length < 2 ? [] : (rows || []).filter((r) => r.title.toLowerCase().includes(t)).slice(0, 6);
+    return (
+        <div><Label hint="optional">Book in OOS</Label>
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a title in progress" className={input} />
+            {shown.length > 0 && <ul className="border border-t-0 border-[#CBD5E1] divide-y divide-[#E5E7EB] bg-white">
+                {shown.map((r) => <li key={r.id}><button type="button" onClick={() => onPick({ oos_id: r.id, title: r.title })} className="w-full text-left px-3 py-2.5 min-h-[44px] text-sm hover:bg-[#F5F7FA]">{r.title}</button></li>)}
+            </ul>}
+        </div>
+    );
+}
+
+function TodoSheet({ id, me, people, go, onClose, onChange }) {
+    const [d, setD] = useState(null);
+    const [note, setNote] = useState("");
+    const [ask, notifyUi] = useNotifyAsk();
+    const load = useCallback(() => oos.todo(id).then(setD).catch((e) => { toast.error(errText(e)); onClose(); }), [id, onClose]);
+    useEffect(() => { load(); }, [load]);
+    if (!d) return null;
+    const act = async (fn, ok) => { try { await fn(); if (ok) toast.success(ok); load(); onChange(); } catch (e) { toast.error(errText(e)); } };
+    const reassign = async (v) => {
+        if (!v || v === d.assignee_id) return;
+        const p = (people || []).find((x) => x.id === v);
+        const notify = v === me.employee_id ? "none" : await ask({ name: p?.name, urgent: d.priority === "urgent", what: `Task: ${d.what}.` });
+        if (notify === null) return;
+        act(() => oos.patchTodo(id, { assignee_id: v, notify }), "Reassigned.");
+    };
+    const changeDue = async (v) => {
+        const notify = d.assignee_id === me.employee_id ? "none" : await ask({ name: d.assignee, urgent: d.priority === "urgent", what: `Due date moves to ${v ? fmtDate(v) : "none"}.` });
+        if (notify === null) return;
+        act(() => oos.patchTodo(id, v ? { due: v, notify } : { clear_due: true, notify }), "Due date changed.");
+    };
+    return (
+        <Sheet title={d.priority === "urgent" ? "Urgent task" : "Task"} onClose={onClose}
+            footer={d.status === "open" ? (d.can_close && <button type="button" onClick={() => act(() => oos.todoDone(id), "Done.")} className={`${btnPrimary} flex-1`}>Mark done</button>)
+                : (d.can_edit && <button type="button" onClick={() => act(() => oos.todoReopen(id), "Reopened.")} className={`${btnGhost} flex-1`}>Reopen</button>)}>
+            <div>
+                <div className="text-lg text-[#002B5C] font-medium">{d.what}</div>
+                {d.details && <p className="text-sm text-[#374151] whitespace-pre-line mt-1">{d.details}</p>}
+                <p className="text-xs text-[#6B7280] mt-2">From {d.created_by} · {fmtDate(d.created_at)}{d.status === "done" ? ` · done by ${d.done_by}` : ""}</p>
+                {d.title_id && <button type="button" onClick={() => { onClose(); go("pipeline", d.title_id); }} className="text-sm underline mt-1">Book: {d.title_name}</button>}
+            </div>
+            {d.can_edit && d.status === "open" ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="block"><Label>For</Label>
+                        <select value={d.assignee_id} onChange={(e) => reassign(e.target.value)} className={input}>
+                            {(people || []).filter((p) => p.member || p.id === d.assignee_id).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </select></label>
+                    <label className="block"><Label>Due</Label><input type="date" value={d.due || ""} onChange={(e) => changeDue(e.target.value)} className={input} /></label>
+                </div>
+            ) : <p className="text-sm">For <b className="font-medium">{d.assignee || "—"}</b>{d.due ? ` · due ${fmtDate(d.due)}` : ""}</p>}
+            <section>
+                <Label>Notes</Label>
+                {d.can_close && (
+                    <div className="flex gap-2 mb-2">
+                        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note" className={input} />
+                        <button type="button" onClick={() => note.trim() && act(() => oos.todoNote(id, note.trim()).then(() => setNote("")))} className={btnPrimary}>Add</button>
+                    </div>
+                )}
+                <ol className="space-y-2 text-sm">{[...(d.notes || [])].reverse().map((n) => (
+                    <li key={n.at + n.text}><span className="text-xs text-[#6B7280]">{new Date(n.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {n.by}</span><div>{n.text}</div></li>
+                ))}</ol>
+            </section>
+            {me.superadmin && <button type="button" onClick={() => window.confirm("Delete this task? It's hidden from everyone (kept in the records).") && act(() => oos.deleteTodo(id), "Deleted.").then(onClose)}
+                className="text-sm text-[#CC0033] underline">Delete task</button>}
+            {notifyUi}
+        </Sheet>
     );
 }
