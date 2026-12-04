@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Mail, MessageCircle, Pencil, Plus, Search, Trash2, 
 import {
     mkDashboard, mkHealth, mkProviders, mkSettings, mkSaveSettings, mkVerify, mkImport, mkImportEstimate, mkImports, mkImportApprove, mkImportReject, mkReverify, mkSync, mkContacts, mkPatchContact,
     mkDeleteContact, mkLists, mkCreateList, mkCampaigns, mkNewCampaign, mkCampaign, mkSaveCampaign, mkDuplicate,
-    mkAiGrowth, mkAiCampaign, mkAiDeliverability, mkListMembers, mkExportList, mkActivity,
+    mkAiGrowth, mkAiCampaign, mkAiDeliverability, mkListMembers, mkListAddMember, mkListRemoveMembers, mkExportList, mkActivity,
     mkAudience, mkPreview, mkFieldCheck, mkPeopleSearch, mkRecipients, mkSendEmail, mkTemplates, mkNewTemplate, mkSaveTemplate, mkDeleteTemplate, mkUseTemplate, mkTemplatePreview, mkUploadEmailImage, mkExportCampaign, mkExportContacts, mkCleanup, mkGrowthFunnel, mkPartners, mkNewPartner, mkSavePartner, mkAutomations, mkSaveAutomations, mkAutomationsPreview, MERCHANT_FEED_URL, mkTestSend, mkSend, mkCampaignAction, mkReport, mkDismissAlert, mkSuppressionSync,
     mkValidateEstimate, mkValidatePending, mkBulkContacts, mkBulkDeleteLists, mkBulkDeleteCampaigns, mkRenameCampaign, mkRenameList, mkRenameImport, mkLearn, mkDisposableRefresh, mkSystemHealth, nlOverview, nlSave, nlDraftNow, nlApprove, nlSkip, fetchBooks, fetchCategories, mediaUrl, formatApiError,
 } from "../../lib/api";
@@ -1881,11 +1881,42 @@ function ListMembers({ list, onBack }) {
     const dq = useDebounced(q);
     const [page, setPage] = useState(1);
     const [d, setD] = useState(null);
+    const [tick, setTick] = useState(0);            // bump to reload after a change
+    const sel = useSelection();
+    const isStatic = list.kind !== "segment";
+    const [adding, setAdding] = useState(false);
+    const [nw, setNw] = useState({ email: "", name: "", phone: "" });
+    const [edit, setEdit] = useState(null);         // {id, name, phone}
+    const [busy, setBusy] = useState(false);
     useEffect(() => { setPage(1); }, [dq]);
     useEffect(() => {
         setD(null);
         mkListMembers(list.id, { q: dq || undefined, page, per: 50 }).then(setD).catch((e) => { toast.error(formatApiError(e)); setD({ rows: [], total: 0 }); });
-    }, [list.id, dq, page]);
+    }, [list.id, dq, page, tick]);
+    const reload = () => setTick((n) => n + 1);
+    /* Add / edit / remove (Dec 2026). A new address joins with no marketing
+       consent (one permission email), like a "not known" import — consenting
+       clients still go through Verify & import's two-person approval. */
+    const add = async () => {
+        if (!nw.email.trim()) return toast.error("Enter their email.");
+        setBusy(true);
+        try {
+            const r = await mkListAddMember(list.id, nw);
+            toast.success(r.new ? "Added. New address: they get one permission email before any marketing." : "Added to this list (their consent is unchanged).");
+            setNw({ email: "", name: "", phone: "" }); reload();
+        } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
+        return null;
+    };
+    const saveEdit = async () => {
+        setBusy(true);
+        try { await mkPatchContact(edit.id, { name: edit.name, phone: edit.phone }); toast.success("Saved."); setEdit(null); reload(); }
+        catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
+    };
+    const remove = async (ids) => {
+        if (!window.confirm(`Remove ${ids.length === 1 ? "this person" : `${ids.length} people`} from “${list.name}”? They stay in Contacts.`)) return;
+        try { const r = await mkListRemoveMembers(list.id, ids); toast.success(`Removed ${r.removed}.`); sel.clear(); reload(); }
+        catch (e) { toast.error(formatApiError(e)); }
+    };
     const pages = d ? Math.max(1, Math.ceil(d.total / (d.per || 50))) : 1;
     return (
         <div className="space-y-4" data-testid="mk-list-members">
@@ -1901,26 +1932,57 @@ function ListMembers({ list, onBack }) {
             <div className="flex flex-wrap items-center gap-3">
                 <input className={`${box} max-w-sm`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, email or phone" />
                 <span className="text-sm text-[#4B5563]">{d ? `${d.total} contact${d.total === 1 ? "" : "s"}` : "Loading…"}</span>
+                {isStatic && <button type="button" className={`${btn} ml-auto bg-[#002B5C] text-white inline-flex items-center gap-1`} onClick={() => setAdding(!adding)} data-testid="mk-list-add-toggle"><Plus size={14} />Add person</button>}
             </div>
+            {!isStatic && <p className="text-xs text-[#4B5563]">People are in a segment because of its rules — you can edit their details here; change the rules to change who's in it.</p>}
+            {adding && (
+                <div className="border border-[#E5E7EB] bg-white p-3 grid sm:grid-cols-[2fr_1.5fr_1fr_auto] gap-2 items-center" data-testid="mk-list-add">
+                    <input className={box} value={nw.email} onChange={(e) => setNw({ ...nw, email: e.target.value })} placeholder="Email (required)" type="email" />
+                    <input className={box} value={nw.name} onChange={(e) => setNw({ ...nw, name: e.target.value })} placeholder="Name" />
+                    <input className={box} value={nw.phone} onChange={(e) => setNw({ ...nw, phone: e.target.value })} placeholder="Phone" inputMode="tel" />
+                    <button type="button" className={`${btn} bg-[#002B5C] text-white`} disabled={busy} onClick={add}>Add</button>
+                    <p className="sm:col-span-4 text-xs text-[#6B7280]">Already in Contacts: added as they are. New address: no marketing until they say yes to one permission email. To add consenting clients in bulk, use Verify &amp; import.</p>
+                </div>
+            )}
+            {isStatic && <BulkBar count={sel.sel.size} onClear={sel.clear}>
+                <button type="button" className={bulkBtn} onClick={() => remove([...sel.sel])} data-testid="mk-list-remove-selected">Remove from list</button>
+            </BulkBar>}
             <div className="overflow-x-auto border border-[#E5E7EB] bg-white">
                 <table className="w-full text-sm">
                     <thead><tr className="text-left text-[#4B5563] bg-[#F9FAFB]">
+                        {isStatic && <th className="p-2 w-8"><input type="checkbox" aria-label="Select all on this page" checked={!!d?.rows?.length && d.rows.every((c) => sel.sel.has(c.id))}
+                            onChange={(e) => sel.setAll((d?.rows || []).map((c) => c.id), e.target.checked)} /></th>}
                         <th className="p-2">Email</th><th className="p-2">Name</th><th className="p-2">Phone</th><th className="p-2">Address</th>
-                        <th className="p-2">Consent</th><th className="p-2">Source</th><th className="p-2 text-right whitespace-nowrap">Sent · Opened · Clicked</th><th className="p-2">Added</th></tr></thead>
+                        <th className="p-2">Consent</th><th className="p-2">Source</th><th className="p-2 text-right whitespace-nowrap">Sent · Opened · Clicked</th><th className="p-2">Added</th><th className="p-2" /></tr></thead>
                     <tbody>
                         {(d?.rows || []).map((c) => (
                             <tr key={c.id} className="border-t border-[#E5E7EB]">
+                                {isStatic && <td className="p-2"><input type="checkbox" aria-label={`Select ${c.email}`} checked={sel.sel.has(c.id)} onChange={() => sel.toggle(c.id)} /></td>}
                                 <td className="p-2 font-mono text-xs break-all">{c.email}{c.customer && <span className="ml-1 text-[10px] bg-[#DCFCE7] text-[#15803D] px-1">customer</span>}</td>
-                                <td className="p-2">{c.name || "—"}</td>
-                                <td className="p-2 whitespace-nowrap">{c.phone || "—"}</td>
+                                {edit?.id === c.id ? <>
+                                    <td className="p-2"><input className={box} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} aria-label="Name" /></td>
+                                    <td className="p-2"><input className={box} value={edit.phone} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} aria-label="Phone" inputMode="tel" /></td>
+                                </> : <>
+                                    <td className="p-2">{c.name || "—"}</td>
+                                    <td className="p-2 whitespace-nowrap">{c.phone || "—"}</td>
+                                </>}
                                 <td className="p-2 whitespace-nowrap">{c.email_status || "—"}{c.suppressed ? <span className="block text-[10px] text-[#CC0033]">suppressed</span> : null}</td>
                                 <td className="p-2 whitespace-nowrap">{c.email_consent?.status || "—"}</td>
                                 <td className="p-2 text-xs">{c.source || "—"}</td>
                                 <td className="p-2 text-right tabular-nums whitespace-nowrap">{c.stats?.sent || 0} · {c.stats?.opened || 0} · {c.stats?.clicked || 0}</td>
                                 <td className="p-2 text-xs whitespace-nowrap">{(c.created_at || "").slice(0, 10)}</td>
+                                <td className="p-2 text-xs whitespace-nowrap">
+                                    {edit?.id === c.id ? <>
+                                        <button type="button" className="underline text-[#15803D]" disabled={busy} onClick={saveEdit}>Save</button>
+                                        <button type="button" className="underline ml-2" onClick={() => setEdit(null)}>Cancel</button>
+                                    </> : <>
+                                        <button type="button" className="underline inline-flex items-center gap-1" onClick={() => setEdit({ id: c.id, name: c.name || "", phone: c.phone || "" })} data-testid="mk-member-edit"><Pencil size={12} />Edit</button>
+                                        {isStatic && <button type="button" className="underline ml-2 text-[#CC0033]" onClick={() => remove([c.id])} data-testid="mk-member-remove">Remove</button>}
+                                    </>}
+                                </td>
                             </tr>
                         ))}
-                        {d && !d.rows.length && <tr><td colSpan={8} className="p-4 text-[#6B7280]">{dq ? "No one matches that search." : "No one in this list yet."}</td></tr>}
+                        {d && !d.rows.length && <tr><td colSpan={10} className="p-4 text-[#6B7280]">{dq ? "No one matches that search." : "No one in this list yet."}</td></tr>}
                     </tbody>
                 </table>
             </div>

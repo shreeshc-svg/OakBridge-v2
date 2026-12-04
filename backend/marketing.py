@@ -3090,7 +3090,7 @@ async def adm_patch_contact(cid: str, body: ContactPatch, user: dict = Depends(r
     if body.name is not None:
         upd["name"] = body.name.strip()[:120]
     if body.phone is not None:
-        upd["phone"] = re.sub(r"[^\d+ ]", "", body.phone)[:20]
+        upd["phone"] = re.sub(r"[^\d+ ]", "", body.phone).strip()[:20]
     for fld in ("email_consent", "wa_consent"):
         v = getattr(body, fld)
         if v is not None:
@@ -3098,6 +3098,9 @@ async def adm_patch_contact(cid: str, body: ContactPatch, user: dict = Depends(r
                 raise HTTPException(status_code=400, detail="Admin can only unsubscribe someone; subscribing needs their own opt-in")
             upd[fld] = _consent("unsubscribed", f"admin ({user.get('email', '')})")
     if body.add_list:
+        # Only a real STATIC list: a segment's members come from its rules.
+        if not await db.mk_lists.find_one({"id": body.add_list, "kind": {"$ne": "segment"}}, {"_id": 1}):
+            raise HTTPException(status_code=400, detail="That list doesn't exist (or is a segment, which fills itself from its rules).")
         ops["$addToSet"] = {"lists": body.add_list}
     if body.remove_list:
         ops["$pull"] = {"lists": body.remove_list}
@@ -3105,6 +3108,9 @@ async def adm_patch_contact(cid: str, body: ContactPatch, user: dict = Depends(r
         ops["$set"] = upd
     if ops:
         await db.mk_contacts.update_one({"id": cid}, ops)
+        # Personal data changed by a person: who and what (Dec 2026).
+        await audit_log(db, "MARKETING_CONTACT_EDITED", email=user.get("email", ""), role=user.get("role", ""),
+                        meta={"contact": cid, "fields": sorted(upd), "add_list": body.add_list, "remove_list": body.remove_list})
     return await db.mk_contacts.find_one({"id": cid}, {"_id": 0})
 
 
@@ -3246,6 +3252,81 @@ async def adm_list_members(lid: str, q: Optional[str] = None, page: int = 1, per
         .sort("created_at", -1).skip((max(page, 1) - 1) * per).limit(per).to_list(per)
     return {"list": {k: lst.get(k) for k in ("id", "name", "kind", "rules", "created_at", "source")},
             "total": total, "page": max(page, 1), "per": per, "rows": rows}
+
+
+class ListAddBody(BaseModel):
+    email: str
+    name: Optional[str] = ""
+    phone: Optional[str] = ""
+
+
+@admin_router.post("/lists/{lid}/members")
+async def adm_list_add_member(lid: str, body: ListAddBody, user: dict = Depends(require_admin)):
+    """Lists & segments → View → Add person (Dec 2026). Static lists only.
+
+    Someone already in Contacts is added to the list as they are — their
+    consent is untouched (an unsubscribe stays final). A NEW address is added
+    like a "not known to us" import: no marketing consent, one permission
+    email only. Adding someone as an already-consenting client goes through
+    Verify & import, where a second person approves it — a one-by-one add
+    must not be a way round that check. Erased / removed addresses are refused."""
+    lst = await db.mk_lists.find_one({"id": lid}, {"_id": 0})
+    if not lst:
+        raise HTTPException(status_code=404, detail="List not found")
+    if lst.get("kind") == "segment":
+        raise HTTPException(status_code=400, detail="A segment fills itself from its rules — add people to a static list instead.")
+    syn = core.check_syntax(body.email or "")
+    if not syn.get("ok") or not syn.get("email"):
+        raise HTTPException(status_code=400, detail="That doesn't look like an email address.")
+    norm = core.normalise_email(syn["email"])
+    cur = await db.mk_contacts.find_one({"email_norm": norm}, {"_id": 0})
+    if cur:
+        upd: dict = {}
+        if body.name and not cur.get("name"):
+            upd["name"] = body.name.strip()[:120]
+        if body.phone and not cur.get("phone"):
+            upd["phone"] = re.sub(r"[^\d+ ]", "", body.phone).strip()[:20]
+        await db.mk_contacts.update_one({"id": cur["id"]}, {"$addToSet": {"lists": lid}, **({"$set": upd} if upd else {})})
+        new = False
+        cid = cur["id"]
+    else:
+        doc = await upsert_contact(syn["email"], name=(body.name or "").strip()[:120], phone=re.sub(r"[^\d+ ]", "", body.phone or "").strip()[:20],
+                                   source=f"admin: added to {lst['name']} by {user.get('email', '')}"[:120], lists=[lid], by=user.get("email", ""))
+        if not doc:
+            raise HTTPException(status_code=409, detail="This address was erased or removed earlier and can't be added back by hand. "
+                                                        "They can sign up again themselves.")
+        await db.mk_contacts.update_one(
+            {"id": doc["id"], "email_consent.status": {"$nin": ["subscribed", "unsubscribed", "complained", "lapsed"]}},
+            {"$set": {"permission_pending": True, "permission_list": lid, "permission_since": _iso()}})
+        kick_validation()
+        new, cid = True, doc["id"]
+    await audit_log(db, "MARKETING_LIST_MEMBER_ADDED", email=user.get("email", ""), role=user.get("role", ""),
+                    meta={"list": lid, "contact": cid, "new_contact": new})
+    c = await db.mk_contacts.find_one({"id": cid}, {"_id": 0, "email_consent": 1})
+    return {"ok": True, "new": new, "contact_id": cid, "consent": ((c or {}).get("email_consent") or {}).get("status")}
+
+
+class ListRemoveBody(BaseModel):
+    ids: list[str]
+
+
+@admin_router.post("/lists/{lid}/members/remove")
+async def adm_list_remove_members(lid: str, body: ListRemoveBody, user: dict = Depends(require_admin)):
+    """Take people OUT of a static list. They stay in Contacts (with their
+    consent and history) — deleting a person is a separate, super-admin step."""
+    lst = await db.mk_lists.find_one({"id": lid}, {"_id": 0, "kind": 1})
+    if not lst:
+        raise HTTPException(status_code=404, detail="List not found")
+    if lst.get("kind") == "segment":
+        raise HTTPException(status_code=400, detail="A segment's members come from its rules — change the rules to change who's in it.")
+    ids = [str(x) for x in body.ids][:5000]
+    if not ids:
+        raise HTTPException(status_code=400, detail="Nobody selected.")
+    r = await db.mk_contacts.update_many({"id": {"$in": ids}, "lists": lid}, {"$pull": {"lists": lid}})
+    await db.mk_list_fields.delete_many({"list_id": lid, "contact_id": {"$in": ids}})
+    await audit_log(db, "MARKETING_LIST_MEMBERS_REMOVED", email=user.get("email", ""), role=user.get("role", ""),
+                    meta={"list": lid, "count": r.modified_count})
+    return {"ok": True, "removed": r.modified_count}
 
 
 @admin_router.get("/lists/{lid}/export")

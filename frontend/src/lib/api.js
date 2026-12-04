@@ -924,6 +924,8 @@ export const mkDeleteContact = (id, erase = false) => api.delete(`/admin/marketi
 export const mkLists = () => api.get("/admin/marketing/lists").then((r) => r.data);
 // Lists & segments → View / Export (who is in one list or segment).
 export const mkListMembers = (id, params = {}) => api.get(`/admin/marketing/lists/${id}/members`, { params }).then((r) => r.data);
+export const mkListAddMember = (id, body) => api.post(`/admin/marketing/lists/${id}/members`, body).then((r) => r.data);
+export const mkListRemoveMembers = (id, ids) => api.post(`/admin/marketing/lists/${id}/members/remove`, { ids }).then((r) => r.data);
 export const mkExportList = (id, format = "xlsx", q = "") =>
     api.get(`/admin/marketing/lists/${id}/export`, { params: { format, ...(q ? { q } : {}) }, responseType: "blob", timeout: 300000 })
         .then((r) => downloadBlob(r, `list.${format}`));
