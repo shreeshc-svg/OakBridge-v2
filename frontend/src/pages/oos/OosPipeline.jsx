@@ -9,6 +9,10 @@ import { BookPicker, Due, Empty, Label, Sheet, btnGhost, btnPrimary, card, errTe
 export default function OosPipeline({ me, meta, go }) {
     const [rows, setRows] = useState(null);
     const [status, setStatus] = useState("active");
+    // "book": one card per project with its own 13-step strip (default, Dec
+    // 2026 — the by-stage list merged different books into one set of counts);
+    // "stage": every stage with the books sitting at it.
+    const [view, setView] = useState("book");
     const [q, setQ] = useState("");
     const [type, setType] = useState("");
     const [adding, setAdding] = useState(false);
@@ -45,6 +49,17 @@ export default function OosPipeline({ me, meta, go }) {
                     <option value="active">In progress</option><option value="done">Completed</option><option value="stopped">Stopped</option>
                 </select>
             </div>
+            {status === "active" && (
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div className="flex border border-[#CBD5E1] bg-white" role="tablist" aria-label="Pipeline view">
+                        {[["book", "By book"], ["stage", "By stage"]].map(([k, l]) => (
+                            <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
+                                className={`px-4 min-h-[40px] text-sm ${view === k ? "bg-[#002B5C] text-white" : "text-[#002B5C]"}`}>{l}</button>
+                        ))}
+                    </div>
+                    <StepLegend />
+                </div>
+            )}
 
             {!rows ? <p className="text-sm text-[#6B7280]">Loading…</p> : shown.length === 0 ? (
                 <Empty>{status === "active" ? "No titles in progress." : "None here."}{canStart && status === "active" ? " Start one with New title." : ""}</Empty>
@@ -52,12 +67,15 @@ export default function OosPipeline({ me, meta, go }) {
                 <ul className={`${card} divide-y divide-[#E5E7EB]`}>
                     {shown.map((r) => <Card key={r.id} r={r} meta={meta} onOpen={() => go("pipeline", r.id)} flat />)}
                 </ul>
+            ) : view === "book" ? (
+                <ol className="space-y-3" data-testid="oos-pipeline-books">
+                    {shown.map((r, n) => <ProjectCard key={r.id} n={n + 1} r={r} me={me} meta={meta} onOpen={() => go("pipeline", r.id)} />)}
+                </ol>
             ) : (
                 /* Every stage, top to bottom, with all its titles visible (Dec 2026:
                    no sideways board or one-stage-at-a-time picker). Empty stages
                    stay as a slim line so the 13 steps always read in order. */
                 <>
-                <StepLegend />
                 <ol className="space-y-3" data-testid="oos-pipeline-stages">
                     {meta.stages.map((s, i) => {
                         const list = by[s.key] || [];
@@ -120,6 +138,52 @@ function StepLegend() {
                 <span key={t.key} className="inline-flex items-center gap-1.5"><span className={`w-3 h-3 rounded-full ${t.dot}`} />{t.label[0].toUpperCase() + t.label.slice(1)}</span>
             ))}
         </div>
+    );
+}
+
+/* One project = one book: its own header and its own 13-step strip, so two
+   books in progress never read as one. Tap anywhere to open the title. */
+function ProjectCard({ n, r, me, meta, onOpen }) {
+    const idx = meta.stages.findIndex((s) => s.key === r.current);
+    const cur = meta.stages[idx];
+    const late = r.urgency === "overdue";
+    const seesCur = cur && canDo(me, cur.key, "view");
+    const done = meta.stages.filter((s) => r.stage_status?.[s.key] === "done").length;
+    const needed = meta.stages.filter((s) => r.stage_status?.[s.key] !== "not_needed").length;
+    return (
+        <li>
+            <button type="button" onClick={onOpen} data-testid={`oos-project-${r.id}`}
+                className={`w-full text-left bg-white border border-[#E5E7EB] border-l-4 ${late ? "border-l-[#CC0033]" : "border-l-[#002B5C]"} p-4 hover:shadow-sm hover:border-[#002B5C] transition`}>
+                <div className="flex items-start gap-3">
+                    <span className="shrink-0 w-8 h-8 rounded-full bg-[#002B5C] text-white text-xs font-medium flex items-center justify-center" aria-hidden="true">{n}</span>
+                    <div className="flex-1 min-w-0">
+                        <div className="text-[11px] uppercase tracking-wider text-[#6B7280]">
+                            Project {n} · {meta.types[r.type]?.label || "Title"}
+                            {r.trial && <span className="ml-1.5 normal-case tracking-normal bg-[#FFF4D6] text-[#8A5A00] px-1.5 py-0.5">Trial</span>}
+                        </div>
+                        <div className="text-[15px] md:text-base font-medium text-[#002B5C] leading-snug mt-0.5">{r.title}</div>
+                        {r.authors && <div className="text-xs text-[#6B7280] truncate">{r.authors}</div>}
+                    </div>
+                    <span className="shrink-0 text-xs text-[#4B5563] text-right">{done}/{needed}<span className="block text-[10px] text-[#9CA3AF]">steps done</span></span>
+                </div>
+                <div className="mt-3 grid gap-[3px]" style={{ gridTemplateColumns: `repeat(${meta.stages.length}, minmax(0, 1fr))` }} aria-hidden="true">
+                    {meta.stages.map((s) => {
+                        const st = r.stage_status?.[s.key];
+                        const cls = !canDo(me, s.key, "view") ? "bg-[#E5E7EB] opacity-60"
+                            : st === "done" ? "bg-[#16A34A]" : st === "not_needed" ? "bg-[#D1D5DB]"
+                            : st === "active" ? (late ? "bg-[#CC0033]" : "bg-[#F5B841]") : "bg-[#E5E7EB]";
+                        return <div key={s.key} className={`h-2.5 rounded-sm ${cls}`} title={s.label} />;
+                    })}
+                </div>
+                <div className="mt-2 flex items-center gap-2 flex-wrap text-sm">
+                    {cur ? <>
+                        <span className="text-[#002B5C]">Step {idx + 1} of {meta.stages.length}: <b className="font-medium">{cur.label}</b></span>
+                        {seesCur ? <><Due due={r.due} urgency={r.urgency} /><span className="text-xs text-[#4B5563]">{r.assignee || "Unassigned"}</span></>
+                            : <span className="text-xs text-[#6B7280] inline-flex items-center gap-1"><Lock size={12} />Restricted</span>}
+                    </> : <span className="text-[#166534]">All steps done</span>}
+                </div>
+            </button>
+        </li>
     );
 }
 
