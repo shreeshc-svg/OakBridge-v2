@@ -94,8 +94,8 @@ export default function OosTasks({ me, meta, people, go, reloadMe, taskId }) {
                 </section>
             )}
             <p className="text-xs text-[#6B7280]">{meta.stages.length} stages per book. Tasks come from each title's current stage, open B2B dispatch requests and tasks people give you.</p>
-            {creating && <TodoForm people={people} me={me} onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); reloadMe(); }} />}
-            {openTodo && <TodoSheet id={openTodo} me={me} people={people} go={go} onClose={closeTodo} onChange={() => { load(); reloadMe(); }} />}
+            {creating && <TodoForm people={people} me={me} meta={meta} onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); reloadMe(); }} />}
+            {openTodo && <TodoSheet id={openTodo} me={me} meta={meta} people={people} go={go} onClose={closeTodo} onChange={() => { load(); reloadMe(); }} />}
         </div>
     );
 }
@@ -123,15 +123,19 @@ function TaskRow({ t, onOpen, showWho, action }) {
 /* Tasks made by people (Dec 2026): what, who, when, priority, optional book.
    Before it's saved, the pop-up asks how to tell the assignee — urgent tasks
    default to "Email now", others to the 10 am mail. */
-function TodoForm({ people, me, onClose, onDone, initial }) {
-    const [f, setF] = useState(initial || { what: "", details: "", assignee_id: "", due: "", priority: "normal" });
+function TodoForm({ people, me, meta, onClose, onDone, initial }) {
+    const [f, setF] = useState(initial || { what: "", category: "", details: "", assignee_id: "", due: "", priority: "normal" });
     const [book, setBook] = useState(null);
     const [busy, setBusy] = useState(false);
     const [ask, notifyUi] = useNotifyAsk();
     const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
-    const who = (people || []).filter((p) => p.member);
+    // Any active employee can be given a task (Dec 2026) — no OOS access or
+    // tester tick needed: the task lets them open OOS, where they see only
+    // their own tasks. That's said next to their name.
+    const who = people || [];
     const save = async () => {
         if (f.what.trim().length < 3) { toast.error("Say what needs doing."); return; }
+        if (!f.category) { toast.error("Pick what it's about."); return; }
         if (!f.assignee_id) { toast.error("Pick who it's for."); return; }
         const p = who.find((x) => x.id === f.assignee_id);
         const notify = f.assignee_id === me.employee_id ? "none"
@@ -148,13 +152,27 @@ function TodoForm({ people, me, onClose, onDone, initial }) {
         <Sheet title="New task" onClose={onClose}
             footer={<><button type="button" onClick={onClose} className={`${btnGhost} flex-1`}>Cancel</button><button type="button" disabled={busy} onClick={save} className={`${btnPrimary} flex-1`}>{busy ? "Saving…" : "Create task"}</button></>}>
             <label className="block"><Label>What needs doing</Label><input value={f.what} onChange={(e) => set("what", e.target.value)} className={input} placeholder="Chase the cover proof from the designer" /></label>
+            <div><Label>About</Label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5" role="radiogroup" aria-label="What the task is about">
+                    {Object.entries(meta?.task_categories || {}).map(([k, l]) => (
+                        <button key={k} type="button" role="radio" aria-checked={f.category === k} onClick={() => set("category", k)}
+                            className={`min-h-[44px] px-2 text-sm border text-left ${f.category === k ? "border-[#002B5C] bg-[#002B5C] text-white" : "border-[#CBD5E1] bg-white"}`}>{l}</button>
+                    ))}
+                </div>
+            </div>
             <label className="block"><Label hint="optional">Details</Label><textarea rows={3} value={f.details} onChange={(e) => set("details", e.target.value)} className={`${input} py-2`} /></label>
             <label className="block"><Label>For</Label>
                 <select value={f.assignee_id} onChange={(e) => set("assignee_id", e.target.value)} className={input}>
                     <option value="">Pick a person</option>
-                    {who.map((p) => <option key={p.id} value={p.id}>{p.name}{p.designation ? ` · ${p.designation}` : ""}</option>)}
+                    {who.map((p) => (
+                        <option key={p.id} value={p.id}>
+                            {p.name}{p.designation ? ` · ${p.designation}` : ""}{!p.member ? " — will see only their tasks" : ""}
+                        </option>
+                    ))}
                 </select>
-                <span className="block text-xs text-[#6B7280] mt-1">Only people with OOS access are listed.</span>
+                <span className="block text-xs text-[#6B7280] mt-1">
+                    Anyone can be given a task. People without OOS access get the email and can open OOS to see and finish just their tasks.
+                </span>
             </label>
             <div className="grid grid-cols-2 gap-2">
                 <label className="block"><Label hint="optional">Due</Label><input type="date" value={f.due} onChange={(e) => set("due", e.target.value)} className={input} /></label>
@@ -194,7 +212,7 @@ function TitlePicker({ value, onPick }) {
     );
 }
 
-function TodoSheet({ id, me, people, go, onClose, onChange }) {
+function TodoSheet({ id, me, meta, people, go, onClose, onChange }) {
     const [d, setD] = useState(null);
     const [note, setNote] = useState("");
     const [ask, notifyUi] = useNotifyAsk();
@@ -220,6 +238,7 @@ function TodoSheet({ id, me, people, go, onClose, onChange }) {
                 : (d.can_edit && <button type="button" onClick={() => act(() => oos.todoReopen(id), "Reopened.")} className={`${btnGhost} flex-1`}>Reopen</button>)}>
             <div>
                 <div className="text-lg text-[#002B5C] font-medium">{d.what}</div>
+                {d.category && <span className="inline-block mt-1 text-[11px] px-2 py-0.5 bg-[#EEF2F7] text-[#334155]">{(meta?.task_categories || {})[d.category] || d.category}</span>}
                 {d.details && <p className="text-sm text-[#374151] whitespace-pre-line mt-1">{d.details}</p>}
                 <p className="text-xs text-[#6B7280] mt-2">From {d.created_by} · {fmtDate(d.created_at)}{d.status === "done" ? ` · done by ${d.done_by}` : ""}</p>
                 {d.title_id && <button type="button" onClick={() => { onClose(); go("pipeline", d.title_id); }} className="text-sm underline mt-1">Book: {d.title_name}</button>}
@@ -228,7 +247,7 @@ function TodoSheet({ id, me, people, go, onClose, onChange }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <label className="block"><Label>For</Label>
                         <select value={d.assignee_id} onChange={(e) => reassign(e.target.value)} className={input}>
-                            {(people || []).filter((p) => p.member || p.id === d.assignee_id).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                            {(people || []).map((p) => <option key={p.id} value={p.id}>{p.name}{!p.member ? " — will see only their tasks" : ""}</option>)}
                         </select></label>
                     <label className="block"><Label>Due</Label><input type="date" value={d.due || ""} onChange={(e) => changeDue(e.target.value)} className={input} /></label>
                 </div>

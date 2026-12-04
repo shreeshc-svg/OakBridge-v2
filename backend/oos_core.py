@@ -94,6 +94,10 @@ TYPES = {
     "new_title": {"label": "New title", "skip": set(), "optional": set()},
     "new_edition": {"label": "New edition", "skip": {"proposal", "commissioning"}, "optional": {"agreement"}},
 }
+# What a task is about — OOS runs operations, not only books (Dec 2026).
+TASK_CATEGORIES = {"books": "Books and publishing", "sales": "Sales", "warehouse": "Warehouse and dispatch", "events": "Events",
+                   "marketing": "Marketing", "accounts": "Accounts and finance", "admin": "Admin and office", "it": "IT and website",
+                   "hr": "HR", "other": "Other"}
 DISPATCH_CHANNELS = {"b2b": "B2B / bulk", "website": "Website", "amazon": "Amazon", "flipkart": "Flipkart"}
 DISPATCH_FLOW = ["requested", "approved", "packed", "dispatched", "delivered"]
 # Who may move a dispatch request INTO each status (besides super admins).
@@ -165,17 +169,26 @@ def restrict(stages: dict, access: Optional[dict], superadmin: bool) -> dict:
             for k, v in (stages or {}).items()}
 
 
-def member(mode: str, superadmin: bool, employee: Optional[dict], access: Optional[dict], testers: list) -> bool:
-    """May this person open OOS at all?"""
+def member(mode: str, superadmin: bool, employee: Optional[dict], access: Optional[dict], testers: list,
+           has_tasks: bool = False) -> bool:
+    """May this person open OOS at all?
+
+    has_tasks (Dec 2026): someone who has been GIVEN a task by a super admin
+    or a manager with "Create and assign tasks" can open OOS to see and finish
+    their own tasks — in Trial and Live, even with no access of their own and
+    even if they aren't a tester. They see only My tasks (every other section
+    is Hidden for them). Hidden mode stays super admins only."""
     if superadmin:
         return True
-    if not employee or employee.get("status") != "active" or not has_any(access):
+    if not employee or employee.get("status") != "active" or mode == "hidden":
+        return False
+    if has_tasks:
+        return True
+    if not has_any(access):
         return False
     if mode == "live":
         return True
-    if mode == "trial":
-        return employee["id"] in (testers or [])
-    return False
+    return employee["id"] in (testers or [])
 
 
 # --------------------------------------------------------------- stages ---

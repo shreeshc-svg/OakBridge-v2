@@ -63,9 +63,10 @@ def _today() -> date:
 
 # ------------------------------------------------------------------ context ---
 class Ctx:
-    def __init__(self, user, people, me, sa, access, settings):
+    def __init__(self, user, people, me, sa, access, settings, has_tasks=False):
         self.user, self.people, self.me, self.sa, self.access, self.settings = user, people, me, sa, access, settings
-        self.member = core.member(settings["mode"], sa, me, access, settings.get("testers") or [])
+        self.has_tasks = has_tasks
+        self.member = core.member(settings["mode"], sa, me, access, settings.get("testers") or [], has_tasks)
 
     def can(self, area: str, need: str = "update") -> bool:
         return core.can(self.access, area, need, self.sa)
@@ -96,7 +97,8 @@ async def _ctx(user: dict) -> Ctx:
     people = await hrm._people()
     me = await hrm._me(user, people)
     access = await db.oos_access.find_one({"employee_id": me["id"]}, {"_id": 0}) if me else None
-    return Ctx(user, people, me, rbac.is_superadmin(user.get("role")), access, await _settings())
+    has_tasks = bool(me and await db.oos_todos.find_one({"assignee_id": me["id"], "deleted": {"$ne": True}}, {"_id": 1}))
+    return Ctx(user, people, me, rbac.is_superadmin(user.get("role")), access, await _settings(), has_tasks)
 
 
 async def member_ctx(user: dict = Depends(get_current_user)) -> Ctx:
@@ -147,8 +149,32 @@ def _sees(c: Ctx, section: str) -> bool:
     return c.can(section, "view")
 
 
+def _sees_pipeline(c: Ctx) -> bool:
+    """Can see at least one stage. Someone in OOS only because they were given
+    a task sees no book pipeline at all."""
+    return c.sa or any(_sees(c, s["key"]) for s in core.STAGES)
+
+
 # --------------------------------------------------------------- notifications ---
 NOTIFY_WHEN = ("now", "digest", "none")
+
+
+async def _sa_user_ids() -> set:
+    """Login ids of super admins — an employee whose login is a super admin
+    gets OOS emails even with no OOS access of their own (they can open
+    everything), e.g. "task done" for a task they created."""
+    return {u["id"] async for u in db.users.find({"role": {"$in": list(rbac.SUPERADMIN_ROLES)}}, {"_id": 0, "id": 1})}
+
+
+def _can_receive(st: dict, p: dict, acc: Optional[dict], sa_ids: set, has_tasks: bool = False) -> bool:
+    if not p.get("work_email") or p.get("status") != "active":
+        return False
+    return (p.get("user_id") in sa_ids) or core.member(st["mode"], False, p, acc, st.get("testers") or [], has_tasks)
+
+
+async def _task_holders() -> set:
+    """Employees who have been given a task (they may open OOS for it)."""
+    return {d["assignee_id"] async for d in db.oos_todos.find({"deleted": {"$ne": True}}, {"_id": 0, "assignee_id": 1})}
 
 
 async def _notify(c, emp_id: Optional[str], subject: str, text: str, link: str, when: str = "digest") -> None:
@@ -165,8 +191,8 @@ async def _notify(c, emp_id: Optional[str], subject: str, text: str, link: str, 
         st = c.settings
         p = (c.people or {}).get(emp_id) or {}
         acc = await db.oos_access.find_one({"employee_id": emp_id}, {"_id": 0})
-        if not st.get("notify", True) or st["mode"] == "hidden" or not p.get("work_email") \
-                or not core.member(st["mode"], False, p, acc, st.get("testers") or []):
+        holds = bool(await db.oos_todos.find_one({"assignee_id": emp_id, "deleted": {"$ne": True}}, {"_id": 1}))
+        if not st.get("notify", True) or st["mode"] == "hidden" or not _can_receive(st, p, acc, await _sa_user_ids(), holds):
             return
         doc = {"id": uuid.uuid4().hex, "to": emp_id, "subject": subject[:160], "text": text[:1000], "link": link, "when": when,
                "at": _now(), "by": c.name, "sent_at": None}
@@ -197,7 +223,7 @@ async def oos_me(user: dict = Depends(get_current_user)):
 @router.get("/meta")
 async def oos_meta(c: Ctx = Depends(member_ctx)):
     st = core.stage_settings(c.settings["stages"])
-    return {"stages": [{**s, **st[s["key"]]} for s in core.STAGES], "sections": core.SECTIONS,
+    return {"stages": [{**s, **st[s["key"]]} for s in core.STAGES], "sections": core.SECTIONS, "task_categories": core.TASK_CATEGORIES,
             "types": {k: {"label": v["label"], "skip": sorted(v["skip"]), "optional": sorted(v["optional"])} for k, v in core.TYPES.items()},
             "channels": core.DISPATCH_CHANNELS, "flow": core.DISPATCH_FLOW}
 
@@ -249,8 +275,9 @@ async def _task_rows(c: Ctx, scope: str) -> dict:
                      "assignee_id": d.get("assignee_id"), "due": d.get("needed_by"), "urgency": core.urgency(d.get("needed_by"), today)})
     # Tasks made by a person (Dec 2026).
     async for d in db.oos_todos.find({"status": "open", "deleted": {"$ne": True}}, {"_id": 0}):
-        rows.append({"kind": "todo", "id": d["id"], "title": d["what"], "stage": "todo", "area": "create_tasks",
-                     "stage_label": "Urgent task" if d.get("priority") == "urgent" else "Task", "priority": d.get("priority", "normal"),
+        cat = core.TASK_CATEGORIES.get(d.get("category") or "other", "Other")
+        rows.append({"kind": "todo", "id": d["id"], "title": d["what"], "stage": "todo", "area": "create_tasks", "category": d.get("category") or "other",
+                     "stage_label": ("Urgent task" if d.get("priority") == "urgent" else "Task") + f" · {cat}", "priority": d.get("priority", "normal"),
                      "assignee_id": d.get("assignee_id"), "created_by_id": d.get("created_by_id"), "due": d.get("due"),
                      "urgency": core.urgency(d.get("due"), today), "title_id": d.get("title_id")})
     me = (c.me or {}).get("id")
@@ -316,6 +343,8 @@ async def _title(title_id: str) -> dict:
 
 @router.get("/titles")
 async def titles_list(status: str = "active", c: Ctx = Depends(member_ctx)):
+    if not _sees_pipeline(c):
+        return []
     await sync_all()
     q: dict = {"deleted": {"$ne": True}}
     if status in ("active", "done", "stopped"):
@@ -415,6 +444,11 @@ async def submission_links(c: Ctx = Depends(member_ctx)):
 @router.get("/titles/{title_id}")
 async def titles_get(title_id: str, c: Ctx = Depends(member_ctx)):
     t = await _title(title_id)
+    if not _sees_pipeline(c):
+        # Only a book linked to one of their own tasks, and even then every stage shows as Restricted.
+        mine = (c.me or {}).get("id")
+        _need(bool(mine and await db.oos_todos.find_one({"assignee_id": mine, "title_id": title_id, "deleted": {"$ne": True}}, {"_id": 1})),
+              "You don't have access to the book pipeline.")
     if t.get("status") == "active" and t.get("current") in core.AUTO_KEYS:
         await _sync_title(t, await _system())
         t = await _title(title_id)
@@ -1122,8 +1156,11 @@ async def _daily_plan() -> dict:
     people = await hrm._people()
     acc = await _access_map()
 
+    sa_ids = await _sa_user_ids()
+    holders = await _task_holders()
+
     def may_email(p: dict) -> bool:
-        return bool(p.get("work_email")) and core.member(st["mode"], False, p, acc.get(p["id"]), st["testers"])
+        return _can_receive(st, p, acc.get(p["id"]), sa_ids, p["id"] in holders)
 
     class _All:   # task rows for everyone, without a person's scope
         pass
@@ -1209,13 +1246,16 @@ async def daily() -> dict:
     automatic steps run, then the emails go. Hidden mode sends nothing (only
     super admins can open OOS then); trial mode emails testers only."""
     await sync_all(force=True)
+    # Hidden: send nothing — and DON'T use up today's run, so switching to
+    # Trial or Live later the same day still gets today's mail (Dec 2026 fix:
+    # the morning run while Hidden used to claim the day).
+    if (await _settings())["mode"] == "hidden":
+        return {"skipped": "hidden"}
     today = _today().isoformat()
     claim = await db.integrations.update_one({"key": SETTINGS_KEY, "last_daily": {"$ne": today}}, {"$set": {"last_daily": today}})
     if not claim.modified_count:
         return {"skipped": "already ran today"}
     plan = await _daily_plan()
-    if plan["settings"]["mode"] == "hidden":
-        return {"skipped": "hidden"}
     sent = await _send_daily(plan)
     await audit_log(db, "OOS_DAILY_EMAILS", email="system", role="system", meta=sent)
     return sent
@@ -1234,6 +1274,7 @@ except Exception:  # noqa: BLE001
 # ------------------------------------------------------- tasks made by people ---
 class TodoBody(BaseModel):
     what: str
+    category: str = "other"
     details: Optional[str] = ""
     assignee_id: str
     due: Optional[str] = None
@@ -1244,6 +1285,7 @@ class TodoBody(BaseModel):
 
 class TodoPatch(BaseModel):
     what: Optional[str] = None
+    category: Optional[str] = None
     details: Optional[str] = None
     assignee_id: Optional[str] = None
     due: Optional[str] = None
@@ -1280,10 +1322,9 @@ async def _todo(todo_id: str) -> dict:
 
 
 async def _todo_assignee_ok(emp_id: str, c: Ctx) -> None:
+    """Any active employee can be given a task (Dec 2026) — no OOS access or
+    tester tick needed: the task itself lets them open OOS to see it."""
     _need(bool(_active_emp(c, emp_id)), "That person isn't an active employee.")
-    acc = await db.oos_access.find_one({"employee_id": emp_id}, {"_id": 0})
-    if not core.has_any(acc):
-        raise HTTPException(status_code=400, detail=f"{c.people[emp_id].get('name', 'They')} has no OOS access yet — give it in Settings first.")
 
 
 def _clean_due(v: Optional[str]) -> Optional[str]:
@@ -1306,13 +1347,15 @@ async def todo_create(body: TodoBody, c: Ctx = Depends(member_ctx)):
         raise HTTPException(status_code=400, detail="Say what needs doing.")
     if body.priority not in ("normal", "urgent"):
         raise HTTPException(status_code=400, detail="Priority is normal or urgent.")
+    if body.category not in core.TASK_CATEGORIES:
+        raise HTTPException(status_code=400, detail="Pick what the task is about.")
     await _todo_assignee_ok(body.assignee_id, c)
     link_title = None
     if body.title_id:
         link_title = await db.oos_titles.find_one({"id": body.title_id, "deleted": {"$ne": True}}, {"_id": 0, "id": 1, "title": 1})
         if not link_title:
             raise HTTPException(status_code=400, detail="That book isn't in OOS.")
-    d = {"id": uuid.uuid4().hex, "what": what, "details": (body.details or "").strip()[:2000], "assignee_id": body.assignee_id,
+    d = {"id": uuid.uuid4().hex, "what": what, "category": body.category, "details": (body.details or "").strip()[:2000], "assignee_id": body.assignee_id,
          "due": _clean_due(body.due), "priority": body.priority, "title_id": link_title["id"] if link_title else None,
          "title_name": link_title["title"] if link_title else None, "status": "open", "notes": [],
          "created_at": _now(), "created_by": c.name, "created_by_id": (c.me or {}).get("id"), "trial": c.trial, "deleted": False}
@@ -1345,6 +1388,10 @@ async def todo_patch(todo_id: str, body: TodoPatch, c: Ctx = Depends(member_ctx)
         upd["what"] = w
     if body.details is not None:
         upd["details"] = body.details.strip()[:2000]
+    if body.category is not None:
+        if body.category not in core.TASK_CATEGORIES:
+            raise HTTPException(status_code=400, detail="Pick what the task is about.")
+        upd["category"] = body.category
     if body.priority is not None:
         if body.priority not in ("normal", "urgent"):
             raise HTTPException(status_code=400, detail="Priority is normal or urgent.")

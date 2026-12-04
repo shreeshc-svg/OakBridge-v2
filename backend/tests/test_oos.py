@@ -523,6 +523,61 @@ async def run_r4():
 asyncio.run(run())
 asyncio.run(run_r2())
 asyncio.run(run_r3())
+
+
+async def run_fix():
+    print("-- fixes: hidden doesn't use up the day; super admin employees get emails --")
+    sa = await ctx("sa", "superadmin")
+    await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"mode": "hidden", "last_daily": None, "notify": True}})
+    check((await oos.daily()).get("skipped") == "hidden", "hidden: skipped")
+    s = await oos._settings()
+    check(s["last_daily"] is None, "…and today's run is NOT used up")
+    await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"mode": "trial", "testers": ["e3"]}})
+    MAILS.clear()
+    r = await oos.daily()
+    check(r.get("skipped") is None, "switched to Trial later the same day: today's mail still goes")
+    # Pankaj's login becomes a super admin; he has no OOS access and isn't a tester.
+    await db.users.insert_one({"id": "u2", "role": "superadmin", "email": "u2@x"})
+    await oos.access_put("e2", oos.AccessBody(sections={}, notify="none"), sa)
+    priya = await ctx("u3")
+    await db.oos_access.update_one({"employee_id": "e3"}, {"$set": {"sections": {"proposal": "view"}}})
+    MAILS.clear()
+    await db.oos_notices.delete_many({})
+    await oos._notify(priya, "e2", "OOS: done — x", "Priya finished x.", "/oos", "now")
+    check(MAILS and MAILS[-1][0] == "pankaj@x", "an employee whose login is a super admin gets OOS emails without OOS access")
+    MAILS.clear()
+    await oos._notify(priya, "e1", "OOS: x", "x", "/oos", "now")
+    check(MAILS == [], "a non-tester without super admin login still gets nothing in Trial")
+
 asyncio.run(run_r4())
+asyncio.run(run_fix())
+
+
+async def run_ops():
+    print("-- operations tasks: any employee, any topic --")
+    PEOPLE["e5"] = {"id": "e5", "name": "Mohan", "status": "active", "user_id": "u5", "work_email": "mohan@x"}
+    sa = await ctx("sa", "superadmin")
+    await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"mode": "trial", "testers": ["e3"], "notify": True}})
+    mohan = await ctx("u5")
+    check(not mohan.member, "Mohan (no access, not a tester) can't open OOS yet")
+    await expect(oos.todo_create(oos.TodoBody(what="Count the stock in rack B", assignee_id="e5", category="books-and-stuff"), sa), 400, "unknown category refused")
+    MAILS.clear()
+    d = await oos.todo_create(oos.TodoBody(what="Count the stock in rack B", category="warehouse", assignee_id="e5", notify="now"), sa)
+    check(d["category"] == "warehouse" and MAILS and MAILS[-1][0] == "mohan@x", "task for anyone (no access, not a tester): created and emailed")
+    mohan = await ctx("u5")
+    check(mohan.member, "…and now he can open OOS, in Trial too")
+    rows = (await oos._task_rows(mohan, "mine"))["tasks"]
+    check([r["id"] for r in rows] == [d["id"]] and rows[0]["stage_label"] == "Task · Warehouse and dispatch", "he sees his task, labelled by topic")
+    check(await oos.titles_list("active", mohan) == [], "…but no book pipeline")
+    any_title = (await db.oos_titles.find({"deleted": {"$ne": True}}).to_list(1))[0]
+    await expect(oos.titles_get(any_title["id"], mohan), 403, "…and can't open books")
+    await expect(oos.reports(mohan), 403, "…or reports")
+    await oos.todo_done(d["id"], mohan)
+    check((await db.oos_todos.find_one({"id": d["id"]}))["status"] == "done", "he can finish it")
+    await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"mode": "hidden"}})
+    check(not (await ctx("u5")).member, "Hidden mode: back to super admins only")
+    await db.integrations.update_one({"key": "oos_settings"}, {"$set": {"mode": "trial"}})
+
+asyncio.run(run_ops())
 print(f"\n{failed} FAILED" if failed else "\nALL PASSED")
 sys.exit(1 if failed else 0)

@@ -69,7 +69,8 @@ export default function OosApp() {
     const seesReports = sees("reports");
     const tabs = [
         ["tasks", "My tasks", ListChecks],
-        ["pipeline", "Pipeline", KanbanSquare],
+        // Someone in OOS only for tasks they were given sees no book pipeline.
+        ...(meta.stages.some((s) => sees(s.key)) ? [["pipeline", "Pipeline", KanbanSquare]] : []),
         ...(seesDispatch ? [["dispatch", "Dispatch", Truck]] : []),
         ...(seesReprints ? [["reprints", "Reprints", Printer]] : []),
         ...(seesReports ? [["reports", "Reports", BarChart3]] : []),
