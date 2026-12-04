@@ -491,6 +491,10 @@ async def titles_get(title_id: str, c: Ctx = Depends(member_ctx)):
     out["gate"] = ({t["current"]: core.gate(t["current"], t["stages"][t["current"]], {"book": book, "nbi_mrp": nbi.get("mrp")})}
                    if t.get("current") and t["status"] == "active" and _sees(c, t["current"]) else {})
     out["listing_book"] = book if _sees(c, "listing") else None
+    cur = out["stages"].get(t.get("current") or "") or {}
+    if t["status"] == "active" and cur.get("due") and not cur.get("restricted"):
+        # Same "days late" as My tasks (working days when that's on).
+        cur["late_now"] = core.late_days(cur["due"], _today(), await _calendar(c.settings))
     return {"title": out, "events": events}
 
 

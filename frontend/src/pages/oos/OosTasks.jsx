@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ChevronRight, Printer, Truck, BookOpen, ClipboardCheck, Plus } from "lucide-react";
 import { oos, fmtDate, canDo } from "../../lib/oos";
-import { Due, Empty, Label, MoreTimeSheet, Sheet, askReason, btnGhost, btnPrimary, card, errText, input, useNotifyAsk } from "./OosBits";
+import { Due, DueEditor, Empty, Label, MoreTimeSheet, Sheet, askReason, btnGhost, btnPrimary, card, errText, input, useNotifyAsk } from "./OosBits";
 
 /* My tasks — the Pending Tasks dashboard. Overdue first, then today, this week.
    "Up for grabs": unassigned work in areas this person can update. */
@@ -283,7 +283,7 @@ function TodoSheet({ id, me, meta, people, go, onClose, onChange }) {
                         <select value={d.assignee_id} onChange={(e) => reassign(e.target.value)} className={input}>
                             {(people || []).map((p) => <option key={p.id} value={p.id}>{p.name}{!p.member ? " — will see only their tasks" : ""}</option>)}
                         </select></label>
-                    <label className="block"><Label>Due</Label><input type="date" value={d.due || ""} onChange={(e) => changeDue(e.target.value)} className={input} /></label>
+                    <label className="block"><Label>Due</Label><DueEditor value={d.due} onMove={changeDue} /></label>
                 </div>
             ) : <p className="text-sm">For <b className="font-medium">{d.assignee || "—"}</b>{d.due ? ` · due ${fmtDate(d.due)}` : ""}</p>}
             <section>

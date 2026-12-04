@@ -167,3 +167,18 @@ export function useNotifyAsk() {
     ) : null;
     return [ask, ui];
 }
+
+/** A due date you change on purpose: pick the date, then "Move date". (Typing a
+ *  date with the keyboard passes through several valid dates; acting on each
+ *  would ask "why?" again and again.) */
+export function DueEditor({ value, onMove }) {
+    const [v, setV] = useState(value || "");
+    useEffect(() => { setV(value || ""); }, [value]);
+    const changed = v && v !== (value || "");
+    return (
+        <div className="flex gap-2">
+            <input type="date" value={v} onChange={(e) => setV(e.target.value)} className={input} aria-label="Due date" />
+            {changed && <button type="button" onClick={() => onMove(v)} className={`${btnPrimary} shrink-0`}>Move date</button>}
+        </div>
+    );
+}

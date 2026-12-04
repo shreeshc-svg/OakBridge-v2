@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeft, Check, Circle, CircleDot, Lock, MinusCircle, FileUp, FileText } from "lucide-react";
 import { oos, fmtDate, canDo } from "../../lib/oos";
-import { BookPicker, Due, Label, MoreTimeSheet, PersonSelect, askReason, btnGhost, btnPrimary, card, errText, input, useNotifyAsk } from "./OosBits";
+import { BookPicker, Due, DueEditor, Label, MoreTimeSheet, PersonSelect, askReason, btnGhost, btnPrimary, card, errText, input, useNotifyAsk } from "./OosBits";
 
 /* One title: where it is in the 13 stages, the current stage's checklist and
    details (the "gate"), every stage's record, and the timeline. Phone first:
@@ -128,7 +128,7 @@ function CurrentStage({ t, s, gate, book, me, people, can, onChange }) {
                     <div className="text-xs uppercase tracking-wider text-[#6B7280]">Current stage</div>
                     <h2 className="text-lg font-medium text-[#002B5C]">{s.label}</h2>
                 </div>
-                <Due due={rec.due} urgency={rec.due ? (rec.due < new Date().toISOString().slice(0, 10) ? "overdue" : rec.due === new Date().toISOString().slice(0, 10) ? "today" : "later") : "none"} />
+                <Due due={rec.due} lateDays={rec.late_now} urgency={rec.due ? (rec.due < new Date().toISOString().slice(0, 10) ? "overdue" : rec.due === new Date().toISOString().slice(0, 10) ? "today" : "later") : "none"} />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -137,7 +137,7 @@ function CurrentStage({ t, s, gate, book, me, people, can, onChange }) {
                         : <div className="text-sm min-h-[44px] flex items-center">{rec.assignee || "Unassigned"}</div>}
                 </div>
                 <label className="block"><Label hint={`target ${s.days} days`}>Due</Label>
-                    {canAssign ? <input type="date" value={rec.due || ""} onChange={(e) => setDue(e.target.value)} className={input} />
+                    {canAssign ? <DueEditor value={rec.due} onMove={setDue} />
                         : <div className="text-sm min-h-[44px] flex items-center">{fmtDate(rec.due)}</div>}
                 </label>
             </div>
