@@ -69,7 +69,7 @@ STAGES = [
                 {"key": "pages", "label": "Pages", "type": "number", "req": True},
                 {"key": "trim", "label": "Size", "type": "text", "req": False},
                 {"key": "pub_date", "label": "Publication date", "type": "date", "req": True}]},
-    {"key": "listing", "label": "Listed on website at MRP", "area": "catalogue", "days": 3, "checks": [],
+    {"key": "listing", "label": "Listed on website and Ecommerce Platforms | NBI shared with vendors", "area": "catalogue", "days": 3, "checks": [],
      "fields": [{"key": "book_id", "label": "Book on the website", "type": "book", "req": True}]},
     {"key": "stock_in", "label": "Printed stock at warehouse", "area": "warehouse", "days": 21, "checks": [],
      "fields": [{"key": "received_on", "label": "Received on", "type": "date", "req": True},
