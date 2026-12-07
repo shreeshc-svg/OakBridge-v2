@@ -104,6 +104,10 @@ class Cursor:
         self.docs = self.docs[:n]
         return self
 
+    def skip(self, n):
+        self.docs = self.docs[n:]
+        return self
+
     async def to_list(self, n):
         return self.docs[:n]
 
@@ -153,13 +157,19 @@ class Coll:
 
     def _apply(self, d, upd, inserting=False):
         for k, v in (upd.get("$set") or {}).items():
-            if "." in k:   # Mongo dotted path: set inside the nested document
+            if "." in k:   # Mongo dotted path: set inside the nested document (or array element)
                 cur, parts = d, k.split(".")
                 for p in parts[:-1]:
-                    if not isinstance(cur.get(p), dict):
+                    if isinstance(cur, list) and p.isdigit():
+                        cur = cur[int(p)]
+                        continue
+                    if not isinstance(cur.get(p), (dict, list)):
                         cur[p] = {}
                     cur = cur[p]
-                cur[parts[-1]] = v
+                if isinstance(cur, list) and parts[-1].isdigit():
+                    cur[int(parts[-1])] = v
+                else:
+                    cur[parts[-1]] = v
             else:
                 d[k] = v
         for k, v in (upd.get("$inc") or {}).items():

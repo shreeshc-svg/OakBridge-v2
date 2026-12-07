@@ -1,16 +1,47 @@
 import React, { useState, useRef, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
-import { X, Send, ArrowRight } from "lucide-react";
-import { sendChat } from "../lib/api";
+import { useNavigate, useLocation, Link } from "react-router-dom";
+import { X, Send, ArrowRight, ThumbsUp, ThumbsDown } from "lucide-react";
+import { sendChat, sendChatFeedback } from "../lib/api";
 import { isPrerender } from "../lib/runtime";
 
 const GREETING =
-    "Hi! I'm Asterisk, the Oakbridge AI assistant. Ask me about ordering, shipping, returns, finding books — or say \"take me to the bookstore\" and I'll get you there.";
+    "Hi! I'm Asterisk — Oakbridge's own AI assistant, built and trained in-house. I can check where your order is, and help with shipping, returns and finding the right book. Ask me anything, any time.";
 const SUGGESTIONS = [
-    "Take me to the bookstore",
+    "Where is my order?",
     "What are your shipping charges?",
     "What's your return policy?",
+    "Take me to the bookstore",
 ];
+const orderGreeting = (ref) =>
+    `Hi! I'm Asterisk, Oakbridge's AI assistant. I can see your order ${ref} — ask me where it is, when it'll arrive, or anything else about it.`;
+
+/* One id per browser tab (Dec 2026): the conversation is saved under it
+   (masked, kept a year — backend/chat_log.py), and 👍/👎 point back at it. */
+function sessionId() {
+    try {
+        let v = sessionStorage.getItem("asterisk_sid");
+        if (!v) {
+            v = (window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, "");
+            sessionStorage.setItem("asterisk_sid", v);
+        }
+        return v;
+    } catch { return null; }
+}
+
+/* An order opened from the "Ask Asterisk about this order" button in our
+   emails: ?asterisk=1&order=OAK-…&ot=<token>. Kept for this tab only. */
+function readOrderLink() {
+    try {
+        const p = new URLSearchParams(window.location.search);
+        if (p.get("asterisk") === "1") {
+            const v = { ref: (p.get("order") || "").slice(0, 40), token: (p.get("ot") || "").slice(0, 64) };
+            if (v.ref && v.token) sessionStorage.setItem("asterisk_order", JSON.stringify(v));
+            return { open: true, order: v.ref && v.token ? v : null, fromLink: true };
+        }
+        const saved = JSON.parse(sessionStorage.getItem("asterisk_order") || "null");
+        return { open: false, order: saved, fromLink: false };
+    } catch { return { open: false, order: null, fromLink: false }; }
+}
 
 // Only these destinations may be auto-navigated to.
 const ROUTES = {
@@ -169,7 +200,10 @@ export default function ChatWidget() {
     const [msgs, setMsgs] = useState([{ role: "assistant", content: GREETING }]);
     const [input, setInput] = useState("");
     const [busy, setBusy] = useState(false);
+    const [order, setOrder] = useState(null);       // {ref, token} from an order email link
+    const [source, setSource] = useState("");
     const endRef = useRef(null);
+    const sendRef = useRef(null);   // the latest send(), for the "asterisk:open" event
     const inputRef = useRef(null);
     const panelRef = useRef(null);
     const launcherRef = useRef(null);
@@ -201,6 +235,30 @@ export default function ChatWidget() {
         t = setTimeout(tryShow, NUDGE_DELAY[cfg.kind] || NUDGE_DELAY.default);
         return () => clearTimeout(t);
     }, [loc.pathname]);
+
+    // Opened from an order email (?asterisk=1&order=…&ot=…) or from an "Ask
+    // Asterisk" button anywhere on the site (window "asterisk:open" event).
+    useEffect(() => {
+        if (isPrerender()) return undefined;
+        const link = readOrderLink();
+        if (link.order) setOrder(link.order);
+        if (link.open) {
+            setSource("order-email");
+            if (link.order) setMsgs([{ role: "assistant", content: orderGreeting(link.order.ref) }]);
+            setOpen(true);
+            // Take the token out of the address bar (it shouldn't be shared or bookmarked).
+            const url = new URL(window.location.href);
+            ["asterisk", "order", "ot"].forEach((k) => url.searchParams.delete(k));
+            window.history.replaceState(window.history.state, "", url.pathname + (url.search || "") + url.hash);
+        }
+        const onOpen = (e) => {
+            setSource((e.detail && e.detail.source) || "button");
+            setOpen(true);
+            if (e.detail && e.detail.prompt) setTimeout(() => sendRef.current && sendRef.current(e.detail.prompt), 50);
+        };
+        window.addEventListener("asterisk:open", onOpen);
+        return () => window.removeEventListener("asterisk:open", onOpen);
+    }, []);
 
     // Opening the chat means the nudge did its job — never show it again.
     useEffect(() => {
@@ -279,11 +337,14 @@ export default function ChatWidget() {
             const history = nextMsgs
                 .slice(1, -1)
                 .map((m) => ({ role: m.role, content: m.content }));
-            const res = await sendChat(message, history);
+            const res = await sendChat(message, history, {
+                session_id: sessionId(), source: source || undefined,
+                order_ref: order?.ref || undefined, order_token: order?.token || undefined,
+            });
             const { text: clean, go } = parseGo(res.reply);
             setMsgs((cur) => [
                 ...cur,
-                { role: "assistant", content: clean || (go ? `Taking you to ${labelFor(go)}…` : ""), go },
+                { role: "assistant", content: clean || (go ? `Taking you to ${labelFor(go)}…` : ""), go, turn: res.turn },
             ]);
             if (go) setTimeout(() => nav(go), 600); // widget lives in Layout, so chat stays open
         } catch (err) {
@@ -300,6 +361,14 @@ export default function ChatWidget() {
         } finally {
             setBusy(false);
         }
+    };
+    sendRef.current = send;
+    const vote = (i, v) => {
+        const m = msgs[i];
+        const sid = sessionId();
+        if (m?.turn == null || !sid || m.vote) return;
+        setMsgs((cur) => cur.map((x, j) => (j === i ? { ...x, vote: v } : x)));
+        sendChatFeedback(sid, m.turn, v).catch(() => {});
     };
 
     return (
@@ -365,9 +434,9 @@ export default function ChatWidget() {
                     className="fixed z-50 bottom-above-tray-2 right-5 md:bottom-24 w-[92vw] max-w-[380px] h-[70vh] max-h-[560px] bg-white border border-[#E5E7EB] shadow-2xl flex flex-col overflow-hidden"
                 >
                     <div className="bg-[#F59E0B] text-[#002B5C] px-5 py-4">
-                        <div className="font-serif text-lg leading-tight">Oakbridge Assistant</div>
+                        <div className="font-serif text-lg leading-tight">Asterisk · Oakbridge AI</div>
                         <div className="font-mono text-[10px] uppercase tracking-widest text-[#002B5C]/70 mt-1">
-                            FAQs &amp; help
+                            Order status · FAQs · help — built in-house
                         </div>
                     </div>
 
@@ -386,6 +455,14 @@ export default function ChatWidget() {
                                 >
                                     {m.content}
                                 </div>
+                                {m.role === "assistant" && m.turn != null && (
+                                    <div className="mt-1 flex items-center gap-1 text-[#9CA3AF]" data-testid="chat-feedback">
+                                        {m.vote ? <span className="text-[10px]">{m.vote === "up" ? "Thanks!" : "Thanks — we'll use this to improve."}</span> : <>
+                                            <button type="button" onClick={() => vote(i, "up")} aria-label="Helpful" className="p-1.5 hover:text-[#16A34A]"><ThumbsUp size={13} /></button>
+                                            <button type="button" onClick={() => vote(i, "down")} aria-label="Not helpful" className="p-1.5 hover:text-[#CC0033]"><ThumbsDown size={13} /></button>
+                                        </>}
+                                    </div>
+                                )}
                                 {m.go && (
                                     <button
                                         onClick={() => nav(m.go)}
@@ -450,7 +527,8 @@ export default function ChatWidget() {
                         </button>
                     </div>
                     <div className="px-4 pb-2 text-[10px] text-[#4B5563] bg-white">
-                        AI assistant — may be imperfect. For orders, email info@oakbridge.in.
+                        AI assistant — may be imperfect. Chats are saved to improve Asterisk (contact details masked) —{" "}
+                        <Link to="/privacy" className="underline">privacy</Link>.
                     </div>
                 </div>
             )}

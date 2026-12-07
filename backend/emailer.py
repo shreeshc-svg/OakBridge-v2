@@ -216,6 +216,37 @@ def _pod_receipt_note(order: dict) -> str:
       </td></tr>"""
 
 
+def asterisk_row(order: dict, lead: str = "Questions about this order?") -> str:
+    """The "Ask Asterisk about this order" block (Dec 2026) for order emails.
+
+    The button opens the website with Asterisk, our in-house AI assistant,
+    already open and THIS order loaded — the link carries a token only this
+    email has (chat_log.order_token), so it works without signing in but can't
+    be used to look up anyone else's order. Never raises: no block is better
+    than a broken receipt."""
+    try:
+        from chat_log import order_token
+        import urllib.parse as _u
+        num, oid = order.get("order_number") or "", order.get("id") or ""
+        if not (num and oid):
+            return ""
+        site = (os.environ.get("SITE_URL") or "https://www.oakbridge.in").rstrip("/")
+        url = f"{site}/?asterisk=1&order={_u.quote(num)}&ot={order_token(oid)}"
+        return f"""
+      <tr><td style="padding:24px 36px 0;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#F0F5FF;border:1px solid #D6E4F5;">
+          <tr><td style="padding:18px 20px;">
+            <div style="font-family:monospace;text-transform:uppercase;letter-spacing:1.5px;font-size:10px;color:#0B4A8B;">&#10033; Asterisk &middot; our AI assistant</div>
+            <p style="margin:8px 0 0;font-size:15px;line-height:1.6;color:{BRAND_NAVY};"><strong>{lead}</strong> Ask Asterisk &mdash; built and trained
+              in-house for Oakbridge. It can see this order's status and answer straight away, any time of day.</p>
+            <a href="{url}" style="display:inline-block;margin-top:12px;background:{BRAND_NAVY};color:#FFFFFF;padding:12px 20px;text-decoration:none;font-size:14px;">Ask Asterisk about this order &rarr;</a>
+          </td></tr>
+        </table>
+      </td></tr>"""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def render_order_receipt_html(order: dict) -> str:
     """Branded HTML receipt for a paid order. `order` is the dict from db.orders."""
     # The customer's own receipt shows where the parcel is going, not where the
@@ -349,11 +380,12 @@ def render_order_receipt_html(order: dict) -> str:
           {address}
         </div>
       </td></tr>
+{asterisk_row(order)}
 
       <!-- Footer -->
       <tr><td style="padding:40px 36px 36px;">
         <div style="border-top:1px solid #E5E7EB;padding-top:24px;font-size:12px;line-height:1.6;color:{BRAND_GREY};">
-          Questions? Reply to this email or write to us at <a href="mailto:info@oakbridge.in" style="color:{BRAND_NAVY};">info@oakbridge.in</a>.<br>
+          Quickest answer: Asterisk, above. Or reply to this email or write to us at <a href="mailto:info@oakbridge.in" style="color:{BRAND_NAVY};">info@oakbridge.in</a>.<br>
           Oakbridge Publishing Pvt. Ltd. · B3 Tower, Spaze iTech Park, Sector 49, Gurugram, Haryana 122018
         </div>
       </td></tr>
@@ -1616,6 +1648,7 @@ def render_order_dispatched_html(order: dict, note: str = "") -> str:
       </td></tr>
       {link_row}
       {note_row}
+      {asterisk_row(order, "Where is it now?")}
       <tr><td style="padding:26px 36px 36px;">
         <div style="border-top:1px solid #E5E7EB;padding-top:20px;font-size:12px;line-height:1.7;color:{BRAND_GREY};">
           Tracking can take a few hours to show movement after collection.<br>

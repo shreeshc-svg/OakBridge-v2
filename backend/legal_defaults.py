@@ -243,8 +243,13 @@ give), waitlist and "notify me when in stock" requests, and contact-form message
 *Purpose:* respond to you and do what you asked. *Basis:* legitimate use (you gave the
 data for that purpose); consent where we ask for it.
 
-**2.9 Our AI assistant.** Your messages and, if you are signed in, a summary of your
-own orders. *Purpose:* answer your question. *Basis:* consent (you choose to use it).
+**2.9 Our AI assistant (Asterisk).** Your messages and, if you are signed in (or open
+the chat from the button in your order email), a summary of your own orders.
+*Purpose:* answer your question, and — from your saved conversations — improve the
+assistant's answers. We save each conversation with email addresses, phone numbers
+and similar numbers masked out; if you are signed in it is linked to your account so
+our support team can help you, and only staff specifically authorised can read it.
+*Basis:* consent (you choose to use it).
 
 **2.10 Analytics and session recording.** Only if you allow them in our cookie
 banner: pages viewed, titles browsed and where people get stuck (analytics), the
@@ -320,6 +325,8 @@ restrictions the Government of India notifies on transfers to particular countri
 - **Job applications:** while we consider you for the role and similar openings,
   then deleted; sooner if you ask us at {_EMAIL}.
 - **Security logs:** at least one year, as the DPDP Rules require.
+- **Conversations with our AI assistant:** one year from your last message, then
+  deleted automatically; sooner if you ask us at {_EMAIL}.
 
 ## 7. Security and data breaches
 We protect your data with encrypted connections (HTTPS), password hashing, access

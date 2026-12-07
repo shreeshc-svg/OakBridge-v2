@@ -70,6 +70,9 @@ export const ADMIN_NAV = [
     { to: "/admin/waitlists", label: "Waitlists", icon: Inbox },
     { to: "/admin/users", label: "Users", icon: Users },
     { to: "/admin/spam", label: "Spam", icon: ShieldAlert },
+    // Customers' conversations with Asterisk (chat_log.py): "asterisk-chats" section —
+    // super admins and people granted it only.
+    { to: "/admin/asterisk-chats", label: "Asterisk chats", icon: MessageCircle },
     { to: "/admin/audit", label: "Audit Logs", icon: ScrollText },
     { to: "/admin/legal", label: "Legal", icon: Scale },
     { to: "/admin/settings", label: "Settings", icon: Settings },
@@ -113,7 +116,7 @@ export const NAV_GROUPS = [
     { key: "catalogue", label: "Catalogue", icon: Library, items: ["/admin/books", "/admin/books/reviews", "/admin/ebooks", "/admin/packs", "/admin/hampers", "/admin/authors"] },
     { key: "marketing", label: "Marketing", icon: Megaphone, items: ["/admin/marketing", "/admin/marketing/emails", "/admin/marketing/wishlists", "/admin/whatsapp", "/admin/coupons", "/admin/waitlists"] },
     { key: "website", label: "Website", icon: Globe, items: ["/admin/pages", "/admin/pages/reading-lists", "/admin/pages/catalogues", "/admin/pages/event-highlights", "/admin/page-bookstore", "/admin/page-book", "/admin/navigation", "/admin/media", "/admin/media-gallery", "/admin/careers", "/admin/legal"] },
-    { key: "inbox", label: "Inbox", icon: Inbox, items: ["/admin/messages", "/admin/submissions", "/admin/spam"] },
+    { key: "inbox", label: "Inbox", icon: Inbox, items: ["/admin/messages", "/admin/submissions", "/admin/spam", "/admin/asterisk-chats"] },
     { key: "admin", label: "Admin", icon: Settings, items: ["/admin/audit", "/admin/settings"] },
 ];
 

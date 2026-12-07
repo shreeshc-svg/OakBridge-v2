@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import { useFormShield, HoneypotField } from "../lib/formShield";
 import { breadcrumbLd } from "../lib/schema";
+import AskAsterisk from "../components/AskAsterisk";
 
 export default function Contact() {
     const { website, setWebsite, shield } = useFormShield();
@@ -98,6 +99,11 @@ export default function Contact() {
                     {site.contact_body ||
                         "Questions about our books, bulk orders for your school, press inquiries, or manuscripts — reach us through the form below or at the addresses to the right."}
                 </p>
+                {/* Asterisk first for quick questions (Dec 2026): an answer now,
+                    instead of an email and a wait. */}
+                <AskAsterisk className="mt-8 max-w-2xl" title="Fastest answer: ask Asterisk"
+                    text="Our in-house AI assistant answers straight away, 24/7 — order status (sign in, or use the button in your order email), shipping, returns and finding books. For anything else, write to us below."
+                    source="contact" />
             </section>
 
             <section className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 py-20 grid grid-cols-1 lg:grid-cols-12 gap-12">

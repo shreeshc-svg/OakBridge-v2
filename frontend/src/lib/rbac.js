@@ -31,6 +31,7 @@ export const SECTIONS = [
     "submissions",
     "waitlists",
     "spam",
+    "asterisk-chats",
     "audit",
     "users",
     "legal",
@@ -61,6 +62,7 @@ export const SECTION_LABELS = {
     submissions: "Submissions",
     waitlists: "Waitlists",
     spam: "Spam",
+    "asterisk-chats": "Asterisk chats",
     audit: "Audit Logs",
     users: "Users",
     legal: "Legal",
@@ -79,7 +81,7 @@ export const SECTION_GROUPS = [
     },
     { label: "Fulfilment", sections: ["orders", "whatsapp", "coupons"] },
     { label: "Marketing", sections: ["marketing"] },
-    { label: "Enquiries", sections: ["messages", "submissions", "waitlists", "spam"] },
+    { label: "Enquiries", sections: ["messages", "submissions", "waitlists", "spam", "asterisk-chats"] },
     { label: "Governance", sections: ["users", "audit", "legal", "settings"] },
 ];
 
@@ -104,7 +106,8 @@ export const SHARED_CONTENT_SECTIONS = [
 export const ROLE_PRESETS = {
     superadmin: SECTIONS,
     admin: SECTIONS,
-    manager: SECTIONS.filter((s) => !["users", "legal", "settings"].includes(s)),
+    // Asterisk chats: customers' conversations — super admins and people granted it only.
+    manager: SECTIONS.filter((s) => !["users", "legal", "settings", "asterisk-chats"].includes(s)),
     editor: [
         "dashboard", "books", "authors", "pages", "navigation",
         "media", "media-gallery", "careers", "page-bookstore", "page-book", "ebooks",

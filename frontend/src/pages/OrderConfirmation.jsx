@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 import { fetchOrder, formatINR, mediaUrl } from "../lib/api";
 import { track } from "../lib/analytics";
+import AskAsterisk from "../components/AskAsterisk";
 
 export default function OrderConfirmation() {
     const { id } = useParams();
@@ -181,6 +182,9 @@ export default function OrderConfirmation() {
                     ))}
                 </ul>
             </div>
+
+            <AskAsterisk className="mt-12" title="Questions about this order? Ask Asterisk"
+                prompt={`Where is my order ${order.order_number}?`} source="order-confirmation" />
 
             <div className="mt-14 text-center">
                 <Link

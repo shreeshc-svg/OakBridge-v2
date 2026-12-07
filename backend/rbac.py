@@ -28,6 +28,9 @@ from __future__ import annotations
 
 # ---------------------------------------------------------------- sections ---
 # Mirrors the admin sidebar. Key = path suffix under /admin.
+# "asterisk-chats" (Admin → Inbox → Asterisk chats, chat_log.py) holds customers'
+# conversations linked to their accounts: super admins, and only the people a
+# super admin grants it to — deliberately left out of the manager preset.
 SECTIONS: tuple[str, ...] = (
     "dashboard",
     "books",
@@ -52,6 +55,7 @@ SECTIONS: tuple[str, ...] = (
     "submissions",
     "waitlists",
     "spam",
+    "asterisk-chats",
     "audit",
     "users",
     "legal",
@@ -82,6 +86,7 @@ SECTION_LABELS: dict[str, str] = {
     "submissions": "Submissions",
     "waitlists": "Waitlists",
     "spam": "Spam",
+    "asterisk-chats": "Asterisk chats",
     "audit": "Audit Logs",
     "users": "Users",
     "legal": "Legal",
@@ -133,6 +138,7 @@ SECTION_PATHS: dict[str, set[str]] = {
     # fails closed for everyone but a superadmin, and the section could never be
     # granted to anybody.
     "spam": {"spam"},
+    "asterisk-chats": {"asterisk-chats"},
     "audit": {"audit"},
     "careers": {"job-applications", "collections"},
     "media": {"media", "uploads"},
@@ -198,7 +204,7 @@ for _section, _paths in SECTION_PATHS.items():
 ROLE_PRESETS: dict[str, tuple[str, ...]] = {
     "superadmin": SECTIONS,
     "admin": SECTIONS,  # legacy value — identical, so no existing login breaks
-    "manager": tuple(s for s in SECTIONS if s not in {"users", "legal", "settings"}),
+    "manager": tuple(s for s in SECTIONS if s not in {"users", "legal", "settings", "asterisk-chats"}),
     "editor": (
         "dashboard", "books", "authors", "pages", "navigation",
         "media", "media-gallery", "careers", "page-bookstore", "page-book", "ebooks",

@@ -7,6 +7,7 @@ import HrmShortcut from "../components/HrmShortcut";
 import { useHrmAccess } from "../lib/hrmAccess";
 import OosShortcut from "../components/OosShortcut";
 import { useOosAccess } from "../lib/oos";
+import AskAsterisk from "../components/AskAsterisk";
 import { fetchMyOrders, formatINR, verifyOtp, resendOtp, formatApiError } from "../lib/api";
 import { toast } from "sonner";
 
@@ -201,6 +202,8 @@ export default function Account() {
 
                     {!loading && orders.length > 0 && (
                         <div className="mt-8 space-y-4">
+                            <AskAsterisk title="Where's my order? Ask Asterisk" prompt="Where is my latest order?" source="account"
+                                text="Asterisk, our in-house AI assistant, can see your orders below and tell you where each one is — no email needed." />
                             {orders.map((o) => (
                                 <Link
                                     to={`/order-confirmation/${o.id}`}

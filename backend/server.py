@@ -760,6 +760,8 @@ async def startup_event():
     await seed_coupons()
     await ensure_indexes()
     await ensure_feature_indexes()
+    from chat_log import ensure_indexes as asterisk_indexes   # Asterisk chats: one-year TTL
+    await asterisk_indexes()
     from hrm import ensure_indexes as hrm_indexes
     from hrm_leave import ensure_indexes as hrm_leave_indexes
     from hrm_goals import ensure_indexes as hrm_goals_indexes
@@ -2232,6 +2234,9 @@ app.include_router(event_highlights_router)
 app.include_router(event_highlights_admin_router)
 from oos import router as oos_router  # noqa: E402
 app.include_router(oos_router)
+from chat_log import admin_router as asterisk_admin_router, public_router as asterisk_router  # noqa: E402
+app.include_router(asterisk_router)
+app.include_router(asterisk_admin_router)
 from warehouse import wh_router, wh_admin_router  # noqa: E402
 app.include_router(inventory_router)
 app.include_router(wh_router)

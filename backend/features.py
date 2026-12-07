@@ -3736,6 +3736,13 @@ class ChatRequest(BaseModel):
     # Six turns are used; anything beyond that is refused at the door rather
     # than parsed and discarded.
     history: list[ChatTurn] = Field(default_factory=list, max_length=20)
+    # Dec 2026: the conversation's id (recorded — chat_log.py), and an order
+    # opened from the "Ask Asterisk about this order" button in our emails
+    # (order number + a token only our email carries — chat_log.order_token).
+    session_id: Optional[str] = Field(default=None, max_length=64)
+    order_ref: Optional[str] = Field(default=None, max_length=40)
+    order_token: Optional[str] = Field(default=None, max_length=64)
+    source: Optional[str] = Field(default=None, max_length=40)
 
 
 async def _relevant_books(message: str, limit: int = 5) -> str:
@@ -3813,7 +3820,7 @@ async def _chat_system_prompt(orders_ctx: str = "", books_ctx: str = "") -> str:
     returns = s.get("pdp_returns", "14-day returns")
     if orders_ctx:
         order_rule = (
-            "- You MAY answer this signed-in customer's questions about THEIR OWN orders using the "
+            "- You MAY answer this customer's questions about THEIR OWN orders using the "
             "CUSTOMER ORDERS data below. Use ONLY that data; never reveal, guess or discuss anyone "
             "else's orders. For refunds in progress or details not shown below, direct them to "
             "info@oakbridge.in.\n"
@@ -3824,13 +3831,15 @@ async def _chat_system_prompt(orders_ctx: str = "", books_ctx: str = "") -> str:
             "written below.\n"
         )
         order_block = (
-            "\n\nCUSTOMER ORDERS (the signed-in user's own orders only — never share with anyone else):\n"
+            "\n\nCUSTOMER ORDERS (this customer's own orders only — never share with anyone else):\n"
             + orders_ctx + "\n"
         )
     else:
         order_rule = (
-            "- For a specific order's status, a personal account or a refund in progress, ask the "
-            "user to sign in so you can look up their orders, or to email info@oakbridge.in.\n"
+            "- You CAN check order status. For a specific order, ask for the order number (it looks like "
+            "OAK-260804-9F3A21, in their receipt email) AND the email address it was placed with — or "
+            "suggest signing in, or the 'Ask Asterisk about this order' button in their order email. "
+            "Only email info@oakbridge.in for a refund in progress or something you can't see.\n"
         )
         order_block = ""
     books_block = ("\n\nRELEVANT BOOKS (real catalog matches for this query — use for summaries, "
@@ -3969,6 +3978,51 @@ async def _user_orders_context(user: dict, message: str = "") -> str:
     return "\n".join(lines)
 
 
+def _one_order_line(o: dict, with_tracking: bool) -> str:
+    items = "; ".join(f"{it.get('title', '?')} x{it.get('quantity', 1)}" for it in (o.get("items") or [])[:5]) or "-"
+    line = (f"- Order {o.get('order_number', '-')} placed {(o.get('created_at') or '')[:10]}: order-status={o.get('status', '-')}, "
+            f"payment={o.get('payment_status', '-')}, total=Rs {o.get('total', 0)}. Items: {items}")
+    awb, courier = (o.get("tracking_id") or "").strip(), (o.get("courier") or "").strip()
+    if with_tracking and awb:
+        line += f" TRACKING: AWB {awb}" + (f" with {courier}" if courier else "") + " (emailed to this customer when the parcel was collected)."
+    return line
+
+
+_EMAIL_IN_TEXT = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+async def _guest_order_context(payload: "ChatRequest") -> tuple[str, Optional[str]]:
+    """An order for someone who isn't signed in (Dec 2026). Two ways, both
+    needing proof the order is theirs — never just a number someone guessed:
+      1. they came from the "Ask Asterisk" button in our order email (the
+         link carries a token only that email has — chat_log.token_ok);
+      2. they typed the order number AND the email it was placed with.
+    Delivery address and phone are never put in front of the model."""
+    import chat_log
+    proj = {"_id": 0, "id": 1, "order_number": 1, "created_at": 1, "status": 1, "payment_status": 1, "total": 1, "items": 1,
+            "tracking_id": 1, "courier": 1, "email": 1}
+    if payload.order_ref and payload.order_token:
+        o = await db.orders.find_one({"order_number": payload.order_ref.strip().upper()}, proj)
+        if o and chat_log.token_ok(o["id"], payload.order_token):
+            return ("This customer opened the chat from their order email, so this order is theirs:\n" + _one_order_line(o, True),
+                    o["order_number"])
+    nums = list(_order_numbers_in(payload.message))
+    emails = [e.lower() for e in _EMAIL_IN_TEXT.findall(payload.message or "")]
+    if nums and emails:
+        # OAK2612079F3A21 → OAK-261207-9F3A21, the stored form.
+        wanted = [f"{n[:3]}-{n[3:9]}-{n[9:]}" for n in nums if len(n) == 15]
+        async for o in db.orders.find({"order_number": {"$in": wanted}}, proj):
+            if (o.get("email") or "").lower() in emails:
+                return ("The customer gave this order's number and the email it was placed with, so it is theirs:\n"
+                        + _one_order_line(o, True), o["order_number"])
+        return ("The customer gave an order number and an email that don't match any order together. Say so kindly and ask them "
+                "to check both (as in their order email), or to sign in.", None)
+    if nums:
+        return ("The customer gave an order number but isn't signed in. To protect their privacy, ask for the email address the "
+                "order was placed with (or to sign in, or use the 'Ask Asterisk' button in their order email). Do not guess.", None)
+    return "", None
+
+
 """The reply given to anything that is not a question about Oakbridge.
 
 Identical wording whether the refusal came from the pattern check below or from
@@ -4048,14 +4102,22 @@ async def chat_endpoint(
             detail="You've sent a lot of messages just now — please wait a minute and try again.",
         )
 
+    import chat_log
+    sid, src = payload.session_id, (payload.source or "")
+
     if _INJECTION_RE.search(payload.message or ""):
-        # Logged, not stored: worth seeing in the logs, not worth a collection.
         log.info("chat: refused a prompt-injection attempt from %s", ip or "unknown")
-        return {"reply": CHAT_REFUSAL}
+        turn = await chat_log.record(sid, user, payload.message, CHAT_REFUSAL, source=src)
+        return {"reply": CHAT_REFUSAL, "turn": turn}
 
     # The message is passed in because tracking numbers are only added for an
     # order the customer has quoted the number of — see _user_orders_context.
     orders_ctx = await _user_orders_context(user, payload.message) if user else ""
+    order_seen = None
+    if not user or (payload.order_ref and payload.order_token):
+        g_ctx, order_seen = await _guest_order_context(payload)
+        if g_ctx:
+            orders_ctx = (orders_ctx + "\n" + g_ctx).strip()
     books_ctx = await _relevant_books(payload.message)
     system = await _chat_system_prompt(orders_ctx, books_ctx)
     history = [{"role": t.role, "content": t.content} for t in payload.history][-6:]
@@ -4064,6 +4126,7 @@ async def chat_endpoint(
         reply = await llm_chat(system, messages)
     except LLMError:
         log.exception("chatbot LLM call failed")
+        await chat_log.record(sid, user, payload.message, "(the assistant was unavailable)", error=True, source=src)
         raise HTTPException(
             status_code=503,
             detail="The assistant is unavailable right now — please email info@oakbridge.in.",
@@ -4081,9 +4144,11 @@ async def chat_endpoint(
     """
     if any(m in reply for m in _PROMPT_LEAK_MARKERS):
         log.warning("chat: reply contained system-prompt text, replaced. ip=%s", ip or "unknown")
-        return {"reply": CHAT_REFUSAL}
+        reply = CHAT_REFUSAL
 
-    return {"reply": reply}
+    turn = await chat_log.record(sid, user, payload.message, reply, source=src,
+                                 order_number=order_seen or next(iter(_order_numbers_in(payload.message)), None))
+    return {"reply": reply, "turn": turn}
 
 
 # ============== PRODUCT EMAIL: FIRST-ORDER NUDGE ==============
