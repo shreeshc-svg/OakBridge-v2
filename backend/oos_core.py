@@ -169,6 +169,18 @@ def restrict(stages: dict, access: Optional[dict], superadmin: bool) -> dict:
             for k, v in (stages or {}).items()}
 
 
+def can_open(mode: str, superadmin: bool, employee: Optional[dict]) -> bool:
+    """May this person OPEN OOS (and see the My OOS button)? (Dec 2026)
+
+    Every active employee, in Trial and Live — what they see inside is decided
+    per section by a super admin (Settings → Access by person); with no access
+    they see only My tasks (their own tasks, if any). Hidden: super admins
+    only. Who gets OOS EMAILS is narrower — see member()."""
+    if superadmin:
+        return True
+    return mode != "hidden" and bool(employee) and employee.get("status") == "active"
+
+
 def member(mode: str, superadmin: bool, employee: Optional[dict], access: Optional[dict], testers: list,
            has_tasks: bool = False) -> bool:
     """May this person open OOS at all?

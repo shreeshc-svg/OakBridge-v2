@@ -66,7 +66,9 @@ class Ctx:
     def __init__(self, user, people, me, sa, access, settings, has_tasks=False):
         self.user, self.people, self.me, self.sa, self.access, self.settings = user, people, me, sa, access, settings
         self.has_tasks = has_tasks
-        self.member = core.member(settings["mode"], sa, me, access, settings.get("testers") or [], has_tasks)
+        # Opening OOS: every active employee (Trial / Live). What they see is
+        # per section. Emails still follow core.member (testers in Trial).
+        self.member = core.can_open(settings["mode"], sa, me)
 
     def can(self, area: str, need: str = "update") -> bool:
         return core.can(self.access, area, need, self.sa)
@@ -128,7 +130,7 @@ async def _ctx(user: dict) -> Ctx:
 async def member_ctx(user: dict = Depends(get_current_user)) -> Ctx:
     c = await _ctx(user)
     if not c.member:
-        raise HTTPException(status_code=403, detail="OOS isn't open for you yet — ask a super admin for access.")
+        raise HTTPException(status_code=403, detail="OOS isn't open yet — it's being set up.")
     return c
 
 
@@ -236,7 +238,7 @@ async def _notify(c, emp_id: Optional[str], subject: str, text: str, link: str, 
 async def oos_me(user: dict = Depends(get_current_user)):
     c = await _ctx(user)
     if not c.member:
-        raise HTTPException(status_code=403, detail="OOS isn't open for you yet — ask a super admin for access.")
+        raise HTTPException(status_code=403, detail="OOS isn't open yet — it's being set up.")
     mine = await _task_rows(c, "mine")
     return {"name": c.name, "employee_id": (c.me or {}).get("id"), "superadmin": c.sa, "mode": c.settings["mode"],
             "sections": {k: core.level(c.access, k, c.sa) for k in core.SECTIONS},

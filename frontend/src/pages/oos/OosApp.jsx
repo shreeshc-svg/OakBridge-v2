@@ -86,7 +86,7 @@ export default function OosApp() {
                 <div className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-3">
                     <div className="font-serif text-xl flex-1 min-w-0 truncate">OakBridge <span className="text-[#F5B841]">OOS</span></div>
                     {me.mode !== "live" && (
-                        <span className="text-[10px] font-mono tracking-widest uppercase bg-[#F5B841] text-[#002B5C] px-2 py-0.5" title={me.mode === "trial" ? "Trial: only testers and super admins see OOS" : "Hidden: only super admins see OOS"}>
+                        <span className="text-[10px] font-mono tracking-widest uppercase bg-[#F5B841] text-[#002B5C] px-2 py-0.5" title={me.mode === "trial" ? "Trial: every employee can open OOS; emails go to testers only" : "Hidden: only super admins see OOS"}>
                             {me.mode === "trial" ? "Trial" : "Hidden"}
                         </span>
                     )}

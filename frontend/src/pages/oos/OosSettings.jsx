@@ -8,9 +8,9 @@ import { Label, PersonSelect, Sheet, btnGhost, btnPrimary, card, errText, input,
    live), who may see / update which area, and each stage's target days and
    default owner. */
 const MODES = [
-    ["hidden", "Hidden", EyeOff, "Only super admins can open OOS."],
-    ["trial", "Trial", FlaskConical, "Super admins and the testers you pick. Everything made now is marked Trial."],
-    ["live", "Live", Rocket, "Everyone you've given access to."],
+    ["hidden", "Hidden", EyeOff, "Only super admins can open OOS. No My OOS button for employees."],
+    ["trial", "Trial", FlaskConical, "Every employee gets My OOS and sees what you allow below. Emails go only to the testers you pick (and anyone given a task). Everything made now is marked Trial."],
+    ["live", "Live", Rocket, "Every employee gets My OOS and sees what you allow below. Emails go to everyone with access."],
 ];
 const LEVEL_TONE = { view: "bg-[#EEF2F7] text-[#334155]", update: "bg-[#E7F6EC] text-[#166534]" };
 
@@ -53,7 +53,7 @@ export default function OosSettings({ meta, reloadMe }) {
                 {s.mode === "trial" && (
                     <div className={`${card} p-3`}>
                         <div className="text-sm font-medium text-[#002B5C] mb-1">Testers ({s.testers.length})</div>
-                        <p className="text-xs text-[#6B7280] mb-2">They also need access below. {trialCount > 0 && `${trialCount} trial record(s) so far.`}</p>
+                        <p className="text-xs text-[#6B7280] mb-2">Testers get OOS emails during the Trial (everyone else can still open OOS). {trialCount > 0 && `${trialCount} trial record(s) so far.`}</p>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
                             {people.map((p) => (
                                 <label key={p.id} className="flex items-center gap-3 min-h-[44px] cursor-pointer">
@@ -248,7 +248,7 @@ function DailyEmail({ s, save }) {
                 )}
                 <Toggle on={s.working_days} onChange={(v) => save({ working_days: v })} label="Count working days"
                     hint="Target days, “days late” and escalation skip weekly offs and company holidays from the HRM calendar." />
-                <p className="text-xs text-[#6B7280]">{s.mode === "hidden" ? "OOS is hidden, so no daily emails go out." : s.mode === "trial" ? "Trial: only testers get these." : "Live: everyone with access gets these."}
+                <p className="text-xs text-[#6B7280]">{s.mode === "hidden" ? "OOS is hidden, so no daily emails go out." : s.mode === "trial" ? "Trial: only testers (and people given a task) get these." : "Live: everyone with access gets these."}
                     {s.last_daily && ` Last run: ${s.last_daily}.`}</p>
                 <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={preview} className={btnGhost}>Preview today's emails</button>
