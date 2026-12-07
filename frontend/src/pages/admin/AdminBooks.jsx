@@ -64,7 +64,9 @@ const BLANK = {
     ebook_url: "",
     ebook_price: "",
     store_links: {},
-    stock: 100,
+    // 0, not 100 (Dec 2026): a title nobody has counted must not go live as
+    // "100 in stock". The warehouse gives it its first count.
+    stock: 0,
     variants: [],
     is_volume_set: false,
     volumes: [],

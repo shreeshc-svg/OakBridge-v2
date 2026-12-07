@@ -23,7 +23,7 @@ import jwt
 import rbac
 import volume_sets
 from audit import audit_log, LOGIN, LOGIN_FAILED, LOGOUT, REGISTER, USER_DELETED, SPAM_PURGED
-from book_clean import clean_book_fields
+from book_clean import clean_book_fields, isbn_clash, isbn_key
 from csv_export import csv_response, flatten_items
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security.utils import get_authorization_scheme_param
@@ -1676,9 +1676,28 @@ async def warehouse_owns_stock(product_type: Optional[str]) -> bool:
 
 
 
+async def _refuse_isbn_clash(isbn, product_type, exclude_id: Optional[str] = None) -> None:
+    """One ISBN = one single-book listing. To show a set in Books AND Gifting,
+    make a pack and a hamper of its titles (both share the real stock)."""
+    key = isbn_key(isbn)
+    if len(key) < 10:
+        return
+    digits = "[^0-9Xx]*".join(re.escape(ch) for ch in key)
+    q = {"isbn": {"$regex": f"^[^0-9Xx]*{digits}[^0-9Xx]*$"}}
+    if exclude_id:
+        q["id"] = {"$ne": exclude_id}
+    others = await db.books.find(q, {"_id": 0, "id": 1, "title": 1, "isbn": 1, "product_type": 1}).to_list(20)
+    hit = isbn_clash(isbn, product_type, others)
+    if hit:
+        raise HTTPException(status_code=409, detail=(
+            f"ISBN {isbn} is already used by “{hit.get('title', '')}”. One book can be listed only once — to show it in "
+            "Gifting too, make a hamper of it; for a set of several books, make a pack."))
+
+
 @admin_router.post("/books")
 async def admin_create_book(payload: BookAdminCreate):
     doc = clean_book_fields({"id": str(uuid.uuid4()), **payload.model_dump()})
+    await _refuse_isbn_clash(doc.get("isbn"), doc.get("product_type"))
     doc["store_links"] = clean_store_links(doc.get("store_links"))
     doc["gallery"] = clean_gallery(doc.get("gallery"))
     if doc.get("coming_soon") and doc.get("pod"):
@@ -1735,6 +1754,12 @@ async def admin_update_book(book_id: str, payload: BookAdminUpdate):
     )
     if prev is None:
         raise HTTPException(status_code=404, detail="Book not found")
+    if "isbn" in updates:
+        # Checked only when the ISBN actually changes, so a duplicate made
+        # before this check can still be edited (and switched off).
+        old = await db.books.find_one({"id": book_id}, {"_id": 0, "isbn": 1})
+        if isbn_key(updates["isbn"]) != isbn_key((old or {}).get("isbn")):
+            await _refuse_isbn_clash(updates["isbn"], updates.get("product_type", prev.get("product_type")), exclude_id=book_id)
     # A pre-order is a promise of a publication day; print on demand is a
     # promise of 5–7 working days. One book can't make both.
     if updates.get("coming_soon", prev.get("coming_soon")) and updates.get("pod", prev.get("pod")):
