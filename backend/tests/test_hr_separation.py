@@ -129,6 +129,11 @@ import hrm_lifecycle as HL  # noqa: E402
 
 for m in (HS, HR, HL):
     m._today = lambda: T
+# The HRM's own "today" too: it decides who has already left (hrm._people).
+# Without this the test used the real date and started failing once the
+# sample last day (5 Dec 2026) was in the past.
+import hrm  # noqa: E402
+hrm._today_ist = lambda: T
 
 
 async def expect(coro, status, label):
