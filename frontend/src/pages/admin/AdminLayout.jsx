@@ -4,7 +4,8 @@ import { LogOut, ExternalLink, Menu, X, ChevronDown } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { Toaster } from "../../components/ui/sonner";
 import { fetchSettings } from "../../lib/api";
-import { canPath, sectionForPath, SECTION_LABELS } from "../../lib/rbac";
+import { canPath, sectionForPath, SECTION_LABELS, isSuperadmin } from "../../lib/rbac";
+import AdminAsterisk from "../../components/AdminAsterisk";
 import NoIndex from "../../components/NoIndex";
 import HrmShortcut from "../../components/HrmShortcut";
 import BackToTop from "../../components/BackToTop";
@@ -219,6 +220,8 @@ export default function AdminLayout() {
                 {footerLinks}
             </aside>
 
+            {/* Asterisk for Admin: super admins only (the server checks too). */}
+            {isSuperadmin(user?.role) && <AdminAsterisk />}
             <main className="p-4 sm:p-6 md:p-8 lg:p-10 min-w-0">
                 {allowedHere ? (
                     <Outlet />

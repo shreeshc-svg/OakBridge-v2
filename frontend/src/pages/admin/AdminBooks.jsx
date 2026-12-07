@@ -1483,7 +1483,8 @@ export default function AdminBooks() {
     const [releaseOrderOpen, setReleaseOrderOpen] = useState(false);
     const [repairAuthorsOpen, setRepairAuthorsOpen] = useState(false);
     const [loading, setLoading] = useState(true);
-    const [query, setQuery] = useState("");
+    // ?q= opens the list already searched (Asterisk for Admin links here).
+    const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get("q") || "");
     const [catFilter, setCatFilter] = useState("all");
     const [setsOnly, setSetsOnly] = useState(false);
     const [sort, setSort] = useState("newest");

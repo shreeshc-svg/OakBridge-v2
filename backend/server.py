@@ -2235,6 +2235,8 @@ app.include_router(event_highlights_admin_router)
 from oos import router as oos_router  # noqa: E402
 app.include_router(oos_router)
 from chat_log import admin_router as asterisk_admin_router, public_router as asterisk_router  # noqa: E402
+from admin_assistant import router as admin_assistant_router  # noqa: E402  (Asterisk for Admin — super admins, read-only)
+app.include_router(admin_assistant_router)
 app.include_router(asterisk_router)
 app.include_router(asterisk_admin_router)
 from warehouse import wh_router, wh_admin_router  # noqa: E402

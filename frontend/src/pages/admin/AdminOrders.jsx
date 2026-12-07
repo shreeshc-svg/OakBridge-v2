@@ -57,7 +57,8 @@ export default function AdminOrders() {
     const [writeOffFor, setWriteOffFor] = useState(null);
     const [savingWriteOff, setSavingWriteOff] = useState(false);
     const [downloading, setDownloading] = useState(null);
-    const [q, setQ] = useState("");
+    // ?q= opens the list already searched (Asterisk for Admin links here).
+    const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get("q") || "");
     const [status, setStatus] = useState("all");
     const [sort, setSort] = useState("newest");
 
