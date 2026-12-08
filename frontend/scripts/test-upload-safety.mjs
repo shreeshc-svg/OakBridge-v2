@@ -82,8 +82,11 @@ check(/uploads_guard\.require_safe_pdf\([\s\S]{0,400}?import pypdfium2/.test(fea
 
 console.log("\n-- SVG cannot get in --");
 check(/uploads_guard\.require_image\(data/.test(feat), "images are sniffed, not trusted");
-check((feat.match(/uploads_guard\.require_image\(/g) || []).length === 3,
-      "on all three image endpoints: cover, author photo, media");
+check((feat.match(/uploads_guard\.require_image\(/g) || []).length === 4,
+      "on all four image intakes: cover, author photo, media, and import-from-link (Dec 2026)");
+check(/IMPORT_IMAGE_HOSTS = \{"www\.oakbridge\.events", "oakbridge\.events"\}/.test(feat) && /allow_redirects=False/.test(feat)
+      && /async def admin_media_import_url\(body: ImportImageBody, user: dict = Depends\(require_superadmin\)\)/.test(feat),
+      "import-from-link: our events site only, no redirects, super admins only (no SSRF)");
 check(!/rsplit\("\.", 1\)\[-1\]\.lower\(\)\[:8\]/.test(feat),
       "and the stored extension no longer comes from the uploaded filename");
 check(!/startswith\("image\/"\)/.test(feat),

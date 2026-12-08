@@ -2881,6 +2881,56 @@ class CategoryImageSet(BaseModel):
     image: str
 
 
+# Copy a photo from our own events site into our storage (Dec 2026): the
+# Summit / Vidhi speaker photos live on oakbridge.events, which doesn't allow
+# browsers to fetch them (no CORS), and linking to them would make our pages
+# depend on that site. Super admins only, https only, ONLY these hosts, no
+# redirects followed, 8 MB cap, and the bytes must really be an image — so it
+# can't be pointed at anything internal (SSRF) or used to fetch arbitrary files.
+IMPORT_IMAGE_HOSTS = {"www.oakbridge.events", "oakbridge.events"}
+IMPORT_IMAGE_FOLDERS = {"events/summit", "events/vidhi", "events/highlights"}
+
+
+class ImportImageBody(BaseModel):
+    url: str
+    folder: str = "events/summit"
+    name: Optional[str] = None
+
+
+@admin_router.post("/media/import-url")
+async def admin_media_import_url(body: ImportImageBody, user: dict = Depends(require_superadmin)):
+    from urllib.parse import urlparse
+    u = urlparse((body.url or "").strip())
+    if u.scheme != "https" or (u.hostname or "").lower() not in IMPORT_IMAGE_HOSTS or u.username or u.password or u.port:
+        raise HTTPException(status_code=400, detail="Only https links from oakbridge.events can be imported.")
+    if body.folder not in IMPORT_IMAGE_FOLDERS:
+        raise HTTPException(status_code=400, detail="Unknown folder.")
+
+    def _get() -> bytes:
+        with requests.get(body.url, timeout=15, allow_redirects=False, stream=True,
+                          headers={"User-Agent": "OakbridgeImageImport/1.0"}) as r:
+            if r.status_code != 200:
+                raise HTTPException(status_code=400, detail=f"That link answered {r.status_code}.")
+            out = bytearray()
+            for chunk in r.iter_content(65536):
+                out += chunk
+                if len(out) > 8 * 1024 * 1024:
+                    raise HTTPException(status_code=400, detail="Image larger than 8 MB.")
+            return bytes(out)
+    try:
+        data = await asyncio.to_thread(_get)
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail="Couldn't download that image.")
+    ext = uploads_guard.require_image(data, "Image")
+    slug = re.sub(r"[^a-z0-9]+", "-", (body.name or "").lower()).strip("-")[:60] or uuid.uuid4().hex[:12]
+    path = f"{APP_NAME}/{body.folder}/{slug}.{ext}"
+    put_object(path, data, f"image/{'jpeg' if ext == 'jpg' else ext}")
+    await audit_log(db, "MEDIA_IMPORTED", email=user.get("email", ""), role=user.get("role", ""), meta={"from": body.url, "to": path})
+    return {"url": f"/api/files/{path}", "size": len(data)}
+
+
 @admin_router.post("/media")
 async def admin_upload_media(file: UploadFile = File(...), alt: str = Form("")):
     # Same rule as the cover endpoint: content decides the type, not the name.

@@ -375,6 +375,8 @@ const SPEAKER_FIELDS = [
     { key: "name", label: "Name" },
     { key: "role", label: "Role / title" },
     { key: "photo", label: "Photo URL" },
+    // Groups speakers into year tabs on /events (Summit and Vidhi Utsav).
+    { key: "year", label: "Year (e.g. 2026)" },
 ];
 
 export function CollectionEditor({ label, collectionKey }) {

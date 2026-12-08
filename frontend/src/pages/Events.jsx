@@ -257,6 +257,7 @@ export default function Events() {
     const [vidhiSpeakers, setVidhiSpeakers] = useState(VIDHI_SPEAKERS);
     const [vidhiYear, setVidhiYear] = useState(null);
     const [summitSpeakers, setSummitSpeakers] = useState(SUMMIT_SPEAKERS);
+    const [summitYear, setSummitYear] = useState(null);
     const [flagshipData, setFlagshipData] = useState(null);
     const [settings, setSettings] = useState({});
     useEffect(() => {
@@ -335,6 +336,18 @@ export default function Events() {
         ? vidhiSpeakers.filter((s) => String(s.year) === String(activeVidhiYear))
         : vidhiSpeakers;
 
+    // Summit speakers grouped by year too (Dec 2026), the same way.
+    const summitYears = Array.from(
+        new Set(summitSpeakers.map((s) => String(s.year || "")).filter(Boolean)),
+    ).sort((a, b) => Number(b) - Number(a));
+    const activeSummitYear =
+        summitYears.length && (summitYear == null || !summitYears.includes(summitYear))
+            ? summitYears[0]
+            : summitYear;
+    const summitShown = summitYears.length
+        ? summitSpeakers.filter((s) => String(s.year) === String(activeSummitYear))
+        : summitSpeakers;
+
     // Speaker layout: one continuous marquee row per section. Admin controls the
     // scroll speed (seconds per full loop; lower = faster) and autoplay on/off.
     const vidhiAutoplay = settings.vidhi_carousel_autoplay !== false;
@@ -409,8 +422,32 @@ export default function Events() {
                         See all summit speakers <ArrowUpRight size={14} strokeWidth={1.5} />
                     </a>
                 </div>
+                {summitYears.length > 1 && (
+                    <div className="flex flex-wrap gap-2 mb-10" data-testid="summit-year-tabs">
+                        {summitYears.map((y) => {
+                            const active = String(y) === String(activeSummitYear);
+                            return (
+                                <button
+                                    key={y}
+                                    type="button"
+                                    onClick={() => setSummitYear(y)}
+                                    aria-pressed={active}
+                                    data-testid={`summit-year-${y}`}
+                                    className={`px-5 py-2 text-sm font-medium border transition-colors ${
+                                        active
+                                            ? "bg-[#002B5C] text-white border-[#002B5C]"
+                                            : "bg-white text-[#002B5C] border-[#E5E7EB] hover:border-[#002B5C]"
+                                    }`}
+                                >
+                                    {y}
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
                 <SpeakerMarquee
-                    speakers={summitSpeakers}
+                    key={`summit-${activeSummitYear || "all"}`}
+                    speakers={summitShown}
                     autoplay={summitAutoplay}
                     seconds={summitSeconds}
                 />
