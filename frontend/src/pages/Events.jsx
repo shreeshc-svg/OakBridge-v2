@@ -117,14 +117,18 @@ function FlagshipCard({ ev, i }) {
             {/* Event artwork is portrait (4:5) with the logo and title in the top
                 half. Phones: the frame takes the artwork's own 4:5 shape, so
                 nothing is cut. Desktop: the frame is as tall as the text beside
-                it (roughly square), so the artwork is pinned to the TOP — only
-                the empty bottom of the artwork is trimmed, never the logo (Dec
-                2026: centred cropping cut the logo and the eyebrow badge sat on it). */}
+                it, so its shape varies with the text length and screen width.
+                The artwork is pinned to the TOP-LEFT corner: the logo and title
+                sit top-left, so whatever has to be trimmed comes off the empty
+                bottom (frame wider than 4:5) or the decorative right edge (frame
+                taller than 4:5) — never the text. (Dec 2026: centred cropping cut
+                the logo; then top-centre cropping cut "India / LAW…" on the left
+                at 100% zoom on a 1900px screen, where the frame is taller than 4:5.) */}
             <div className="lg:col-span-5 relative aspect-[4/5] lg:aspect-auto lg:min-h-[480px] bg-[#002B5C] overflow-hidden">
                 <img
                     src={ev.image}
                     alt={ev.title}
-                    className="absolute inset-0 w-full h-full object-cover object-top"
+                    className="absolute inset-0 w-full h-full object-cover object-left-top"
                 />
                 <div className="absolute top-5 left-5 right-5 flex items-start justify-between pointer-events-none">
                     <span className="overline !text-white/85 !text-[10px] tracking-widest bg-[#002B5C]/80 px-2 py-1 backdrop-blur-sm">
