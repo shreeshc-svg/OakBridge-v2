@@ -129,11 +129,17 @@ export default function SearchBox({
     const boxRef = useRef(null);
     const nav = useNavigate();
 
+    // The suggestion index (every title) and the author list are fetched when
+    // the visitor reaches for the search box — not on every page load, where
+    // they were 2 of the ~30 requests and most visitors never search (Dec 2026).
+    const [wanted, setWanted] = useState(autoFocus);
+    const want = () => { if (!wanted) setWanted(true); };
     useEffect(() => {
+        if (!wanted) return;
         loadIndex().then(setBooks);
         loadAuthorIndex().then(setAuthors);
-        setRecent(readRecent());
-    }, []);
+    }, [wanted]);
+    useEffect(() => { setRecent(readRecent()); }, []);
 
     // close on outside click
     useEffect(() => {
@@ -231,11 +237,14 @@ export default function SearchBox({
                 <input
                     value={q}
                     onChange={(e) => {
+                        want();
                         setQ(e.target.value);
                         setOpen(true);
                         setActive(-1);
                     }}
-                    onFocus={() => setOpen(true)}
+                    onFocus={() => { want(); setOpen(true); }}
+                    onPointerEnter={want}
+                    onTouchStart={want}
                     onKeyDown={onKeyDown}
                     placeholder={placeholder}
                     autoFocus={autoFocus}

@@ -18,7 +18,7 @@ import BookCard from "./BookCard";
  * the same job for a mouse, but they are hidden on touch where a swipe is the
  * natural gesture and a button is just something else covering a cover.
  */
-export default function BookRail({ books = [], compact = true, label = "Books" }) {
+export default function BookRail({ books = [], compact = true, label = "Books", onNearEnd, loadingMore = false }) {
     const railRef = useRef(null);
     const [atStart, setAtStart] = useState(true);
     const [atEnd, setAtEnd] = useState(false);
@@ -32,7 +32,10 @@ export default function BookRail({ books = [], compact = true, label = "Books" }
         const max = el.scrollWidth - el.clientWidth;
         setAtStart(el.scrollLeft <= 8);
         setAtEnd(el.scrollLeft >= max - 8);
-    }, []);
+        // Load the next batch while about one screen of cards is still left
+        // (Dec 2026: the homepage fetches 12 at a time, not 100 up front).
+        if (onNearEnd && el.scrollLeft >= max - el.clientWidth * 1.2) onNearEnd();
+    }, [onNearEnd]);
 
     useEffect(() => {
         measure();
@@ -113,6 +116,11 @@ export default function BookRail({ books = [], compact = true, label = "Books" }
                         <BookCard book={b} index={i} compact={compact} />
                     </div>
                 ))}
+                {loadingMore && (
+                    <div className="flex-shrink-0 w-[40%] sm:w-[28%] md:w-[21%] lg:w-[13.2%] flex items-center justify-center text-xs text-[#6B7280]" aria-live="polite">
+                        Loading more…
+                    </div>
+                )}
             </div>
 
             <button

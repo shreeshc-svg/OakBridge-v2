@@ -1,5 +1,5 @@
 import { PromoBar } from "../components/PromoBits";
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { bootRead, bootWrite, useBootState } from "../lib/boot";
 import Seo from "../components/Seo";
 import HamperBanner from "../components/HamperBanner";
@@ -31,7 +31,10 @@ import MarketingPopup from "../components/MarketingPopup";
 
 // How many titles the "Hot Off the Press" rail will hold. The API is asked for
 // the same number, so raising one without the other quietly does nothing.
-const HOT_OFF_PRESS_MAX = 24;
+// Hot Off the Press loads in batches as the visitor scrolls the row (Dec 2026),
+// up to the API's own cap — not everything up front.
+const HOT_BATCH = 12;
+const HOT_OFF_PRESS_MAX = 60;
 
 // The five homepage "Imprint" tiles. Each is fully editable in Admin → Pages
 // (name + image + link). Defaults below mirror what was live so nothing changes
@@ -216,7 +219,12 @@ export default function Home() {
      */
     const [featured, setFeatured] = useState([]);
     const [newRel, setNewRel] = useState(() => bootRead("home:newRow") || []);
-    const [fallback, setFallback] = useState([]);
+    // The books an admin picked for "What leaders are reading" (bestseller=true
+    // returns exactly that curated list) — was the first 100 books of the
+    // catalogue just to look ~10 up (Dec 2026).
+    const [curated, setCurated] = useState([]);
+    const [hotMore, setHotMore] = useState(true);
+    const [hotLoading, setHotLoading] = useState(false);
     const [bestsellers, setBestsellers] = useState([]);
     const [bootPool, setBootPool] = useState(() => bootRead("home:carousel") || []);
     const [site, setSite] = useBootState("home:site", {});
@@ -240,7 +248,7 @@ export default function Home() {
     useEffect(() => {
         fetchSiteContent().then(setSite).catch(() => {});
         fetchFeatured().then(setFeatured).catch(() => {});
-        fetchNewReleases(HOT_OFF_PRESS_MAX).then(setNewRel).catch(() => {});
+        fetchNewReleases(HOT_BATCH).then((d) => { setNewRel(d); setHotMore(d.length === HOT_BATCH); }).catch(() => {});
         fetchBestsellers(12).then(setBestsellers).catch(() => {});
         fetchSettings().then(setSettings).catch(() => {});
         fetchCollection("home_testimonials").then((d) => setTestimonials((d?.items || []).filter((t) => t && t.enabled !== false && t.quote))).catch(() => {});
@@ -255,12 +263,11 @@ export default function Home() {
         fetchCollection("home_hero_slides")
             .then((d) => setHeroSlides((d?.items || []).filter((s) => s && s.enabled !== false && (s.image || (s.title && (s.cover || s.cover3d))) && slideLive(s))))
             .catch(() => {});
-        // Fallback feed in case bestseller / new-release flags are sparse (also the pool for the curated carousel)
-        // Once the full pool is here the build-time carousel books step aside,
-        // so a price or stock change since the deploy is never left showing.
-        fetchBooks({ sort: "featured", limit: 100 })
+        // The carousel's books, live. Once they're here the build-time copies
+        // step aside, so a price or stock change since the deploy never shows.
+        fetchBooks({ bestseller: true, limit: 40 })
             .then((d) => {
-                setFallback(d);
+                setCurated(d);
                 setBootPool([]);
             })
             .catch(() => {});
@@ -275,7 +282,7 @@ export default function Home() {
         const pool = new Map(
             // bootPool first: a Map keeps the LAST value per id, so any live
             // copy of the same book overrides the build-time one.
-            [...bootPool, ...bestsellers, ...featured, ...newRel, ...fallback].map((b) => [b.id, b]),
+            [...bootPool, ...bestsellers, ...featured, ...newRel, ...curated].map((b) => [b.id, b]),
         );
         return ids.map((id) => pool.get(id)).filter(Boolean);
     })();
@@ -310,7 +317,22 @@ export default function Home() {
     // row scrolls, the cap is only there to stop a very large catalogue putting
     // hundreds of cards and their covers into the DOM for a section nobody
     // scrolls to the end of.
-    const newReleasesRow = (newRel.length ? newRel : fallback).slice(0, HOT_OFF_PRESS_MAX);
+    const newReleasesRow = newRel.slice(0, HOT_OFF_PRESS_MAX);
+    // Next batch of Hot Off the Press, asked for by the row as it nears its end.
+    const loadMoreHot = useCallback(() => {
+        if (!hotMore || hotLoading || newRel.length >= HOT_OFF_PRESS_MAX) return;
+        setHotLoading(true);
+        fetchNewReleases(HOT_BATCH, newRel.length)
+            .then((d) => {
+                setNewRel((cur) => {
+                    const seen = new Set(cur.map((b) => b.id));
+                    return [...cur, ...d.filter((b) => !seen.has(b.id))];
+                });
+                setHotMore(d.length === HOT_BATCH);
+            })
+            .catch(() => setHotMore(false))
+            .finally(() => setHotLoading(false));
+    }, [hotMore, hotLoading, newRel.length]);
 
     // Record exactly what this render shows, for the snapshot (prerender only;
     // a no-op in every real browser). Layout effect, so it lands in the same
@@ -811,7 +833,7 @@ export default function Home() {
                 </div>
                 {/* Festive offer, when one is live — right above the new books. */}
                 <PromoBar className="mb-6 md:mb-8" />
-                <BookRail books={newReleasesRow} label="New this season" />
+                <BookRail books={newReleasesRow} label="New this season" onNearEnd={loadMoreHot} loadingMore={hotLoading} />
             </section>
             )}
 

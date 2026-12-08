@@ -6,10 +6,37 @@ export const API = `${BACKEND_URL}/api`;
 
 export const api = axios.create({ baseURL: API });
 
-// Attach Bearer token on every request if present.
+/*
+ * Public storefront GETs the API serves from its response cache — the SAME
+ * list as PUBLIC_TTLS in backend/cache.py (test-public-cache.mjs keeps the two
+ * in step). The server only uses its cache for requests WITHOUT a sign-in
+ * header, and these handlers never look at who is asking — so sending the
+ * token here only made every signed-in customer (and every admin browsing the
+ * shop) miss the cache and wait ~0.5–1.3 s per call instead of milliseconds
+ * (measured Dec 2026). The token stays on everything else.
+ */
+export const PUBLIC_CACHED = [
+    /^\/categories$/,
+    /^\/books$/,
+    /^\/books\/(featured|new-releases|bestsellers)$/,
+    /^\/books\/[^/]+$/,
+    /^\/books\/[^/]+\/(authors|reviews)$/,
+    /^\/authors(\/[^/]+(\/books)?)?$/,
+    /^\/(site-content|settings|media\/album)$/,
+    /^\/collections\/[^/]+$/,
+    /^\/legal(\/[^/]+)?$/,
+    /^\/hampers(\/[^/]+)?$/,
+    /^\/packs\/[^/]+\/items$/,
+    /^\/search\/suggest-index$/,
+    /^\/sitemap\.xml$/,
+];
+export const isPublicCached = (method, url) =>
+    (method || "get").toLowerCase() === "get" && PUBLIC_CACHED.some((re) => re.test(String(url || "").split("?")[0]));
+
+// Attach the Bearer token if present — except on the public cached GETs above.
 api.interceptors.request.use((config) => {
     const token = localStorage.getItem("oakbridge_token");
-    if (token) {
+    if (token && !isPublicCached(config.method, config.url)) {
         config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -74,8 +101,8 @@ export const recordRewriteClick = (rewriteId, bookId) =>
     api.post("/search/rewrite-click", { rewrite_id: rewriteId, book_id: bookId }).catch(() => {});
 export const fetchFeatured = () =>
     api.get("/books/featured").then((r) => r.data);
-export const fetchNewReleases = (limit = 12) =>
-    api.get("/books/new-releases", { params: { limit } }).then((r) => r.data);
+export const fetchNewReleases = (limit = 12, skip = 0) =>
+    api.get("/books/new-releases", { params: skip ? { limit, skip } : { limit } }).then((r) => r.data);
 export const fetchBestsellers = (limit = 12) =>
     api.get("/books/bestsellers", { params: { limit } }).then((r) => r.data);
 export const fetchBook = (id) => api.get(`/books/${id}`).then((r) => r.data);
@@ -391,7 +418,16 @@ export const adminRunCartReminders = () =>
     api.post("/admin/cart-reminders/run?force=true").then((r) => r.data);
 
 // ====== Media library + site imagery ======
-export const fetchSiteContent = () => api.get("/site-content").then((r) => r.data);
+/* One request for everyone who asks at the same moment (Dec 2026): on a page
+   load the header, footer, cart and page each asked for site content — 3
+   identical requests. Only shares a request still in flight; anything later
+   fetches fresh, so an admin's edit is never hidden. */
+const inflight = {};
+const shared = (key, fn) => {
+    if (!inflight[key]) inflight[key] = fn().finally(() => { delete inflight[key]; });
+    return inflight[key];
+};
+export const fetchSiteContent = () => shared("site-content", () => api.get("/site-content").then((r) => r.data));
 export const adminSetSiteContent = (key, value) =>
     api.put("/admin/site-content", { key, value }).then((r) => r.data);
 export const adminListMedia = () => api.get("/admin/media").then((r) => r.data);
@@ -480,7 +516,7 @@ export const adminImportStoreLinks = (file, dryRun = true) => {
     fd.append("file", file);
     return api.post(`/admin/books/store-links/import?dry_run=${dryRun ? "true" : "false"}`, fd).then((r) => r.data);
 };
-export const fetchSettings = () => api.get("/settings").then((r) => r.data);
+export const fetchSettings = () => shared("settings", () => api.get("/settings").then((r) => r.data));
 // Print on demand: holidays + cut-off for the dispatch dates (backend/pod.py).
 export const fetchPodSchedule = () => api.get("/pod/schedule").then((r) => r.data);
 export const adminPodHolidays = () => api.get("/admin/orders/pod-holidays").then((r) => r.data.holidays || []);

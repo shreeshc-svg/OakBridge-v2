@@ -1704,7 +1704,7 @@ async def featured_books(limit: int = 8):
 
 
 @api_router.get("/books/new-releases", response_model=List[Book])
-async def new_release_books(limit: int = 8):
+async def new_release_books(limit: int = 8, skip: int = 0):
     """Newest titles for the homepage "Hot Off the Press" row.
 
     Previously this matched `new_release: True` literally. No title in the
@@ -1721,7 +1721,9 @@ async def new_release_books(limit: int = 8):
     docs = await db.books.find(
         {**NOT_A_HAMPER, **LISTED, "enabled": {"$ne": False}, **_new_release_clause()}
     ).to_list(HOT_FETCH_CAP)
-    docs = hot_order(docs, _preorder_active)[:max(0, min(limit, 60))]
+    # skip (Dec 2026): the homepage row loads 12 at a time as the visitor scrolls.
+    start = max(0, min(skip, HOT_FETCH_CAP))
+    docs = hot_order(docs, _preorder_active)[start:start + max(0, min(limit, 60))]
     for d in docs:
         d.pop("_id", None)
     return await attach_formats([_decorate_book(d) for d in docs])

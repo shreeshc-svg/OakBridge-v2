@@ -95,8 +95,12 @@ for (const k of ["home:newRow", "home:carousel"]) {
 ok(/bootWrite\("home:newRow", newReleasesRow\)/.test(home), "Home: newRow snapshot is the rendered row");
 ok(/bootWrite\("home:carousel", carouselBooks\)/.test(home), "Home: carousel snapshot is the rendered carousel");
 ok(/\[\.\.\.bootPool, \.\.\.bestsellers/.test(home), "Home: bootPool first so live copies override it");
-ok(/setFallback\(d\);\s*setBootPool\(\[\]\);/.test(home), "Home: bootPool dropped once the live pool arrives");
-ok(!/fetchBooks\([^)]*\)\.then\(setFallback\)/.test(home), "Home: no path sets fallback without clearing bootPool");
+ok(/setCurated\(d\);\s*setBootPool\(\[\]\);/.test(home), "Home: bootPool dropped once the live pool arrives");
+ok(!/limit: 100/.test(home) && /fetchBooks\(\{ bestseller: true, limit: 40 \}\)/.test(home),
+   "Home: the carousel pool is the curated list, not the first 100 books (Dec 2026)");
+ok(/fetchNewReleases\(HOT_BATCH, newRel\.length\)/.test(home) && /onNearEnd=\{loadMoreHot\}/.test(home),
+   "Home: Hot Off the Press loads more as the row is scrolled");
+ok(!/\.then\(setCurated\)/.test(home), "Home: no path sets the pool without clearing bootPool");
 ok(!/bootWrite\("home:fallback"/.test(home), "Home: the 220 KB fallback list is not snapshotted");
 
 // ── 6. Per-visitor cart count is gated until after hydration ─────────────────
