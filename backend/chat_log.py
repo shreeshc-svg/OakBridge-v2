@@ -57,8 +57,10 @@ SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # 10+ digits, allowing spaces / dashes / a leading +: phones, card numbers, account numbers.
 _LONG_DIGITS = re.compile(r"(?<![A-Za-z0-9-])\+?\d(?:[\s-]?\d){9,}(?![A-Za-z0-9])")
-_PIN = re.compile(r"(?<![\d-])\d{6}(?!\d)")
-_ORDER = re.compile(r"\b(?:OAK|OB)-\d{6}-[A-Z0-9]{4,8}\b", re.I)
+_DASH = "\\-\u2010\u2011\u2012\u2013\u2014\u2212"   # the model sometimes writes non-breaking hyphens
+_PIN = re.compile(r"(?<![\d" + _DASH + r"])\d{6}(?![\d" + _DASH + r"])")
+_ORDER = re.compile(r"\b(?:OAK|OB)[\s" + _DASH + r"]?\d{6}[\s" + _DASH + r"]?[A-Z0-9]{4,8}\b", re.I)
+_OUR_EMAIL = re.compile(r"@oakbridge\.in$", re.I)
 
 
 def mask(text: str) -> str:
@@ -71,7 +73,8 @@ def mask(text: str) -> str:
         keep[k] = m.group(0)
         return k
     t = _ORDER.sub(hold, t)
-    t = _EMAIL.sub("[email]", t)
+    # Our own addresses (info@oakbridge.in …) aren't anyone's personal data.
+    t = _EMAIL.sub(lambda m: m.group(0) if _OUR_EMAIL.search(m.group(0)) else "[email]", t)
     t = _LONG_DIGITS.sub("[number]", t)
     t = _PIN.sub("[pincode]", t)
     for k, v in keep.items():
@@ -135,7 +138,9 @@ async def record(session_id: Optional[str], user: Optional[dict], question: str,
         if user and user.get("id"):
             upd["$set"]["user_id"] = user["id"]
         if order_number:
-            upd["$addToSet"] = {"orders": str(order_number)[:40]}
+            on = re.sub(r"[^A-Z0-9]", "", str(order_number).upper())
+            pretty = f"{on[:3]}-{on[3:9]}-{on[9:]}" if len(on) == 15 and on.startswith("OAK") else str(order_number)
+            upd["$addToSet"] = {"orders": pretty[:40]}
         if turn["flags"]:
             upd["$addToSet"] = {**upd.get("$addToSet", {}), "flags": {"$each": turn["flags"]}}
         await db.asterisk_chats.update_one({"id": session_id}, upd, upsert=True)

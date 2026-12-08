@@ -69,6 +69,9 @@ check("98765" not in m and "4111" not in m and m.count("[number]") == 2, "phone 
 check("[pincode]" in m and "122018" not in m, "PIN code masked")
 check("OAK-261207-D56FD0" in m, "order number kept (support needs it)")
 check(cl.mask("Price is Rs 1756 for 3 books") == "Price is Rs 1756 for 3 books", "ordinary numbers untouched")
+check(cl.mask("Your order OAK\u2011261202\u201108720F has shipped") == "Your order OAK\u2011261202\u201108720F has shipped",
+      "order number written with non-breaking hyphens is kept (seen live: it was masked as a PIN)")
+check(cl.mask("email us at info@oakbridge.in") == "email us at info@oakbridge.in", "our own email address isn't masked")
 
 print("-- flags and order token --")
 check(cl.flags_for("I'm the Oakbridge website assistant — I can only help with our books") == ["refused"], "refusal flagged")
@@ -87,6 +90,9 @@ async def run():
     check(n0 == 0 and n1 == 1 and c["n"] == 2 and c["user_id"] == "u1", "two turns, linked to the account")
     check("a@b.co" not in str(c["turns"]) and "[email]" in c["turns"][0]["q"], "stored masked")
     check(c["orders"] == ["OAK-261207-D56FD0"] and "sent_to_email" in c["flags"], "order and flags kept for filtering")
+    await cl.record("norm1234567", None, "q", "a", order_number="OAK26120208720F")
+    check((await db.asterisk_chats.find_one({"id": "norm1234567"}))["orders"] == ["OAK-261202-08720F"], "order number stored in its usual form")
+    await db.asterisk_chats.delete_one({"id": "norm1234567"})
     exp = c["expires_at"]
     check(timedelta(days=364) < exp - datetime.now(timezone.utc) <= timedelta(days=365), "erased one year after the last message")
     check(await cl.record("bad id!", None, "q", "a") is None and await cl.record(None, None, "q", "a") is None, "no / bad session id: not recorded")

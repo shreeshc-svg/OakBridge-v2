@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import { useFormShield, HoneypotField } from "../lib/formShield";
 import { breadcrumbLd } from "../lib/schema";
+import { useBootState } from "../lib/boot";
 import AskAsterisk from "../components/AskAsterisk";
 
 export default function Contact() {
@@ -22,12 +23,15 @@ export default function Contact() {
         message: "",
     });
     const [submitting, setSubmitting] = useState(false);
-    const [settings, setSettings] = useState(null);
-    const [site, setSite] = useState({});
+    // Boot state (as About): the prerendered page was built WITH the saved
+    // settings and site text; starting the first render from empty values made
+    // React see different markup and rebuild the page (#418, found Dec 2026).
+    const [settings, setSettings] = useBootState("contact:settings", null);
+    const [site, setSite] = useBootState("contact:site", {});
     useEffect(() => {
         fetchSettings().then(setSettings).catch(() => {});
         fetchSiteContent().then(setSite).catch(() => {});
-    }, []);
+    }, [setSettings, setSite]);
     const DEFAULT_LINES = [
         { label: "Institutional Sales", email: "schools@oakbridge.in" },
         { label: "Submissions", email: "info@oakbridge.in" },
