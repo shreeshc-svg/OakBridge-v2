@@ -49,6 +49,22 @@ Cost: one extra small Render service. Without it everything keeps working in
 5. Pass marks: storefront GETs p95 < 300 ms, zero 5xx. The script exits non-zero
    if they are missed; both scripts refuse the live database and the live site.
 
+## When to add Redis (Admin → System health)
+
+The super-admin page Admin → System health (backend/system_health.py) reads
+these from Render and Atlas for the last 7 days and shows a light for each;
+the thresholds live in backend/system_health_core.py.
+
+| Signal | Amber | Red | Answer when red |
+|---|---|---|---|
+| API instances | — | 2 or more | Redis (shared cache, rate limits) |
+| Background job wait, p95 | 30 s | 2 min | Redis queue |
+| API / worker memory, p95 of limit | 70% | 80% | bigger Render plan first |
+| API / worker CPU, p95 of limit | 70% | 90% | bigger Render plan first |
+| Response time p95 (team plans only) | 250 ms | 300 ms | bigger plan / find the slow route |
+| Atlas CPU, p95 | 60% | 80% | index or bigger cluster |
+| Atlas suggested indexes | any | — | add the index |
+
 ## Not done here (by decision)
 
 * **Edge/CDN caching** — `api.oakbridge.in` is served by Render directly, so

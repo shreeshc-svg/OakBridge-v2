@@ -37,6 +37,19 @@ services:
       # --- set these in the dashboard (secrets / environment-specific) ---
       - key: MONGO_URL              # Atlas SRV connection string
         sync: false
+      # Admin → System health (system_health.py). Optional: the page says
+      # "not connected" until these are set. RENDER_SERVICE_IDS defaults to the
+      # live API + worker ids in code.
+      - key: RENDER_API_KEY
+        sync: false
+      - key: ATLAS_CLIENT_ID        # Atlas service account, Project Read Only
+        sync: false
+      - key: ATLAS_CLIENT_SECRET
+        sync: false
+      - key: ATLAS_GROUP_ID         # Atlas Project ID (24 hex)
+        sync: false
+      - key: ATLAS_CLUSTER          # e.g. Cluster0
+        sync: false
       - key: CORS_ORIGINS           # https://oakbridge.in,https://www.oakbridge.in
         sync: false
       - key: SITE_URL               # https://oakbridge.in

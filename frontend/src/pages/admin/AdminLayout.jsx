@@ -1,6 +1,6 @@
 import React from "react";
 import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
-import { LogOut, ExternalLink, Menu, X, ChevronDown } from "lucide-react";
+import { LogOut, ExternalLink, Menu, X, ChevronDown, Activity } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { Toaster } from "../../components/ui/sonner";
 import { fetchSettings } from "../../lib/api";
@@ -137,6 +137,15 @@ export default function AdminLayout() {
 
     const footerLinks = (
         <div className="mt-10 pt-6 border-t border-white/10 space-y-3">
+            {/* System health is super-admin only and deliberately NOT an RBAC section
+                (so it can't be granted to anyone): it lives here, outside ADMIN_NAV,
+                whose every link must map to a grantable section (sanity-check §15). */}
+            {isSuperadmin(user?.role) && (
+                <NavLink to="/admin/system-health" data-testid="admin-nav-system-health"
+                    className={({ isActive }) => `flex items-center gap-2 text-xs hover:text-white ${isActive ? "text-white" : "text-white/60"}`}>
+                    <Activity size={12} strokeWidth={1.5} /> System health
+                </NavLink>
+            )}
             <NavLink to="/" className="flex items-center gap-2 text-xs text-white/60 hover:text-white">
                 <ExternalLink size={12} strokeWidth={1.5} /> View storefront
             </NavLink>
