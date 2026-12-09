@@ -116,7 +116,7 @@ export default function AdminSystemHealth() {
                 <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6">
                     <Row label="API instances" value={n(apiS.instances)} lightKey="instances" lights={L} hint="2 or more → Redis (shared cache and limits)" />
                     <Row label="Background job wait (p95)" value={secs(qWait.length ? Math.max(...qWait) : null)}
-                        lightKey="queue" lights={L} hint={`red over ${secs(T.queue_s?.[1])} · ${q.jobs_7d ?? 0} jobs in 7 days${q.worker_alive === false ? " · worker not responding" : ""}`} />
+                        lightKey="queue" lights={L} hint={`red over ${secs(T.queue_s?.[1])} · ${q.jobs_7d >= 5000 ? "latest 5,000 jobs" : `${q.jobs_7d ?? 0} jobs in 7 days`}${q.worker_alive === false ? " · worker not responding" : ""}`} />
                 </div>
             </section>
 

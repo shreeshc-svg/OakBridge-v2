@@ -228,7 +228,10 @@ async def _queue() -> dict:
     import jobs
     since = datetime.now(timezone.utc) - timedelta(days=WINDOW_DAYS)
     waits = []
-    async for j in db.jobs.find({"started_at": {"$gte": since}}, {"_id": 0, "run_at": 1, "started_at": 1}).limit(5000):
+    # The newest 5,000 (the live queue runs ~20k jobs/day, so 7 days is far more
+    # than we need to read every 5 minutes; the latest are what matter).
+    async for j in db.jobs.find({"started_at": {"$gte": since}}, {"_id": 0, "run_at": 1, "started_at": 1}) \
+            .sort("started_at", -1).limit(5000):
         ra, sa = j.get("run_at"), j.get("started_at")
         if isinstance(ra, datetime) and isinstance(sa, datetime):
             ra = ra if ra.tzinfo else ra.replace(tzinfo=timezone.utc)
