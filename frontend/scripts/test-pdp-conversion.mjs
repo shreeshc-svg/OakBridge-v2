@@ -31,6 +31,25 @@ check(/md:hidden/.test(bar) && /right-\[84px\]/.test(bar) && /--tray-h/.test(bar
 const code = bar.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 check(/document\.getElementById\(targetId\)/.test(code.slice(code.indexOf("const check"))) && !/new IntersectionObserver/.test(code),
     "re-finds the button on each scroll (a mount-time observer watched a detached copy live)");
+check(/r\.bottom < 0 \|\| r\.top > window\.innerHeight/.test(code), "sticky bar shows while the real button is off screen BELOW as well as above (Dec 2026: it sat ~1,500 px down on phones)");
+check(/<StickyBuyBar[^>]*mrp=\{book\.original_price\}/.test(pdp), "sticky bar shows the struck MRP like the page does");
+
+console.log("\n-- why buy from OakBridge --");
+const why = readFileSync(join(SRC, "components/WhyBuyHere.jsx"), "utf8");
+const whyCode = why.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+check(/!oos && !preorder\.active && !pod && <WhyBuyHere setting=\{settings\?\.pdp_why_buy\} book=\{book\} \/>/.test(pdp),
+    "block only on in-stock books you can order now (not pre-order / print-on-demand / out of stock)");
+check(/\(!it\.publisher_only \|\| own\)/.test(whyCode) && /isOwnImprint = \(book\) => \/oakbridge\/i\.test\(book\?\.publisher/.test(whyCode),
+    "'Straight from the publisher' only on Oakbridge Publishing books");
+check(/s\.enabled === false\) return \[\]/.test(whyCode), "admin can switch the block off");
+const be = readFileSync(join(SRC, "..", "..", "backend", "features.py"), "utf8");
+const beWhy = be.slice(be.indexOf('"pdp_why_buy": {'), be.indexOf('"pdp_why_buy": {') + 900);
+const titles = ["Straight from the publisher", "Invoice emailed", "14-day returns", "Secure payment"];
+check(titles.every((t) => whyCode.includes(`title: "${t}"`) && beWhy.includes(`"title": "${t}"`)), "frontend and backend defaults name the same four lines");
+check(!/GST/i.test(whyCode) && !/GST/i.test(beWhy), "no GST promise (printed books are nil-rated; no buyer GSTIN is taken)");
+const adm = readFileSync(join(SRC, "pages/admin/AdminPDP.jsx"), "utf8");
+check(/adminSetSetting\("pdp_why_buy", cleanWhy\)/.test(adm) && /\.slice\(0, 6\)/.test(adm), "Admin → Book Page saves the block (trimmed, at most six lines)");
+
 const de = readFileSync(join(SRC, "components/DeliveryEstimate.jsx"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 check(/useState\(null\)/.test(de) && /useEffect\(\(\) => \{ if \(!isPrerender\(\)\) setNow\(Date\.now\(\)\); \}, \[\]\)/.test(de) && /now \? deliveryWindow\(text, now\) : null/.test(de),
     "dates only after mount (a number — Date + offset would be a string): the prerender (build day) and first render match — no stale dates, no hydration mismatch");

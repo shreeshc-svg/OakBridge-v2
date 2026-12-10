@@ -3606,6 +3606,19 @@ SETTINGS_DEFAULTS = {
         {"label": "Free Shipping", "value": "On all orders", "enabled": True},
         {"label": "Delivery", "value": "3–7 business days", "enabled": True},
     ],
+    # "Why buy from OakBridge" under Buy Now on in-stock book pages (Dec 2026;
+    # frontend/src/components/WhyBuyHere.jsx keeps the same default and says why
+    # each line is true). publisher_only lines show only on our own imprint.
+    "pdp_why_buy": {
+        "enabled": True,
+        "title": "Why buy from OakBridge",
+        "items": [
+            {"title": "Straight from the publisher", "text": "the current edition, never old stock", "publisher_only": True, "enabled": True},
+            {"title": "Invoice emailed", "text": "with every order — ready for reimbursement", "enabled": True},
+            {"title": "14-day returns", "text": "", "enabled": True},
+            {"title": "Secure payment", "text": "UPI, cards, net banking", "enabled": True},
+        ],
+    },
     # Contact page "Direct Lines" — admin-editable list of {label, email}.
     "contact_direct_lines": [
         {"label": "Institutional Sales", "email": "schools@oakbridge.in"},

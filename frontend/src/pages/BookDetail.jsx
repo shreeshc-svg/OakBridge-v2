@@ -30,6 +30,7 @@ import WishlistHeart from "../components/WishlistHeart";
 import EditionAlert from "../components/EditionAlert";
 import FeaturedIn from "../components/FeaturedIn";
 import StickyBuyBar from "../components/StickyBuyBar";
+import WhyBuyHere from "../components/WhyBuyHere";
 
 // Trust badges under the price. Admin-managed via Settings key `pdp_badges`;
 // this is only the fallback when nothing is saved yet. Spelled-out column
@@ -1026,6 +1027,10 @@ export default function BookDetail() {
                     {!oos && !preorder.active && !pod && (
                         <DeliveryEstimate text={settings?.pdp_delivery ?? "3–7 business days"} freeShipping={Number(settings?.free_ship_threshold ?? 1500) === 0} />
                     )}
+                    {/* Why buy here rather than on Amazon/Flipkart (components/WhyBuyHere.jsx).
+                        Same condition as the delivery line: an in-stock book you can order now —
+                        returns and dispatch promises don't fit a pre-order or print-on-demand copy. */}
+                    {!oos && !preorder.active && !pod && <WhyBuyHere setting={settings?.pdp_why_buy} book={book} />}
                     {/* Wishlist heart + "email me when a new edition is out" (Dec 2026). */}
                     <div className="mt-4" data-testid="pdp-wishlist">
                         <WishlistHeart book={book} size={18} withLabel className="border border-[#E5E7EB] px-3 py-2 hover:border-[#CC0033]" />
@@ -1431,7 +1436,8 @@ export default function BookDetail() {
                 totalPages={preview.total_pages}
             />
             {!oos && !preorder.active && !pod && (
-                <StickyBuyBar targetId="pdp-add-to-cart" title={book.title} price={activePrice} onAdd={onAdd} />
+                <StickyBuyBar targetId="pdp-add-to-cart" title={book.title} price={activePrice} mrp={book.original_price}
+                    freeShipping={Number(settings?.free_ship_threshold ?? 1500) === 0} onAdd={onAdd} />
             )}
         </div>
           );

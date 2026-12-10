@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Eye, EyeOff, Trash2, Plus, ArrowUp, ArrowDown } from "lucide-react";
 import { fetchSettings, adminSetSetting } from "../../lib/api";
+import { DEFAULT_WHY_BUY } from "../../components/WhyBuyHere";
 
 const toArr = (v) =>
     Array.isArray(v) ? v : String(v || "").split(",").map((x) => x.trim()).filter(Boolean);
@@ -40,9 +41,29 @@ export default function AdminPDP() {
         setBadges(next);
     };
 
+    // "Why buy from OakBridge" block (components/WhyBuyHere.jsx).
+    const why = s.pdp_why_buy && typeof s.pdp_why_buy === "object" ? s.pdp_why_buy : DEFAULT_WHY_BUY;
+    const whyItems = Array.isArray(why.items) ? why.items : [];
+    const setWhy = (patch) => set("pdp_why_buy", { ...why, ...patch });
+    const updateWhy = (i, k, v) => setWhy({ items: whyItems.map((it, idx) => (idx === i ? { ...it, [k]: v } : it)) });
+
     const save = async () => {
         setSaving(true);
         try {
+            const cleanWhy = {
+                enabled: why.enabled !== false,
+                title: String(why.title ?? "").trim().slice(0, 60),
+                items: whyItems
+                    .map((it) => ({
+                        title: String(it.title || "").trim().slice(0, 60),
+                        text: String(it.text || "").trim().slice(0, 120),
+                        enabled: it.enabled !== false,
+                        publisher_only: it.publisher_only === true,
+                    }))
+                    .filter((it) => it.title || it.text)
+                    .slice(0, 6),
+            };
+            await adminSetSetting("pdp_why_buy", cleanWhy);
             const cleanBadges = badges
                 .map((b) => ({
                     label: (b.label || "").trim(),
@@ -142,6 +163,55 @@ export default function AdminPDP() {
                     >
                         <Plus size={14} strokeWidth={1.5} /> Add badge
                     </button>
+                </div>
+
+                {/* ---- WHY BUY FROM OAKBRIDGE ---- */}
+                <div className="border border-[#E5E7EB] bg-white p-6" data-testid="pdp-why-buy-editor">
+                    <div className="flex items-start justify-between gap-3">
+                        <h2 className="font-serif text-xl text-[#002B5C]">Why buy from OakBridge</h2>
+                        <label className="flex items-center gap-2 text-sm text-[#374151]">
+                            <input type="checkbox" checked={why.enabled !== false} onChange={(e) => setWhy({ enabled: e.target.checked })} />
+                            Show
+                        </label>
+                    </div>
+                    <p className="text-[11px] text-[#4B5563] mt-1">
+                        The box under Buy Now on every in-stock book — the reasons to buy here rather than on
+                        Amazon or Flipkart. Every line must be true for every book it shows on. “Our books only”
+                        lines show only on Oakbridge Publishing titles. Up to six lines.
+                    </p>
+                    <input value={why.title ?? ""} onChange={(e) => setWhy({ title: e.target.value })} maxLength={60}
+                        placeholder="Heading (e.g. Why buy from OakBridge)" aria-label="Heading" className={`${box} mt-4`} />
+                    <div className="mt-3 space-y-2">
+                        {whyItems.map((it, i) => (
+                            <div key={i} data-testid={`pdp-why-row-${i}`}
+                                className={`grid grid-cols-1 sm:grid-cols-[1fr_1.4fr_auto] gap-2 items-center border border-[#E5E7EB] p-2 ${it.enabled === false ? "opacity-50 bg-[#F5F7FA]" : ""}`}>
+                                <input value={it.title ?? ""} onChange={(e) => updateWhy(i, "title", e.target.value)} maxLength={60}
+                                    placeholder="Bold part (e.g. 14-day returns)" aria-label="Line heading" className="border border-[#E5E7EB] px-2 py-1.5 text-sm outline-none focus:border-[#002B5C]" />
+                                <input value={it.text ?? ""} onChange={(e) => updateWhy(i, "text", e.target.value)} maxLength={120}
+                                    placeholder="Rest of the line (optional)" aria-label="Line text" className="border border-[#E5E7EB] px-2 py-1.5 text-sm outline-none focus:border-[#002B5C]" />
+                                <div className="flex items-center gap-1">
+                                    <label className="flex items-center gap-1 text-[11px] text-[#4B5563] whitespace-nowrap mr-1" title="Show only on Oakbridge Publishing books">
+                                        <input type="checkbox" checked={it.publisher_only === true} onChange={(e) => updateWhy(i, "publisher_only", e.target.checked)} />
+                                        Our books only
+                                    </label>
+                                    <button type="button" onClick={() => updateWhy(i, "enabled", it.enabled === false)}
+                                        aria-label={it.enabled === false ? "Show line" : "Hide line"} className="p-1.5 text-[#4B5563] hover:text-[#002B5C]">
+                                        {it.enabled === false ? <EyeOff size={15} strokeWidth={1.5} /> : <Eye size={15} strokeWidth={1.5} />}
+                                    </button>
+                                    <button type="button" onClick={() => setWhy({ items: whyItems.filter((_, idx) => idx !== i) })}
+                                        aria-label="Remove line" className="p-1.5 text-[#4B5563] hover:text-[#CC0033]">
+                                        <Trash2 size={15} strokeWidth={1.5} />
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                    {whyItems.length < 6 && (
+                        <button type="button" onClick={() => setWhy({ items: [...whyItems, { title: "", text: "", enabled: true }] })}
+                            className="mt-3 inline-flex items-center gap-1.5 text-sm text-[#002B5C] border-b border-[#002B5C] pb-0.5 hover:text-[#CC0033] hover:border-[#CC0033]">
+                            <Plus size={14} strokeWidth={1.5} /> Add line
+                        </button>
+                    )}
                 </div>
 
                 {/* ---- VARIANT OPTIONS ---- */}
