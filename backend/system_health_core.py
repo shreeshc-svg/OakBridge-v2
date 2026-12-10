@@ -30,6 +30,11 @@ CPU_AMBER, CPU_RED = 70.0, 90.0          # % of the CPU limit, p95
 LAT_AMBER_MS, LAT_RED_MS = 250.0, 300.0  # p95 response time (Render team plans only)
 QUEUE_AMBER_S, QUEUE_RED_S = 30.0, 120.0 # p95 wait from "due" to "started" for background jobs
 ATLAS_CPU_AMBER, ATLAS_CPU_RED = 60.0, 80.0  # Atlas normalised process CPU, p95
+# Database storage as % of the plan's cap. The Atlas free tier (M0) stops
+# accepting writes at 512 MB — orders and sign-ups would fail — so this is the
+# one signal that outranks everything else on the page.
+STORAGE_AMBER, STORAGE_RED = 70.0, 80.0
+MB = 1_048_576
 
 # IDs that end up in provider URLs come from env, never from a request; they
 # are still shape-checked so a typo can't turn into a different URL path.
@@ -121,12 +126,32 @@ def suggested_indexes(reply: dict) -> list[dict]:
     return out[:20]
 
 
+def storage(db_stats: dict, colls: list[dict], limit_mb: float) -> dict:
+    """dbStats + per-collection sizes -> what the page shows.
+
+    used = dataSize + indexSize: the conservative reading of the free tier's
+    512 MB cap (Atlas's own "Data size" may count only part of it), so the
+    light turns amber/red no later than Atlas would."""
+    d = db_stats or {}
+    data, idx, disk = (float(d.get(k) or 0) for k in ("dataSize", "indexSize", "storageSize"))
+    used = data + idx
+    top = sorted(({"name": str(c.get("name"))[:60], "count": int(c.get("count") or 0),
+                   "mb": round((float(c.get("size") or 0) + float(c.get("indexes") or 0)) / MB, 1)} for c in colls or []),
+                 key=lambda c: -c["mb"])
+    return {"used_mb": round(used / MB, 1), "data_mb": round(data / MB, 1), "index_mb": round(idx / MB, 1),
+            "disk_mb": round(disk / MB, 1), "limit_mb": limit_mb, "objects": int(d.get("objects") or 0),
+            "pct": pct_of(used / MB, limit_mb) if d else None, "top": top[:10]}
+
+
 def verdict(signals: dict) -> dict:
     """One line on Redis, from the per-signal lights.
 
-    signals keys (each GREEN/AMBER/RED/NA): instances, queue, api_memory, api_cpu,
-    latency, worker_memory, worker_cpu, atlas_cpu, indexes."""
+    signals keys (each GREEN/AMBER/RED/NA): storage, instances, queue, api_memory,
+    api_cpu, latency, worker_memory, worker_cpu, atlas_cpu, indexes."""
     s = signals
+    if s.get("storage") == RED:
+        return {"level": RED, "title": "Database almost full",
+                "why": "upgrade the Atlas tier (and turn on backups) before it reaches the cap — at the cap writes fail; Redis wouldn't help"}
     if s.get("instances") == RED or s.get("queue") == RED:
         why = "more than one API instance" if s.get("instances") == RED else "background jobs are waiting too long"
         return {"level": RED, "title": "Time to add Redis", "why": why}

@@ -57,6 +57,7 @@ the thresholds live in backend/system_health_core.py.
 
 | Signal | Amber | Red | Answer when red |
 |---|---|---|---|
+| Database storage (data + indexes) of the plan cap (`DB_STORAGE_LIMIT_MB`, 512 on the Atlas free tier) | 70% | 80% | upgrade Atlas — at the cap writes fail; outranks everything |
 | API instances | — | 2 or more | Redis (shared cache, rate limits) |
 | Background job wait, p95 | 30 s | 2 min | Redis queue |
 | API / worker memory, p95 of limit | 70% | 80% | bigger Render plan first |

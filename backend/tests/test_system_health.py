@@ -145,6 +145,16 @@ check(core.verdict({**G, "indexes": core.AMBER})["title"] == "Fix the database f
 check(core.verdict({**G, "worker_cpu": core.AMBER})["title"].startswith("Not yet"), "amber elsewhere -> watch")
 check(core.verdict({k: core.NA for k in G})["title"] == "Not connected", "nothing configured -> not connected")
 check(core.verdict({**G, "latency": core.NA})["title"] == "Not needed", "latency n/a (individual plan) doesn't block green")
+MBv = core.MB
+st = core.storage({"dataSize": 200 * MBv, "indexSize": 50 * MBv, "storageSize": 120 * MBv, "objects": 9},
+                  [{"name": "jobs", "count": 145000, "size": 150 * MBv, "indexes": 20 * MBv},
+                   {"name": "books", "count": 900, "size": 10 * MBv, "indexes": 1 * MBv}], 512)
+check(st["used_mb"] == 250.0 and st["pct"] == 48.8 and st["disk_mb"] == 120.0, f"storage: data + indexes vs the cap ({st['pct']})")
+check([c["name"] for c in st["top"]] == ["jobs", "books"] and st["top"][0]["mb"] == 170.0, "biggest collections first")
+check(core.storage({}, [], 512)["pct"] is None, "no dbStats -> n/a, not 0%")
+check(core.verdict({**G, "storage": core.RED})["title"] == "Database almost full", "storage red outranks everything")
+check(core.verdict({**G, "storage": core.RED, "instances": core.RED})["title"] == "Database almost full", "...even a second instance")
+check(core.verdict({**G, "storage": core.AMBER})["title"].startswith("Not yet"), "storage amber -> watch")
 
 
 async def main():
@@ -189,6 +199,31 @@ async def main():
     check(L["instances"] == "green" and L["api_memory"] == "green" and L["latency"] == "na" and L["indexes"] == "amber"
           and L["queue"] == "red", f"lights ({L})")
     check(r["verdict"]["title"] == "Time to add Redis", "a 400 s queue wait -> Redis verdict")
+
+    print("-- storage (own connection) --")
+    async def _dbs():
+        return {"dataSize": 380 * core.MB, "indexSize": 40 * core.MB, "storageSize": 200 * core.MB, "objects": 5}
+    async def _cs(name):
+        if name == "broken":
+            raise RuntimeError("no")
+        return {"name": name, "count": 3, "size": {"jobs": 300, "orders": 20}.get(name, 1) * core.MB, "indexes": 0}
+    async def _names():
+        return ["orders", "jobs", "system.views", "broken"]
+    sh._db_stats, sh._coll_stats, db.list_collection_names = _dbs, _cs, _names
+    sh._cache.update(at=0.0, data=None)
+    r = await sh.system_health(refresh=False, user=SA)
+    S = r["storage"]
+    check(S["used_mb"] == 420.0 and S["pct"] == 82.0 and S["limit_mb"] == 512, f"live storage % ({S['pct']})")
+    check([c["name"] for c in S["top"]] == ["jobs", "orders"] and not S["errors"], "system.* skipped; one unreadable collection skipped quietly")
+    check(r["lights"]["storage"] == "red" and r["verdict"]["title"] == "Database almost full", "82% -> red, verdict says so")
+    async def _fail():
+        raise RuntimeError("not authorized")
+    sh._db_stats = _fail
+    sh._cache.update(at=0.0, data=None)
+    r = await sh.system_health(refresh=False, user=SA)
+    check(r["storage"]["pct"] is None and r["storage"]["errors"] == ["the database refused dbStats"] and r["lights"]["storage"] == "na",
+          "dbStats refused -> n/a with a line, page still loads")
+    sh._db_stats = _dbs
 
     print("-- cache --")
     n = len(CALLS)

@@ -222,6 +222,44 @@ def _atlas_all() -> dict:
     return out
 
 
+# --------------------------------------------------------- our database size ---
+STORAGE_LIMIT_MB = float(os.environ.get("DB_STORAGE_LIMIT_MB") or 512)  # Atlas free tier (M0) cap; raise on upgrade
+
+
+async def _db_stats() -> dict:
+    return await db.command("dbStats")
+
+
+async def _coll_stats(name: str) -> dict:
+    rows = await db[name].aggregate([{"$collStats": {"storageStats": {}}}]).to_list(1)
+    st = (rows[0] if rows else {}).get("storageStats") or {}
+    return {"name": name, "count": st.get("count"), "size": st.get("size"), "indexes": st.get("totalIndexSize")}
+
+
+async def _storage() -> dict:
+    """Read through the site's own connection — no Atlas key needed, and it
+    works on the free tier, where the Atlas metrics API mostly doesn't."""
+    errors = []
+    try:
+        stats = await _db_stats()
+    except Exception:  # noqa: BLE001
+        log.warning("system health: dbStats failed", exc_info=True)
+        return {**core.storage({}, [], STORAGE_LIMIT_MB), "errors": ["the database refused dbStats"]}
+    colls = []
+    try:
+        names = sorted(n for n in await db.list_collection_names() if not n.startswith("system."))[:150]
+        for nm in names:
+            try:
+                colls.append(await _coll_stats(nm))
+            except Exception:  # noqa: BLE001
+                pass  # one unreadable collection shouldn't hide the rest
+        if names and not colls:
+            errors.append("per-collection sizes not available on this cluster")
+    except Exception:  # noqa: BLE001
+        errors.append("couldn't list collections")
+    return {**core.storage(stats, colls, STORAGE_LIMIT_MB), "errors": errors}
+
+
 # --------------------------------------------------------------- our queue ---
 async def _queue() -> dict:
     """How long due background jobs waited before a worker picked them up."""
@@ -248,13 +286,14 @@ async def _queue() -> dict:
 
 
 # ---------------------------------------------------------------- endpoint ---
-def _lights(render: dict, atlas: dict, queue: dict) -> dict:
+def _lights(render: dict, atlas: dict, queue: dict, store: Optional[dict] = None) -> dict:
     svc = {s["label"]: s for s in render.get("services") or []}
     api, wk = svc.get("api") or {}, svc.get("worker") or {}
     inst = api.get("instances")
     qv = max((v for v in (queue.get("wait_p95_s"), queue.get("backlog_s")) if v is not None), default=None)
     idx = atlas.get("suggested_indexes")
     return {
+        "storage": core.light((store or {}).get("pct"), core.STORAGE_AMBER, core.STORAGE_RED),
         "instances": core.NA if inst is None else core.RED if inst > 1 else core.GREEN,
         "queue": core.light(qv, core.QUEUE_AMBER_S, core.QUEUE_RED_S),
         "api_memory": core.light(api.get("mem_p95_pct"), core.MEM_AMBER, core.MEM_RED),
@@ -270,10 +309,12 @@ def _lights(render: dict, atlas: dict, queue: dict) -> dict:
 async def _collect() -> dict:
     render, atlas = await asyncio.gather(asyncio.to_thread(_render_all), asyncio.to_thread(_atlas_all))
     queue = await _queue()
-    lights = _lights(render, atlas, queue)
+    store = await _storage()
+    lights = _lights(render, atlas, queue, store)
     return {"at": datetime.now(timezone.utc).isoformat(), "window_days": WINDOW_DAYS, "render": render, "atlas": atlas,
-            "queue": queue, "lights": lights, "verdict": core.verdict(lights),
-            "thresholds": {"mem": [core.MEM_AMBER, core.MEM_RED], "cpu": [core.CPU_AMBER, core.CPU_RED],
+            "queue": queue, "storage": store, "lights": lights, "verdict": core.verdict(lights),
+            "thresholds": {"storage": [core.STORAGE_AMBER, core.STORAGE_RED],
+                           "mem": [core.MEM_AMBER, core.MEM_RED], "cpu": [core.CPU_AMBER, core.CPU_RED],
                            "latency_ms": [core.LAT_AMBER_MS, core.LAT_RED_MS], "queue_s": [core.QUEUE_AMBER_S, core.QUEUE_RED_S],
                            "atlas_cpu": [core.ATLAS_CPU_AMBER, core.ATLAS_CPU_RED]}}
 

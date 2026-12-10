@@ -43,7 +43,8 @@ function Row({ label, value, lightKey, lights, hint }) {
             <div className="flex-1 min-w-0">
                 <div className="flex items-baseline justify-between gap-3">
                     <span className="text-sm text-[#374151]">{label}</span>
-                    <span className="text-sm font-medium text-[#002B5C] whitespace-nowrap">{value}</span>
+                    {/* Wraps (right-aligned) instead of overflowing the card: "— now · — max" ran past the edge on a 3-column desktop. */}
+                    <span className="text-sm font-medium text-[#002B5C] text-right">{value}</span>
                 </div>
                 {hint && <div className="text-[11px] text-[#6B7280] mt-0.5">{hint}</div>}
             </div>
@@ -89,6 +90,7 @@ export default function AdminSystemHealth() {
     const wk = svc.worker || {};
     const a = d.atlas || {};
     const q = d.queue || {};
+    const st = d.storage || {};
     const v = d.verdict || {};
     // Same signal the server's light uses: the worse of "waited (p95)" and "waiting now".
     const qWait = [q.wait_p95_s, q.backlog_s].filter((x) => typeof x === "number");
@@ -113,7 +115,8 @@ export default function AdminSystemHealth() {
                     <span className="font-serif text-2xl text-[#002B5C]">{v.title}</span>
                 </div>
                 <p className="text-sm text-[#374151] mt-1">{v.why}</p>
-                <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6">
+                <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-x-6">
+                    <Row label="Database storage" value={n(st.pct, "%")} lightKey="storage" lights={L} hint={`of ${n(st.limit_mb, " MB")} · red at ${T.storage?.[1]}% → upgrade Atlas`} />
                     <Row label="API instances" value={n(apiS.instances)} lightKey="instances" lights={L} hint="2 or more → Redis (shared cache and limits)" />
                     <Row label="Background job wait (p95)" value={secs(qWait.length ? Math.max(...qWait) : null)}
                         lightKey="queue" lights={L} hint={`red over ${secs(T.queue_s?.[1])} · ${q.jobs_7d >= 5000 ? "latest 5,000 jobs" : `${q.jobs_7d ?? 0} jobs in 7 days`}${q.worker_alive === false ? " · worker not responding" : ""}`} />
@@ -139,8 +142,25 @@ export default function AdminSystemHealth() {
                     <Row label="Jobs now" value={Object.entries(q.counts || {}).map(([k, c]) => `${c} ${k}`).join(" · ") || "—"} />
                 </Card>
 
-                <Card title="Database (Atlas)" sub={a.cluster}
-                    errors={a.configured === false ? [`Not connected — missing ${(a.missing || []).join(", ")} in Render → Environment.`] : a.errors}>
+                <Card title="Database" sub={a.cluster}
+                    errors={[...(st.errors || []), ...(a.configured === false ? ["Atlas metrics not connected — on the free tier the Atlas API has little to add; storage above is read directly."] : a.errors || [])]}>
+                    {/* Storage is read through the site's own connection (works on the free tier); the cap is DB_STORAGE_LIMIT_MB. */}
+                    <Row label="Storage used" value={`${n(st.used_mb, " MB")} of ${n(st.limit_mb, " MB")} (${n(st.pct, "%")})`} lightKey="storage" lights={L}
+                        hint={`data ${n(st.data_mb, " MB")} + indexes ${n(st.index_mb, " MB")} · on disk ${n(st.disk_mb, " MB")} · red at ${T.storage?.[1]}% — at the cap, writes (orders) fail`} />
+                    {(st.top || []).length > 0 && (
+                        <details className="py-2">
+                            <summary className="cursor-pointer text-sm text-[#374151]">Biggest collections</summary>
+                            <ul className="mt-1 text-[12px] text-[#374151] space-y-0.5">
+                                {st.top.map((c) => (
+                                    <li key={c.name} className="flex justify-between gap-2">
+                                        <span className="font-mono truncate">{c.name}</span>
+                                        <span className="whitespace-nowrap text-[#6B7280]">{c.count.toLocaleString("en-IN")} · {c.mb} MB</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </details>
+                    )}
+                    {a.configured !== false && <>
                     <Row label="CPU (p95)" value={n(a.cpu_p95_pct, "%", 1)} lightKey="atlas_cpu" lights={L} hint={`now ${n(a.cpu_now_pct, "%", 1)} · red at ${T.atlas_cpu?.[1]}%`} />
                     <Spark points={a.series?.cpu} warn={T.atlas_cpu?.[1]} />
                     <Row label="Operations / sec (p95)" value={n(a.ops_p95, "", 1)} hint={`now ${n(a.ops_now, "", 1)}`} />
@@ -153,6 +173,7 @@ export default function AdminSystemHealth() {
                             {a.suggested_indexes.map((s) => <li key={s.namespace + s.index}><span className="font-mono">{s.namespace}</span> · {`{ ${s.index} }`}</li>)}
                         </ul>
                     )}
+                    </>}
                 </Card>
             </div>
             <p className="text-[11px] text-[#6B7280]">p95 = the value 95% of hours stayed under. Thresholds are in docs/performance.md. Viewing this page is recorded in the audit log.</p>
