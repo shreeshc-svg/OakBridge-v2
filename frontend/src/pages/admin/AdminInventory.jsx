@@ -7,8 +7,12 @@ import { toast } from "sonner";
 import { rememberBindings } from "../../lib/binding";
 import BindingBadge from "../../components/BindingBadge";
 import ExportButton from "../../components/admin/ExportButton";
+import StockAlertRecipients from "../../components/admin/StockAlertRecipients";
+import { useAuth } from "../../context/AuthContext";
+import { isSuperadmin } from "../../lib/rbac";
 
 export default function AdminInventory() {
+    const { user } = useAuth();
     const [data, setData] = useState({ low_stock: [], out_of_stock: [], threshold: 10 });
     /*
      * null until the saved threshold arrives, so the first fetch is not fired
@@ -167,6 +171,8 @@ export default function AdminInventory() {
                     </label>
                 </div>
             </div>
+            {/* Who is emailed when a book runs low / out (super admins choose; stock_alerts.py). */}
+            {isSuperadmin(user?.role) && <StockAlertRecipients />}
 
             {syncResult && (
                 <div

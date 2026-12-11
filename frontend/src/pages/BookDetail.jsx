@@ -1436,8 +1436,7 @@ export default function BookDetail() {
                 totalPages={preview.total_pages}
             />
             {!oos && !preorder.active && !pod && (
-                <StickyBuyBar targetId="pdp-add-to-cart" title={book.title} price={activePrice} mrp={book.original_price}
-                    freeShipping={Number(settings?.free_ship_threshold ?? 1500) === 0} onAdd={onAdd} />
+                <StickyBuyBar targetId="pdp-add-to-cart" title={book.title} price={activePrice} mrp={book.original_price} onAdd={onAdd} />
             )}
         </div>
           );

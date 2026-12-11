@@ -3614,7 +3614,7 @@ SETTINGS_DEFAULTS = {
         "title": "Why buy from OakBridge",
         "items": [
             {"title": "Straight from the publisher", "text": "the current edition, never old stock", "publisher_only": True, "enabled": True},
-            {"title": "Invoice emailed", "text": "with every order — ready for reimbursement", "enabled": True},
+            {"title": "Invoice emailed", "text": "with every order, ready for reimbursement", "enabled": True},
             {"title": "14-day returns", "text": "", "enabled": True},
             {"title": "Secure payment", "text": "UPI, cards, net banking", "enabled": True},
         ],

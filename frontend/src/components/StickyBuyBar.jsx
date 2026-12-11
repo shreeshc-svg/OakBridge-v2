@@ -17,7 +17,9 @@ import { formatINR } from "../lib/api";
  * It sits just above the bottom tray and stops short of the chat button on
  * the right, so it covers neither.
  */
-export default function StickyBuyBar({ targetId, title, price, mrp, freeShipping = false, onAdd }) {
+// No "Free delivery" here: at 375 px it truncated to "Free de…" beside the
+// price (seen live 10 Dec 2026); the site-wide top bar already says it.
+export default function StickyBuyBar({ targetId, title, price, mrp, onAdd }) {
     const [show, setShow] = useState(false);
     useEffect(() => {
         // Looked up on every scroll, not observed once: on the live site the
@@ -57,7 +59,6 @@ export default function StickyBuyBar({ targetId, title, price, mrp, freeShipping
                 <div className="flex items-baseline gap-1.5 leading-tight">
                     <span className="font-serif text-lg text-[#002B5C]">{formatINR(price)}</span>
                     {struck && <span className="text-[11px] text-[#6B7280] line-through">{formatINR(struck)}</span>}
-                    {freeShipping && <span className="text-[11px] text-[#15803D] truncate">Free delivery</span>}
                 </div>
             </div>
             <button type="button" onClick={onAdd} className="inline-flex items-center gap-1.5 bg-[#002B5C] text-white px-3 py-2 text-sm font-medium whitespace-nowrap" data-testid="sticky-add-to-cart">

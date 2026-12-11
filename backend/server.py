@@ -2241,6 +2241,8 @@ from admin_assistant import router as admin_assistant_router  # noqa: E402  (Ast
 app.include_router(admin_assistant_router)
 from system_health import router as system_health_router  # noqa: E402  (Admin → System health — super admins, read-only)
 app.include_router(system_health_router)
+from stock_alerts import router as stock_alerts_router  # noqa: E402  (low / out-of-stock emails — also registers the job)
+app.include_router(stock_alerts_router)
 app.include_router(asterisk_router)
 app.include_router(asterisk_admin_router)
 from warehouse import wh_router, wh_admin_router  # noqa: E402

@@ -23,7 +23,7 @@ export const DEFAULT_WHY_BUY = {
     title: "Why buy from OakBridge",
     items: [
         { title: "Straight from the publisher", text: "the current edition, never old stock", publisher_only: true, enabled: true },
-        { title: "Invoice emailed", text: "with every order — ready for reimbursement", enabled: true },
+        { title: "Invoice emailed", text: "with every order, ready for reimbursement", enabled: true },
         { title: "14-day returns", text: "", enabled: true },
         { title: "Secure payment", text: "UPI, cards, net banking", enabled: true },
     ],
