@@ -238,13 +238,15 @@ export default function AdminUsers() {
                 <h1 className="font-serif text-4xl mt-2 text-[#002B5C]">
                     Users ({users.length})
                 </h1>
-                <div className="flex items-center gap-3 mt-2">
+                {/* All three buttons share one top line: the two below used to carry their
+                    own mt-3, so Export CSV (no margin) sat higher than them. */}
+                <div className="flex flex-wrap items-center gap-3 mt-3">
                 <ExportButton path="/admin/users/export.csv" count={users.length} />
                 {canManage && (
                     <button
                         onClick={() => setShowNudge(true)}
                         data-testid="admin-nudge-open"
-                        className="mt-3 inline-flex items-center gap-2 border border-[#002B5C] text-[#002B5C] px-4 py-2 text-sm font-medium hover:bg-[#F5F7FA]"
+                        className="inline-flex items-center gap-2 border border-[#002B5C] text-[#002B5C] px-4 py-2 text-sm font-medium hover:bg-[#F5F7FA]"
                     >
                         <Mail size={15} strokeWidth={1.5} />
                         Nudge to purchase
@@ -254,7 +256,7 @@ export default function AdminUsers() {
                     <button
                         onClick={() => setShowNew((s) => !s)}
                         data-testid="admin-new-user"
-                        className="mt-3 inline-flex items-center gap-2 bg-[#002B5C] text-white px-4 py-2 text-sm font-medium hover:bg-[#001F42]"
+                        className="inline-flex items-center gap-2 bg-[#002B5C] text-white px-4 py-2 text-sm font-medium hover:bg-[#001F42]"
                     >
                         <UserPlus size={15} strokeWidth={1.5} />
                         {showNew ? "Cancel" : "New staff account"}
