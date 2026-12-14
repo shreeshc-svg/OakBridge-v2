@@ -47,6 +47,10 @@ AUTO_CAMPAIGNS = {
                   "subject": "{{first_name|You}}, your books are waiting"},
     "review": {"id": "auto-review", "name": "Automation: review request",
                "subject": "How are you finding your book, {{first_name|reader}}?"},
+    # Sent by hand from Admin → Users → "Ask for feedback" (customer_feedback.py),
+    # through the same tracked sender, so it shows in Campaigns like the others.
+    "feedback": {"id": "auto-feedback", "name": "Automation: customer feedback",
+                 "subject": "{{first_name|Hello}}, how are we doing?"},
 }
 
 public_router = APIRouter(prefix="/api", tags=["growth-public"])

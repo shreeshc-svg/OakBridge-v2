@@ -1,0 +1,199 @@
+"""Customer feedback requests (Dec 2026). Rules and why: customer_feedback_core.py.
+
+Admin (section "users", the Users screen):
+    POST /api/admin/users/feedback/ask       {user_ids: [...], force?}  one or ticked customers
+                                             {all: true}                every customer — super admins only
+    GET  /api/admin/users/feedback/answers   answers + score; asked/answered per customer for the rows
+Public (the link in the email; HMAC token, no sign-in):
+    GET  /api/feedback/{rid}?t=              first name + any earlier answer (records nothing)
+    POST /api/feedback/{rid}                 {t, rating 1–5, comment}
+
+The email goes through the marketing sender like the review-request
+automation (growth._send_auto): tracked in Campaigns as "Automation: customer
+feedback", one-click unsubscribe, and never to anyone who unsubscribed,
+complained or bounced. Customers only — staff accounts are skipped. One person
+gets at most one request every 90 days (the row button can override after a
+confirmation; bulk sends never do). "Ask all" runs in the background worker.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import uuid
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+import customer_feedback_core as core
+import jobs as _jobs
+from audit import audit_log
+from extensions import db, require_admin
+
+log = logging.getLogger(__name__)
+admin_router = APIRouter(prefix="/api/admin/users/feedback", tags=["customer-feedback"], dependencies=[Depends(require_admin)])
+public_router = APIRouter(prefix="/api/feedback", tags=["customer-feedback"])
+INLINE_MAX = 25   # more than this goes to the worker
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _secret() -> str:
+    return os.environ.get("JWT_SECRET") or "dev-only-not-secret"
+
+
+def _site() -> str:
+    return (os.environ.get("SITE_URL") or "https://www.oakbridge.in").rstrip("/")
+
+
+def link(rid: str, rating: Optional[int] = None) -> str:
+    return f"{_site()}/feedback/{rid}?t={core.token(_secret(), rid)}" + (f"&r={rating}" if rating else "")
+
+
+def _blocks(rid: str) -> list:
+    return [{"type": "heading", "text": "How are we doing, {{first_name|there}}?"},
+            {"type": "text", "text": "We're a small publisher and every reader's view counts. Could you tell us how your "
+                                     "experience with Oakbridge has been — the books, the website, delivery, anything? "
+                                     "It's one tap and an optional line."},
+            {"type": "button", "label": "Give feedback", "url": link(rid)},
+            {"type": "text", "text": "It goes straight to our team, not to a public review."}]
+
+
+async def _send_one(u: dict, by: str, *, force: bool = False) -> str:
+    """'sent' | 'skipped: <why>' | 'failed'."""
+    import growth
+    import marketing as mk
+    if u.get("role") != "customer":
+        return "skipped: not a customer"
+    email = (u.get("email") or "").strip()
+    if not email:
+        return "skipped: no email"
+    now = _now()
+    last = await db.feedback_requests.find_one({"user_id": u["id"]}, {"_id": 0, "sent_at": 1}, sort=[("sent_at", -1)])
+    if not force and last and core.asked_recently(last.get("sent_at"), now):
+        return "skipped: asked in the last 90 days"
+    c = await mk.upsert_contact(email, name=u.get("name", ""), source="account")
+    c = await db.mk_contacts.find_one({"id": (c or {}).get("id")}, {"_id": 0}) if c else None
+    if not growth._mailable(c, need_consent=False):
+        return "skipped: unsubscribed or bounced"
+    rid = uuid.uuid4().hex
+    await db.feedback_requests.insert_one({"id": rid, "user_id": u["id"], "email": email, "name": u.get("name", ""),
+                                           "sent_at": now.isoformat(), "by": by, "rating": None, "comment": "", "answered_at": None})
+    ok = await growth._send_auto("feedback", c, {}, growth.AUTO_CAMPAIGNS["feedback"]["subject"], _blocks(rid))
+    if not ok:
+        await db.feedback_requests.delete_one({"id": rid})   # not sent: don't count it against the 90 days
+        return "failed"
+    return "sent"
+
+
+async def _send_many(ids: Optional[list], by: str) -> dict:
+    q = {"role": "customer"} if ids is None else {"id": {"$in": ids}, "role": "customer"}
+    out = {"sent": 0, "skipped": {}, "failed": 0}
+    async for u in db.users.find(q, {"_id": 0, "id": 1, "email": 1, "name": 1, "role": 1}):
+        r = await _send_one(u, by)
+        if r == "sent":
+            out["sent"] += 1
+            await asyncio.sleep(0.2)   # gentle on the mail provider
+        elif r == "failed":
+            out["failed"] += 1
+        else:
+            out["skipped"][r[9:]] = out["skipped"].get(r[9:], 0) + 1
+    return out
+
+
+@_jobs.handler("feedback_ask")
+async def _job(payload: dict):
+    res = await _send_many(payload.get("ids"), payload.get("by") or "system")
+    await audit_log(db, "CUSTOMER_FEEDBACK_SENT", email=payload.get("by") or "system", role="", meta=res)
+    return res
+
+
+# ------------------------------------------------------------------- admin ---
+class AskBody(BaseModel):
+    user_ids: List[str] = []
+    all: bool = False
+    force: bool = False
+
+
+@admin_router.post("/ask")
+async def ask(body: AskBody, user: dict = Depends(require_admin)):
+    from rbac import is_superadmin
+    by = user.get("email", "")
+    if body.all:
+        if not is_superadmin(user.get("role")):
+            raise HTTPException(status_code=403, detail="Only a super admin can ask every customer.")
+        n = await db.users.count_documents({"role": "customer"})
+        await _jobs.enqueue(db, "feedback_ask", {"ids": None, "by": by}, dedupe="all")
+        await audit_log(db, "CUSTOMER_FEEDBACK_ASK_ALL", email=by, role=user.get("role", ""), meta={"customers": n})
+        return {"queued": n}
+    ids = list(dict.fromkeys(i for i in body.user_ids if isinstance(i, str)))[:500]
+    if not ids:
+        raise HTTPException(status_code=400, detail="Pick at least one customer.")
+    if len(ids) == 1:
+        u = await db.users.find_one({"id": ids[0]}, {"_id": 0, "id": 1, "email": 1, "name": 1, "role": 1})
+        if not u:
+            raise HTTPException(status_code=404, detail="Customer not found.")
+        r = await _send_one(u, by, force=body.force)
+        await audit_log(db, "CUSTOMER_FEEDBACK_ASK", email=by, role=user.get("role", ""), meta={"user": u["id"], "result": r, "force": body.force})
+        return {"result": r}
+    if len(ids) > INLINE_MAX:
+        await _jobs.enqueue(db, "feedback_ask", {"ids": ids, "by": by})
+        await audit_log(db, "CUSTOMER_FEEDBACK_ASK", email=by, role=user.get("role", ""), meta={"queued": len(ids)})
+        return {"queued": len(ids)}
+    res = await _send_many(ids, by)
+    await audit_log(db, "CUSTOMER_FEEDBACK_ASK", email=by, role=user.get("role", ""), meta=res)
+    return res
+
+
+@admin_router.get("/answers")
+async def answers():
+    rows = await db.feedback_requests.find({}, {"_id": 0}).sort("sent_at", -1).to_list(5000)
+    per_user: dict = {}
+    for r in rows:   # newest first: keep each customer's latest request
+        per_user.setdefault(r["user_id"], {"asked_at": r["sent_at"], "rating": r.get("rating")})
+    answered = [{k: r.get(k) for k in ("id", "user_id", "name", "email", "rating", "comment", "answered_at", "sent_at")}
+                for r in rows if r.get("rating")]
+    answered.sort(key=lambda r: r.get("answered_at") or "", reverse=True)
+    return {"stats": core.stats(rows), "answers": answered[:300], "by_user": per_user}
+
+
+# ------------------------------------------------------------------ public ---
+class AnswerBody(BaseModel):
+    t: str
+    rating: int
+    comment: str = ""
+
+
+async def _request(rid: str, t: str) -> dict:
+    if not core.token_ok(_secret(), rid, t):
+        raise HTTPException(status_code=404, detail="This feedback link isn't valid.")
+    r = await db.feedback_requests.find_one({"id": rid}, {"_id": 0})
+    if not r:
+        raise HTTPException(status_code=404, detail="This feedback link has expired.")
+    return r
+
+
+@public_router.get("/{rid}")
+async def view(rid: str, t: str = ""):
+    r = await _request(rid, t)
+    return {"first_name": core.first_name(r.get("name", "")), "rating": r.get("rating"), "comment": r.get("comment") or "",
+            "answered": bool(r.get("answered_at")), "can_edit": core.can_edit(r.get("first_answered_at"), _now())}
+
+
+@public_router.post("/{rid}")
+async def answer(rid: str, body: AnswerBody):
+    r = await _request(rid, body.t)
+    rating = core.clean_rating(body.rating)
+    if rating is None:
+        raise HTTPException(status_code=400, detail="Pick 1 to 5 stars.")
+    now = _now().isoformat()
+    if not core.can_edit(r.get("first_answered_at"), _now()):
+        raise HTTPException(status_code=409, detail="Thanks — this feedback was already received.")
+    await db.feedback_requests.update_one({"id": rid}, {"$set": {"rating": rating, "comment": core.clean_comment(body.comment),
+                                                                 "answered_at": now,
+                                                                 "first_answered_at": r.get("first_answered_at") or now}})
+    return {"ok": True}

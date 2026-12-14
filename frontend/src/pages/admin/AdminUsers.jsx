@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { UserPlus, Trash2, Mail } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { UserPlus, Trash2, Mail, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import {
     adminListUsers,
@@ -8,6 +8,7 @@ import {
     adminSetUserRole,
     adminSetUserSections,
     formatApiError,
+    api,
 } from "../../lib/api";
 import AdminToolbar from "../../components/AdminToolbar";
 import { useAuth } from "../../context/AuthContext";
@@ -23,6 +24,7 @@ import {
 import ExportButton from "../../components/admin/ExportButton";
 import PurchaseNudgeDialog from "../../components/admin/PurchaseNudgeDialog";
 import EmailCustomersDialog from "../../components/admin/EmailCustomersDialog";
+import CustomerFeedbackPanel, { Stars } from "../../components/admin/CustomerFeedbackPanel";
 
 const ASSIGNABLE = ["superadmin", "manager", "editor", "fulfilment", "warehouse", "customer"];
 const BLANK = {
@@ -116,6 +118,44 @@ export default function AdminUsers() {
     const [saving, setSaving] = useState(false);
     const [created, setCreated] = useState(null);
     const [editing, setEditing] = useState(null); // { id, sections }
+
+    /*
+     * "Ask for feedback" (Dec 2026; backend/customer_feedback.py): one customer
+     * from their row, the ticked ones, or everyone. Unlike "Email customers"
+     * this is not marketing — it asks about their experience — but it still
+     * never goes to anyone who unsubscribed or bounced, and at most once in 90
+     * days per person (the row button can override after a confirmation).
+     */
+    const [fb, setFb] = useState(null);
+    const [asking, setAsking] = useState(false);
+    const loadFb = useCallback(() => api.get("/admin/users/feedback/answers").then((r) => setFb(r.data)).catch(() => {}), []);
+    useEffect(() => { if (canManage) loadFb(); }, [canManage, loadFb]);
+    const SKIP_LABEL = { "asked in the last 90 days": "asked in the last 90 days", "unsubscribed or bounced": "unsubscribed or bounced",
+        "not a customer": "not customers", "no email": "no email" };
+    const askFeedback = async ({ ids = [], all = false }) => {
+        if (all && !window.confirm("Email EVERY customer asking for feedback?\n\nAnyone asked in the last 90 days, unsubscribed or bounced is skipped. It sends in the background over a few minutes.")) return;
+        if (!all && ids.length > 1 && !window.confirm(`Ask ${ids.length} customers for feedback?`)) return;
+        setAsking(true);
+        try {
+            let r = (await api.post("/admin/users/feedback/ask", { user_ids: ids, all })).data;
+            if (r.result === "skipped: asked in the last 90 days"
+                && window.confirm("This customer was asked for feedback in the last 90 days. Ask again anyway?")) {
+                r = (await api.post("/admin/users/feedback/ask", { user_ids: ids, force: true })).data;
+            }
+            if (r.queued != null) toast.success(`Sending to ${r.queued} customers in the background.`);
+            else if (r.result === "sent") toast.success("Feedback request sent.");
+            else if (r.result) toast.message(r.result === "failed" ? "Couldn't send — try again." : `Not sent: ${r.result.replace("skipped: ", "")}.`);
+            else {
+                const sk = Object.entries(r.skipped || {}).map(([k, n]) => `${n} ${SKIP_LABEL[k] || k}`).join(", ");
+                toast.success(`Sent to ${r.sent}${sk ? ` · skipped ${sk}` : ""}${r.failed ? ` · ${r.failed} failed` : ""}.`);
+            }
+            loadFb();
+        } catch (e) {
+            toast.error(formatApiError(e));
+        } finally {
+            setAsking(false);
+        }
+    };
 
     const load = () =>
         adminListUsers()
@@ -238,10 +278,20 @@ export default function AdminUsers() {
                         className="inline-flex items-center gap-2 border border-[#002B5C] text-[#002B5C] px-4 py-2 hover:bg-[#F5F7FA]">
                         Email all customers
                     </button>
+                    <button type="button" disabled={!picked.size || asking} onClick={() => askFeedback({ ids: [...picked] })}
+                        data-testid="admin-users-feedback-selected"
+                        className="inline-flex items-center gap-2 border border-[#002B5C] text-[#002B5C] px-4 py-2 hover:bg-[#F5F7FA] disabled:opacity-40">
+                        <MessageSquare size={15} strokeWidth={1.5} /> Ask selected for feedback ({picked.size})
+                    </button>
+                    <button type="button" disabled={asking} onClick={() => askFeedback({ all: true })} data-testid="admin-users-feedback-all"
+                        className="inline-flex items-center gap-2 border border-[#002B5C] text-[#002B5C] px-4 py-2 hover:bg-[#F5F7FA] disabled:opacity-40">
+                        Ask all customers for feedback
+                    </button>
                     {picked.size > 0 && <button type="button" className="underline text-xs" onClick={() => setPicked(new Set())}>Clear selection</button>}
-                    <span className="text-xs text-[#6B7280]">Tick customers below. Emails go only to people who agreed to marketing.</span>
+                    <span className="text-xs text-[#6B7280]">Tick customers below. Emails go only to people who agreed to marketing; feedback requests skip anyone unsubscribed or asked in the last 90 days.</span>
                 </div>
             )}
+            {canManage && <CustomerFeedbackPanel data={fb} />}
 
             {created && (
                 <div
@@ -462,7 +512,23 @@ export default function AdminUsers() {
                                 <td className="px-4 py-3 font-mono text-xs text-[#4B5563]">
                                     {new Date(u.created_at).toLocaleDateString("en-IN")}
                                 </td>
-                                <td className="px-4 py-3 text-right">
+                                <td className="px-4 py-3 text-right whitespace-nowrap">
+                                    {canManage && u.role === "customer" && (() => {
+                                        const st = fb?.by_user?.[u.id];
+                                        return (
+                                            <>
+                                                {st?.rating ? <span className="mr-2 align-middle" title="Their feedback"><Stars n={st.rating} size={12} /></span>
+                                                    : st?.asked_at && <span className="mr-2 text-[11px] text-[#6B7280]" title="Feedback requested">asked {new Date(st.asked_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>}
+                                                <button type="button" disabled={asking} onClick={() => askFeedback({ ids: [u.id] })}
+                                                    data-testid={`ask-feedback-${u.id}`}
+                                                    title="Email this customer a one-tap feedback form"
+                                                    className="inline-flex items-center gap-1.5 text-xs font-medium border border-[#002B5C] text-[#002B5C] px-3 py-1.5 hover:bg-[#F5F7FA] disabled:opacity-40">
+                                                    <MessageSquare size={12} strokeWidth={1.75} />
+                                                    Ask for feedback
+                                                </button>
+                                            </>
+                                        );
+                                    })()}
                                     {canManage && u.role !== "customer" && !isSuperadmin(u.role) && (
                                         <button
                                             onClick={() =>

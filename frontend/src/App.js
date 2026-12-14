@@ -29,6 +29,7 @@ import Register from "@/pages/auth/Register";
 import ForgotPassword from "@/pages/auth/ForgotPassword";
 import ResetPassword from "@/pages/auth/ResetPassword";
 import Unsubscribe from "@/pages/Unsubscribe";
+const Feedback = lazy(() => import("@/pages/Feedback"));
 import SubscribeConfirm from "@/pages/SubscribeConfirm";
 import NotFound from "@/pages/NotFound";
 import WriterRedirect from "@/pages/WriterRedirect";
@@ -176,6 +177,8 @@ function App() {
                                 />
                                 <Route path="/contact" element={<Contact />} />
                                 <Route path="/unsubscribe" element={<Unsubscribe />} />
+                                {/* "How are we doing?" email link (backend/customer_feedback.py). */}
+                                <Route path="/feedback/:rid" element={lazyPage(Feedback)} />
                                 <Route path="/subscribe/confirm" element={<SubscribeConfirm />} />
                                 <Route path="/reading-lists" element={<ReadingLists />} />
                                 <Route path="/catalogues" element={<Catalogues />} />
