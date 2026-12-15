@@ -489,6 +489,30 @@ async def send_waitlist_welcome(email: str, source: str) -> bool:
 # Every listed inbox receives the same notification.
 ADMIN_NOTIFY_EMAIL = os.environ.get("ADMIN_NOTIFY_EMAIL")
 
+# ---------------------------------------------------------- enquiry emails ---
+# Manuscript submissions, contact messages, job applications and customer
+# feedback replies ALSO go to these people (Dec 2026: "submissions, messages etc
+# going to bhupendra.y@oakbridge.in" — enquiries only, not the order/payment
+# alerts the ADMIN_NOTIFY_EMAIL list gets). Edited by super admins in
+# Admin → Settings → Enquiry emails; kept in its own collection, never in
+# db.settings (every settings document is served by the public /api/settings).
+ENQUIRY_DEFAULT = ["bhupendra.y@oakbridge.in"]
+
+
+async def enquiry_recipients() -> list:
+    try:
+        from extensions import db
+        d = await db.notify_config.find_one({"key": "enquiries"}, {"_id": 0, "emails": 1})
+    except Exception:  # noqa: BLE001 — a settings problem must not stop the alert to the admin list
+        logger.warning("enquiry recipients: could not read the setting", exc_info=True)
+        d = None
+    return list(d["emails"]) if d and isinstance(d.get("emails"), list) else list(ENQUIRY_DEFAULT)
+
+
+async def _admin_plus_enquiries(fallback: str = "") -> list:
+    """The admin list (or a fallback) plus the enquiry people, each once."""
+    return _recipients(_recipients(ADMIN_NOTIFY_EMAIL or fallback) + await enquiry_recipients())
+
 
 def render_admin_paid_order_html(order: dict) -> str:
     items_count = sum(int(i.get("quantity", 0)) for i in order.get("items", []))
@@ -1153,7 +1177,7 @@ def render_contact_admin_html(msg: dict) -> str:
 
 async def send_job_application_admin(app: dict) -> bool:
     """Notify the hiring inbox of a new job application, with a link to the CV."""
-    to = ADMIN_NOTIFY_EMAIL or "info@oakbridge.in"
+    to = await _admin_plus_enquiries("info@oakbridge.in")
     # The admin SCREEN, not the file.
     #
     # This used to link straight at /api/files/<uuid>.pdf, which was
@@ -1194,12 +1218,13 @@ async def send_job_application_admin(app: dict) -> bool:
 
 
 async def send_contact_admin_alert(msg: dict) -> bool:
-    """Notify the internal inbox of a new contact-form enquiry; reply-to is the sender."""
-    if not ADMIN_NOTIFY_EMAIL:
+    """Notify the internal inbox (+ the enquiry people) of a new contact-form enquiry; reply-to is the sender."""
+    to = await _admin_plus_enquiries()
+    if not to:
         return False
     subject = f"New enquiry — {msg.get('subject','General Inquiry')} (from {msg.get('name','')})"
     return await send_email(
-        to=ADMIN_NOTIFY_EMAIL,
+        to=to,
         subject=subject,
         html=render_contact_admin_html(msg),
         reply_to=msg.get("email"),
@@ -1758,11 +1783,12 @@ def render_submission_admin_html(sub: dict) -> str:
 
 
 async def send_submission_admin(sub: dict) -> bool:
-    """Notify the internal inbox(es) of a new manuscript; reply-to is the author."""
-    if not ADMIN_NOTIFY_EMAIL:
+    """Notify the internal inbox(es) (+ the enquiry people) of a new manuscript; reply-to is the author."""
+    to = await _admin_plus_enquiries()
+    if not to:
         return False
     return await send_email(
-        to=ADMIN_NOTIFY_EMAIL,
+        to=to,
         subject=f"New manuscript — {sub.get('working_title','Untitled')} (from {sub.get('name','')})",
         html=render_submission_admin_html(sub),
         reply_to=sub.get("email"),
@@ -2450,3 +2476,37 @@ async def send_purchase_nudge(to: str, name: str, books: list,
         kind="purchase_nudge",
         ctx={"first_name": (name or "").split(" ")[0][:40] if name and name != "there" else ""},
     )
+
+
+async def send_feedback_admin(fb: dict) -> bool:
+    """A customer answered "How are we doing?" — to the enquiry people only
+    (customer_feedback.py). Their own words; contact details as the customer
+    gave them to us (they're our customer, the team may follow up)."""
+    import html as _h
+    to = await enquiry_recipients()
+    if not to:
+        return False
+    stars = "★" * int(fb.get("rating") or 0) + "☆" * (5 - int(fb.get("rating") or 0))
+    share = {"named": "may be quoted with their name", "anonymous": "may be quoted anonymously",
+             "private": "keep private"}.get(fb.get("publish_choice") or "", "")
+    link = f"{SITE_URL or 'https://www.oakbridge.in'}/admin/users"
+    html = f"""\
+<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+<body style="margin:0;padding:24px;background:#FFFFFF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:{BRAND_NAVY};">
+<table cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:600px;border:1px solid #E5E7EB;">
+  <tr><td style="background:{BRAND_NAVY};color:#FFFFFF;padding:18px 24px;">
+    <div style="font-family:monospace;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:{BRAND_AMBER};">Customer feedback</div>
+    <div style="font-family:Georgia,serif;font-size:22px;margin-top:4px;color:#F5B841;">{stars}</div>
+  </td></tr>
+  <tr><td style="padding:22px 24px;font-size:14px;line-height:1.6;">
+    <p style="margin:0 0 6px;"><b>{_h.escape(fb.get('name') or 'A customer')}</b> &lt;{_h.escape(fb.get('email') or '')}&gt;</p>
+    <p style="margin:0 0 14px;white-space:pre-line;">{_h.escape(fb.get('comment') or '(no comment)')}</p>
+    {f'<p style="margin:0 0 14px;color:{BRAND_GREY};font-size:12px;">Website: {share}</p>' if share else ''}
+    <a href="{link}" style="display:inline-block;background:{BRAND_NAVY};color:#FFFFFF;padding:10px 16px;text-decoration:none;font-size:13px;">Open Customer feedback</a>
+  </td></tr>
+</table>
+</body></html>
+"""
+    return await send_email(to=to, subject=f"Customer feedback {stars} from {fb.get('name') or 'a customer'}", html=html,
+                            reply_to=fb.get("email") or None)
+

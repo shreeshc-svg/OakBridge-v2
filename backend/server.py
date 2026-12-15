@@ -2254,6 +2254,8 @@ from chat_insights import router as chat_insights_router  # noqa: E402  (Asteris
 app.include_router(chat_insights_router)
 from admin_notifications import router as admin_notifications_router  # noqa: E402  (the admin bell — staff, per-section)
 app.include_router(admin_notifications_router)
+from notify_config import router as notify_config_router  # noqa: E402  (Admin → Settings → Enquiry emails — super admins)
+app.include_router(notify_config_router)
 from warehouse import wh_router, wh_admin_router  # noqa: E402
 app.include_router(inventory_router)
 app.include_router(wh_router)

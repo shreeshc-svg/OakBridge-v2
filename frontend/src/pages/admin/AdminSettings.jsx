@@ -6,6 +6,7 @@ import { fetchSettings, adminSetSetting } from "../../lib/api";
 import { ADMIN_NAV, groupedNav, flatNavOrder } from "../../lib/adminNav";
 import { useAuth } from "../../context/AuthContext";
 import { isSuperadmin } from "../../lib/rbac";
+import EnquiryEmails from "../../components/admin/EnquiryEmails";
 
 
 /**
@@ -171,6 +172,8 @@ export default function AdminSettings() {
                     </div>
                 </div>
 
+                {/* Who also gets submissions, messages, applications, feedback (super admins). */}
+                {isSuperadmin(user?.role) && <EnquiryEmails />}
                 {isSuperadmin(user?.role) && (
                 <div className="border border-[#E5E7EB] bg-white p-6" data-testid="admin-nav-order">
                     <div className="flex items-center justify-between">

@@ -215,6 +215,13 @@ function TestimonialsCarousel({ items, overline, title, testid = "testimonials",
                             <div className="font-serif text-5xl text-[#F59E0B] leading-none">“</div>
                         )}
                         <blockquote className="mt-2 flex-1 text-[#002B5C] leading-relaxed">{t.quote}</blockquote>
+                        {/* Reader feedback: which book it's about, linked (Dec 2026). */}
+                        {t.book?.id && (
+                            <Link to={`/books/${t.book.id}`} className="mt-3 text-xs text-[#4B5563] hover:text-[#002B5C] underline-offset-2 hover:underline line-clamp-2"
+                                data-testid="reader-feedback-book">
+                                on <span className="italic">{t.book.title}</span>
+                            </Link>
+                        )}
                         <figcaption className="mt-6 pt-4 border-t border-[#E5E7EB]">
                             <div className="font-medium text-[#002B5C] text-sm">{t.name}</div>
                             {t.role && <div className="text-xs font-mono uppercase tracking-widest text-[#4B5563] mt-1">{t.role}</div>}
@@ -287,7 +294,7 @@ export default function Home() {
         fetchCollection("home_testimonials").then((d) => setTestimonials((d?.items || []).filter((t) => t && t.enabled !== false && t.quote))).catch(() => {});
         api.get("/reader-feedback").then((r) => setReaderFb((r.data?.items || []).filter((t) => t && t.quote && t.rating >= 4)
             .map((t) => ({ quote: t.quote, name: t.name, rating: t.rating, month: t.month, verified: true,
-                added: !!t.added, verifiedPurchase: !!t.verified_purchase })))).catch(() => {});
+                added: !!t.added, verifiedPurchase: !!t.verified_purchase, book: t.book || null })))).catch(() => {});
         api.get("/reading-lists").then((r) => setRlists(Array.isArray(r.data) ? r.data : [])).catch(() => {});
         fetchCollection("home_stores").then((d) => setStores((d?.items || []).filter((x) => x && x.enabled !== false && x.logo))).catch(() => {});
         // A slide with no image would render an empty coloured frame at the very

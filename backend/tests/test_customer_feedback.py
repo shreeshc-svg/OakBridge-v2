@@ -295,6 +295,8 @@ async def main():
     check(not any(i.get("added") for i in w["items"]), "another book's page never shows these (they're about specific books)")
     w = await cf.wall()
     check(sum(1 for i in w["items"] if i.get("added")) == 2, "homepage: both 4–5★ added reviews")
+    check({i["book"]["title"] for i in w["items"] if i.get("added")} == {"Compulsory English for IAS", "UGC NET Paper 1"},
+          "each card names its book (title + id for the link)")
     await cf.added_update(a1["id"], cf.AddedBody(book_id="bk-ias", rating=5, text="Book is really helpful.", verified_purchase=True,
                                                  reviewed_on="2026-09-01", enabled=False), user=ADM)
     check(not any(i["quote"] == "Book is really helpful." for i in (await cf.wall())["items"]), "hidden from Admin -> off the site")

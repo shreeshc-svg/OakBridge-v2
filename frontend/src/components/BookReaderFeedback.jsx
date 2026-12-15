@@ -73,6 +73,10 @@ export default function BookReaderFeedback({ bookId }) {
                     ))}
                 </div>
                 <blockquote className="mt-1.5 text-sm text-[#374151] leading-relaxed">“{t.quote}”</blockquote>
+                {/* On another book's page (store-wide feedback), say which book it was about. */}
+                {t.book?.id && t.book.id !== bookId && (
+                    <a href={`/books/${t.book.id}`} className="mt-1 block text-xs text-[#4B5563] hover:underline">on <i>{t.book.title}</i></a>
+                )}
                 <figcaption className="mt-2 text-xs text-[#6B7280]">
                     <span className="text-[#002B5C] font-medium">{t.name}</span>
                     {/* Reviews the team added (Admin → Catalogue → Reviews → Added reviews):

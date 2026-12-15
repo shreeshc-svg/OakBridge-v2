@@ -220,6 +220,14 @@ async def answer(rid: str, body: AnswerBody):
                                                                  "published": False,
                                                                  "answered_at": now,
                                                                  "first_answered_at": r.get("first_answered_at") or now}})
+    # First answer only (not every later edit): email the enquiry people
+    # (Admin → Settings → Enquiry emails). A mail problem never fails the answer.
+    if not r.get("answered_at"):
+        try:
+            from emailer import send_feedback_admin
+            await send_feedback_admin({**r, "rating": rating, "comment": comment, "publish_choice": share})
+        except Exception:  # noqa: BLE001
+            log.warning("feedback: admin email failed for %s", rid, exc_info=True)
     return {"ok": True}
 
 
@@ -356,6 +364,14 @@ async def wall(book: str = ""):
     pool = [(str(r.get("answered_at") or ""), {**core.wall_item(r)}, r.get("book_ids") or []) for r in rows] + \
            [(str(a.get("reviewed_on") or ""), core.added_item(a), [a.get("book_id")]) for a in added]
     pool.sort(key=lambda x: x[0], reverse=True)
+    # Which book each card is about (Dec 2026: "mention which book"): an added
+    # review names its book; a customer's feedback does when they bought exactly
+    # one book (with several we can't tell which they mean). Titles are public.
+    ids = {i[0] for _, _, i in pool if len(i) == 1 and i[0]}
+    titles = {b["id"]: b.get("title", "") async for b in db.books.find({"id": {"$in": list(ids)}}, {"_id": 0, "id": 1, "title": 1})} if ids else {}
+    for _, it, bids in pool:
+        if len(bids) == 1 and titles.get(bids[0]):
+            it["book"] = {"id": bids[0], "title": titles[bids[0]]}
     book = (book or "").strip()[:64]
     if book:
         mine = [({**it, "bought_this": True} if not it.get("added") else it) for _, it, ids in pool if book in ids]
