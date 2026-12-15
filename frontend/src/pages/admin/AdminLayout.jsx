@@ -6,6 +6,7 @@ import { Toaster } from "../../components/ui/sonner";
 import { fetchSettings } from "../../lib/api";
 import { canPath, sectionForPath, SECTION_LABELS, isSuperadmin } from "../../lib/rbac";
 import AdminAsterisk from "../../components/AdminAsterisk";
+import NotificationBell from "../../components/admin/NotificationBell";
 import NoIndex from "../../components/NoIndex";
 import HrmShortcut from "../../components/HrmShortcut";
 import BackToTop from "../../components/BackToTop";
@@ -184,9 +185,13 @@ export default function AdminLayout() {
                     <div className="overline !text-white/50 !text-[9px] leading-none">Oakbridge · Admin</div>
                     <div className="font-serif text-base truncate leading-tight">{current?.label || "Admin"}</div>
                 </div>
-                <NavLink to="/" aria-label="View storefront" className="p-2 -mr-2 hover:bg-white/10">
-                    <ExternalLink size={18} strokeWidth={1.5} />
-                </NavLink>
+                <div className="flex items-center -mr-2">
+                    {/* Notification centre (components/admin/NotificationBell.jsx). */}
+                    <NotificationBell tone="light" align="right" />
+                    <NavLink to="/" aria-label="View storefront" className="p-2 hover:bg-white/10">
+                        <ExternalLink size={18} strokeWidth={1.5} />
+                    </NavLink>
+                </div>
             </div>
 
             {/* Slide-out drawer — phone & tablet */}
@@ -221,8 +226,11 @@ export default function AdminLayout() {
 
             {/* Static sidebar — desktop */}
             <aside className="hidden lg:block bg-[#002B5C] text-[#FFFFFF] p-6 lg:min-h-full">
-                <div className="overline !text-white/50">Oakbridge · Admin</div>
-                <h2 className="font-serif text-2xl mt-2">{user?.name}</h2>
+                <div className="flex items-center justify-between gap-2">
+                    <div className="overline !text-white/50">Oakbridge · Admin</div>
+                    <NotificationBell tone="dark" align="left" />
+                </div>
+                <h2 className="font-serif text-2xl mt-1">{user?.name}</h2>
                 {hasHrm && <HrmShortcut className="mt-4 w-full" />}
                 <OosShortcut me={oosMe} className="mt-2 w-full" />
                 <div className="mt-8">{navList}</div>

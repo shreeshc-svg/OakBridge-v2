@@ -2251,6 +2251,8 @@ app.include_router(asterisk_router)
 app.include_router(asterisk_admin_router)
 from chat_insights import router as chat_insights_router  # noqa: E402  (Asterisk chats → Insights: KPIs, failing topics, broken links)
 app.include_router(chat_insights_router)
+from admin_notifications import router as admin_notifications_router  # noqa: E402  (the admin bell — staff, per-section)
+app.include_router(admin_notifications_router)
 from warehouse import wh_router, wh_admin_router  # noqa: E402
 app.include_router(inventory_router)
 app.include_router(wh_router)
