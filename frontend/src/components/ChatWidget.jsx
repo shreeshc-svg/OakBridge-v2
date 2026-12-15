@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
 import { X, Send, ArrowRight, ThumbsUp, ThumbsDown, Sparkles, Package, Search, PenLine, CalendarDays } from "lucide-react";
 import { sendChat, sendChatFeedback } from "../lib/api";
@@ -186,7 +186,10 @@ export default function ChatWidget() {
      *          keyboard when there is one and never taller than what's visible.
      */
     const [vv, setVv] = useState(null);   // {sheet, h, top, kb, lift} while open; null when closed
-    useEffect(() => {
+    const listRef = useRef(null);
+    // Layout effect: measured before the first paint, so a phone never flashes
+    // the desktop card for one frame.
+    useLayoutEffect(() => {
         if (!open || typeof window === "undefined") return undefined;
         const v = window.visualViewport;
         const update = () => {
@@ -203,17 +206,48 @@ export default function ChatWidget() {
         v?.addEventListener("scroll", update);
         window.addEventListener("resize", update);
         window.addEventListener("orientationchange", update);
-        // On a full-screen sheet the page behind mustn't scroll (iOS scrolls it
-        // to "make room" for the keyboard).
-        const prev = document.body.style.overflow;
+        /*
+         * Full-screen sheet: the page behind must not move. overflow:hidden on
+         * <body> is not enough on iOS (Safari or Chrome — both WebKit): a drag
+         * that reaches the end of the message list carries on and pans the page,
+         * and the keyboard scrolls it "to make room". So the page is pinned
+         * where it was (position: fixed at -scrollY, put back on close), and a
+         * drag is only allowed to move the message list — never past its ends.
+         */
         const lock = window.matchMedia("(max-width: 767px), (max-height: 520px)").matches;
-        if (lock) document.body.style.overflow = "hidden";
+        const body = document.body;
+        const y = window.scrollY;
+        const saved = { position: body.style.position, top: body.style.top, width: body.style.width, overflow: body.style.overflow };
+        let startY = 0;
+        let startX = 0;
+        const onStart = (e) => { startY = e.touches?.[0]?.clientY ?? 0; startX = e.touches?.[0]?.clientX ?? 0; };
+        const onMove = (e) => {
+            const dy = (e.touches?.[0]?.clientY ?? 0) - startY;
+            const dx = (e.touches?.[0]?.clientX ?? 0) - startX;
+            // A sideways swipe on a row that scrolls sideways (the header chips) is fine.
+            if (Math.abs(dx) > Math.abs(dy) && e.target.closest?.("[data-scroll-x]")) return;
+            const list = listRef.current;
+            if (!list || !list.contains(e.target)) { e.preventDefault(); return; }   // header, input, backdrop: nothing to scroll
+            const atTop = list.scrollTop <= 0;
+            const atEnd = Math.ceil(list.scrollTop + list.clientHeight) >= list.scrollHeight;
+            if ((dy > 0 && atTop) || (dy < 0 && atEnd) || list.scrollHeight <= list.clientHeight) e.preventDefault();
+        };
+        if (lock) {
+            Object.assign(body.style, { position: "fixed", top: `-${y}px`, width: "100%", overflow: "hidden" });
+            document.addEventListener("touchstart", onStart, { passive: true });
+            document.addEventListener("touchmove", onMove, { passive: false });
+        }
         return () => {
             v?.removeEventListener("resize", update);
             v?.removeEventListener("scroll", update);
             window.removeEventListener("resize", update);
             window.removeEventListener("orientationchange", update);
-            if (lock) document.body.style.overflow = prev;
+            if (lock) {
+                Object.assign(body.style, saved);
+                window.scrollTo(0, y);
+                document.removeEventListener("touchstart", onStart);
+                document.removeEventListener("touchmove", onMove);
+            }
             setVv(null);
         };
     }, [open]);
@@ -223,11 +257,17 @@ export default function ChatWidget() {
         ? { bottom: vv.lift + 96, maxHeight: Math.min(600, Math.max(260, vv.h - 120)) }
         : undefined;
 
-    // Keyboard up / down, rotation: keep the latest message in view.
-    const vvH = vv?.h;
+    // Keyboard opening or closing: keep the newest message in view (list only).
+    const kbUp = vv?.kb;
     useEffect(() => {
-        if (vvH) endRef.current?.scrollIntoView({ block: "end" });
-    }, [vvH]);
+        const el = listRef.current;
+        if (el && kbUp !== undefined) el.scrollTop = el.scrollHeight;
+    }, [kbUp]);
+
+    // The phone sheet: an opaque layer over the whole page holding the chat.
+    const wrapSheet = (panel) => (vv?.sheet
+        ? <div ref={panelRef} data-testid="chat-sheet" className="fixed inset-0 z-[60] bg-[#F5F7FA]">{panel}</div>
+        : panel);
 
     // "Ask AI" label beside the launcher (desktop) until the chat has been
     // opened once. After mount only: it depends on this browser's storage, and
@@ -357,12 +397,20 @@ export default function ChatWidget() {
         return () => document.removeEventListener("pointerdown", onOutside);
     }, [open]);
 
+    // Newest message into view by scrolling ONLY the message list. Not
+    // scrollIntoView: on iOS that also scrolls the page / visual viewport, which
+    // moved the whole sheet and slid text under the header (16 Dec 2026).
     useEffect(() => {
-        if (open) endRef.current?.scrollIntoView({ behavior: "smooth" });
+        if (!open) return;
+        const el = listRef.current;
+        if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
     }, [msgs, open, busy]);
 
+    // Cursor in the typing box straight away only where there's a real
+    // keyboard (mouse / trackpad). On a phone or tablet that would pop the
+    // on-screen keyboard over the welcome tiles the moment the chat opens.
     useEffect(() => {
-        if (open) inputRef.current?.focus();
+        if (open && window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
     }, [open]);
 
     const send = async (text) => {
@@ -476,19 +524,22 @@ export default function ChatWidget() {
                 )}
             </button>
 
-            {/* Panel */}
-            {open && (
+            {/* Panel.
+                Phone (sheet): an opaque layer over the WHOLE page (nothing behind
+                shows through — iOS leaves a strip between the visible area and the
+                keyboard for its password/card bar), and inside it the chat, exactly
+                the visible part of the screen (vv.top / vv.h). Tablet / desktop
+                (card): the floating card, lifted above any keyboard. */}
+            {open && wrapSheet(
                 <div
-                    ref={panelRef}
+                    ref={vv?.sheet ? undefined : panelRef}
                     data-testid="chat-panel"
                     role="dialog"
                     aria-label="Asterisk, Oakbridge's AI agent"
-                    // Phone: full-screen sheet on the visible viewport (see vv above).
-                    // Desktop: the floating card above the launcher.
                     style={vv?.sheet ? { top: vv.top, height: vv.h } : cardStyle}
-                    className={`asterisk-panel fixed z-[60] bg-white flex flex-col overflow-hidden ${vv?.sheet
-                        ? "inset-x-0 w-full"
-                        : "bottom-above-tray-2 right-5 md:bottom-24 w-[92vw] max-w-[390px] h-[72vh] max-h-[600px] border border-[#E5E7EB] shadow-2xl rounded-2xl"}`}
+                    className={`asterisk-panel bg-white flex flex-col overflow-hidden ${vv?.sheet
+                        ? "absolute inset-x-0 w-full"
+                        : "fixed z-[60] bottom-above-tray-2 right-5 md:bottom-24 w-[92vw] max-w-[390px] h-[72vh] max-h-[600px] border border-[#E5E7EB] shadow-2xl rounded-2xl"}`}
                 >
                     <div className="bg-[#002B5C] text-white px-4 pt-4 pb-3.5">
                         <div className="flex items-center gap-3">
@@ -509,7 +560,7 @@ export default function ChatWidget() {
                         </div>
                         {/* One scrolling row (never wraps into a tall header), and hidden on a
                             phone while the keyboard is up — the conversation needs the room. */}
-                        <div className={`mt-3 flex gap-1.5 text-[11px] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden whitespace-nowrap ${vv?.kb ? "hidden" : ""}`}>
+                        <div data-scroll-x className={`mt-3 flex gap-1.5 text-[11px] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden whitespace-nowrap ${vv?.kb ? "hidden" : ""}`}>
                             {["Order status & tracking", "Book finder", "Answers 24×7"].map((c) => (
                                 <span key={c} className="flex-none inline-flex items-center gap-1 border border-white/25 rounded-full px-2 py-0.5 text-white/90">
                                     <Sparkles size={10} className="text-[#F59E0B]" aria-hidden="true" />{c}
@@ -518,7 +569,8 @@ export default function ChatWidget() {
                         </div>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto px-3.5 py-4 space-y-3 bg-[#F5F7FA]">
+                    <div ref={listRef} data-testid="chat-list"
+                        className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] px-3.5 py-4 space-y-3 bg-[#F5F7FA]">
                         {msgs.map((m, i) => (
                             <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start gap-2"}`}>
                                 {m.role === "assistant" && (

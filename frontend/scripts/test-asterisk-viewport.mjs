@@ -26,7 +26,19 @@ check(/style=\{vv\?\.sheet \? \{ top: vv\.top, height: vv\.h \} : cardStyle\}/.t
     "sheet = exactly the visible part of the screen; tablets/desktops get the card style");
 check(/bottom: vv\.lift \+ 96/.test(code) && /maxHeight: Math\.min\(600, Math\.max\(260, vv\.h - 120\)\)/.test(code),
     "tablet / desktop card is lifted above an on-screen keyboard and never taller than what's visible");
-check(/document\.body\.style\.overflow = "hidden"/.test(code), "the page behind a phone sheet doesn't scroll");
+check(/Object\.assign\(body\.style, \{ position: "fixed", top: `-\$\{y\}px`, width: "100%", overflow: "hidden" \}\)/.test(code)
+    && /window\.scrollTo\(0, y\)/.test(code),
+    "phone sheet pins the page behind where it was (position: fixed — overflow:hidden alone doesn't stop iOS) and puts it back on close");
+check(/addEventListener\("touchmove", onMove, \{ passive: false \}\)/.test(code) && /if \(\(dy > 0 && atTop\) \|\| \(dy < 0 && atEnd\)/.test(code),
+    "drags only move the message list, never past its ends into the page (16 Dec 2026: text slid under the header)");
+check(/data-testid="chat-sheet" className="fixed inset-0 z-\[60\] bg-\[#F5F7FA\]"/.test(code),
+    "opaque layer over the whole page on phones — nothing shows through beside iOS's keyboard bar");
+check(!/scrollIntoView/.test(code) && /el\.scrollTo\(\{ top: el\.scrollHeight/.test(code),
+    "newest message shown by scrolling the list only (scrollIntoView also moves the page on iOS)");
+check(/flex-1 min-h-0 overflow-y-auto overscroll-contain/.test(code), "message list: shrinks with the sheet and keeps its scroll to itself");
+check(/matchMedia\("\(pointer: fine\)"\)\.matches\) inputRef\.current\?\.focus\(\)/.test(code),
+    "keyboard isn't popped open on phones/tablets when the chat opens");
+check(/useLayoutEffect\(\(\) => \{\s*if \(!open/.test(code), "measured before the first paint (no one-frame flash of the desktop card)");
 check(/whitespace-nowrap \$\{vv\?\.kb \? "hidden" : ""\}/.test(code) && !/mt-3 flex flex-wrap gap-1\.5 text-\[11px\]/.test(code),
     "header chips: one row, hidden while the keyboard is up (no tall wrapping header)");
 check(/env\(safe-area-inset-bottom\)/.test(code), "footer clears the iPhone home indicator");
