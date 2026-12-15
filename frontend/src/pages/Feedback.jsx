@@ -22,6 +22,9 @@ export default function Feedback() {
     const [rating, setRating] = useState(0);
     const [hover, setHover] = useState(0);
     const [comment, setComment] = useState("");
+    // "You may show my comment on the website" — only offered for 4–5 stars
+    // (the only ones ever shown), never pre-ticked. An admin still approves.
+    const [publishOk, setPublishOk] = useState(false);
     const [busy, setBusy] = useState(false);
     const [done, setDone] = useState(false);
     const [need, setNeed] = useState("");
@@ -33,6 +36,7 @@ export default function Feedback() {
                 setInfo(r.data);
                 setRating(r.data.rating || Number(p.get("r")) || 0);
                 setComment(r.data.comment || "");
+                setPublishOk(!!r.data.publish_ok);
             })
             .catch((e) => setErr(formatApiError(e)));
     }, [rid, t, p]);
@@ -42,7 +46,7 @@ export default function Feedback() {
         if (!rating) { setNeed("Pick 1 to 5 stars first."); return; }
         setBusy(true);
         try {
-            await api.post(`/feedback/${encodeURIComponent(rid)}`, { t, rating, comment });
+            await api.post(`/feedback/${encodeURIComponent(rid)}`, { t, rating, comment, publish_ok: rating >= 4 && publishOk && !!comment.trim() });
             setDone(true);
         } catch (e2) {
             setErr(formatApiError(e2));
@@ -91,11 +95,22 @@ export default function Feedback() {
                         data-testid="feedback-comment"
                         placeholder="What did you like? What could be better?"
                         className="mt-2 w-full border border-[#E5E7EB] bg-white px-3 py-2 text-sm outline-none focus:border-[#002B5C]" />
+                    {rating >= 4 && comment.trim() && (
+                        <label className="mt-4 flex items-start gap-2 text-sm text-[#374151]">
+                            <input type="checkbox" checked={publishOk} onChange={(e) => setPublishOk(e.target.checked)} className="mt-1"
+                                data-testid="feedback-publish-ok" />
+                            <span>You may show my comment and first name (with my surname's initial) on the Oakbridge website.</span>
+                        </label>
+                    )}
                     <button type="submit" disabled={busy} data-testid="feedback-send"
                         className="mt-6 w-full bg-[#002B5C] text-white px-6 py-3 text-sm font-medium disabled:opacity-50">
                         {busy ? "Sending…" : info.answered ? "Update my feedback" : "Send feedback"}
                     </button>
-                    <p className="mt-4 text-center text-xs text-[#6B7280]">This goes to our team only — it isn't published.</p>
+                    <p className="mt-4 text-center text-xs text-[#6B7280]">
+                        {rating >= 4 && comment.trim() && publishOk
+                            ? "Our team reads every answer. We may show your comment on our website; you can change your mind here for 30 days."
+                            : "This goes to our team only — it isn't published."}
+                    </p>
                 </form>
             )}
         </div>

@@ -20,6 +20,7 @@ export const SECTION_REGISTRY = [
             { key: "home.solutions", label: "Solutions" },
             { key: "home.reading_lists", label: "Reading lists (Browse by need)" },
             { key: "home.bestsellers", label: "Bestsellers" },
+            { key: "home.reader_feedback", label: "Reader feedback (approved 4–5★ customer feedback)" },
             { key: "home.testimonials", label: "Testimonials" },
             { key: "home.manifesto", label: "Manifesto quote" },
         ],
@@ -94,6 +95,7 @@ export const HOME_DEFAULT_ORDER = [
     "solutions",
     "reading_lists",
     "bestsellers",
+    "reader_feedback",
     "testimonials",
     "manifesto",
 ];

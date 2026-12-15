@@ -29,6 +29,7 @@ export const PUBLIC_CACHED = [
     /^\/packs\/[^/]+\/items$/,
     /^\/search\/suggest-index$/,
     /^\/sitemap\.xml$/,
+    /^\/reader-feedback$/,
 ];
 export const isPublicCached = (method, url) =>
     (method || "get").toLowerCase() === "get" && PUBLIC_CACHED.some((re) => re.test(String(url || "").split("?")[0]));

@@ -177,9 +177,41 @@ async def main():
     except HTTPException as e:
         check(e.status_code == 409, "locked 30 days after the first answer")
 
+    print("-- website carousel --")
+    check(core.display_name("Asha Rao") == "Asha R." and core.display_name("Vik") == "Vik" and core.display_name("") == "An Oakbridge reader",
+          "shown as first name + surname initial only")
+    # rid is locked (31 days); use a fresh request for u1.
+    await db.feedback_requests.insert_one({"id": "w1", "user_id": "u1", "name": "Vik Sharma", "email": "u1@x.in", "sent_at": "2026-12-01T00:00:00+00:00"})
+    t1 = core.token("test-secret", "w1")
+    await cf.answer("w1", cf.AnswerBody(t=t1, rating=5, comment="Great books, call me on 98765 43210", publish_ok=True))
+    try:
+        await cf.publish(rid, cf.PublishBody(on=True), user=ADM)
+        check(False, "no consent refused")
+    except HTTPException as e:
+        check(e.status_code == 400 and "didn't agree" in e.detail, "can't publish without the customer's consent")
+    w = await cf.wall()
+    check(w["items"] == [], "nothing on the website until an admin approves")
+    r = await cf.publish("w1", cf.PublishBody(on=True, quote="Great books"), user=ADM)
+    check(r["published"] and r["display_name"] == "Vik S.", "admin approves, with a trimmed quote")
+    w = await cf.wall()
+    check(w["items"] == [{"quote": "Great books", "name": "Vik S.", "rating": 5, "month": w["items"][0]["month"]}]
+          and "98765" not in str(w) and "u1@x.in" not in str(w), "website gets quote, short name, stars, month — no email, phone or ids")
+    await cf.answer("w1", cf.AnswerBody(t=t1, rating=3, comment="Actually meh", publish_ok=True))
+    d = await db.feedback_requests.find_one({"id": "w1"}, {"_id": 0})
+    check(d["published"] is False and d["publish_ok"] is False and (await cf.wall())["items"] == [],
+          "customer changes their answer -> off the website (and 3★ can't consent)")
+    try:
+        await cf.publish("w1", cf.PublishBody(on=True), user=ADM)
+        check(False, "3 star refused")
+    except HTTPException as e:
+        check(e.status_code == 400 and "4 and 5" in e.detail, "3★ can't be published")
+    import cache as _cache
+    check(_cache.cache_ttl("/api/reader-feedback") and _cache.should_bump("POST", "/api/feedback/abc", 200),
+          "carousel cached briefly; a customer's change clears the cache")
+
     print("-- admin answers --")
     a = await cf.answers()
-    check(a["stats"]["answered"] == 1 and a["stats"]["average"] == 5 and a["answers"][0]["comment"] == "Changed my mind: great", "answers + score")
+    check(a["stats"]["answered"] == 2 and any(x["comment"] == "Changed my mind: great" for x in a["answers"]), "answers + score")
     check(a["by_user"]["u0"]["asked_at"] and "u3" not in a["by_user"], "per-customer status for the rows")
     check("feedback_ask" in _handlers, "background job registered")
     src = open(os.path.join(os.path.dirname(HERE), "customer_feedback.py"), encoding="utf-8").read()

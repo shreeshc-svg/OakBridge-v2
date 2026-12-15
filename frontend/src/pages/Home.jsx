@@ -4,7 +4,7 @@ import { bootRead, bootWrite, useBootState } from "../lib/boot";
 import Seo from "../components/Seo";
 import HamperBanner from "../components/HamperBanner";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, BookOpen, GraduationCap, Building2, Calendar, Cpu, Briefcase, Users, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
+import { ArrowUpRight, BookOpen, GraduationCap, Building2, Calendar, Cpu, Briefcase, Users, ChevronLeft, ChevronRight, ChevronDown, Star } from "lucide-react";
 import BestsellerCarousel from "../components/BestsellerCarousel";
 import StoreStrip from "../components/StoreStrip";
 import HeroTorch from "../components/HeroTorch";
@@ -34,6 +34,11 @@ import MarketingPopup from "../components/MarketingPopup";
 // Hot Off the Press loads in batches as the visitor scrolls the row (Dec 2026),
 // up to the API's own cap — not everything up front.
 const HOT_BATCH = 12;
+const READER_FB_MIN = 3;   // reader feedback carousel shows from this many approved answers
+const fmtMonth = (ym) => {
+    const [y, m] = String(ym).split("-").map(Number);
+    return y && m ? new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" }) : "";
+};
 const HOT_OFF_PRESS_MAX = 60;
 
 // The five homepage "Imprint" tiles. Each is fully editable in Admin → Pages
@@ -129,7 +134,7 @@ function renderRich(text) {
 
 // Auto-rotating testimonials carousel. Advances one card per tick, loops at the
 // end, pauses on hover/touch. Arrows for manual control.
-function TestimonialsCarousel({ items, overline, title }) {
+function TestimonialsCarousel({ items, overline, title, testid = "testimonials" }) {
     const railRef = useRef(null);
 
     const scroll = (dir) => {
@@ -165,7 +170,7 @@ function TestimonialsCarousel({ items, overline, title }) {
     }, [items.length]);
 
     return (
-        <section data-testid="testimonials" className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 py-12 md:py-28 bg-[#F5F7FA] border-y border-[#E5E7EB]">
+        <section data-testid={testid} className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 py-12 md:py-28 bg-[#F5F7FA] border-y border-[#E5E7EB]">
             <div className="flex items-end justify-between gap-4 mb-6 md:mb-10">
                 <div className="max-w-2xl">
                     <div className="overline">{overline || "Testimonials"}</div>
@@ -192,11 +197,22 @@ function TestimonialsCarousel({ items, overline, title }) {
                         data-testid={`testimonial-${i}`}
                         className="snap-start flex-shrink-0 w-[85%] sm:w-[46%] lg:w-[31%] bg-white border border-[#E5E7EB] p-7 flex flex-col"
                     >
-                        <div className="font-serif text-5xl text-[#F59E0B] leading-none">“</div>
+                        {/* Reader feedback carries its stars (only 4–5★ is ever shown);
+                            the editorial testimonials have none. */}
+                        {t.rating ? (
+                            <div className="flex gap-0.5" aria-label={`${t.rating} out of 5 stars`}>
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                    <Star key={n} size={16} strokeWidth={1.5} className={n <= t.rating ? "fill-[#F59E0B] text-[#F59E0B]" : "text-[#D1D5DB]"} aria-hidden="true" />
+                                ))}
+                            </div>
+                        ) : (
+                            <div className="font-serif text-5xl text-[#F59E0B] leading-none">“</div>
+                        )}
                         <blockquote className="mt-2 flex-1 text-[#002B5C] leading-relaxed">{t.quote}</blockquote>
                         <figcaption className="mt-6 pt-4 border-t border-[#E5E7EB]">
                             <div className="font-medium text-[#002B5C] text-sm">{t.name}</div>
                             {t.role && <div className="text-xs font-mono uppercase tracking-widest text-[#4B5563] mt-1">{t.role}</div>}
+                            {t.verified && <div className="text-xs text-[#15803D] mt-1">Oakbridge customer{t.month ? ` · ${fmtMonth(t.month)}` : ""}</div>}
                         </figcaption>
                     </figure>
                 ))}
@@ -230,6 +246,10 @@ export default function Home() {
     const [site, setSite] = useBootState("home:site", {});
     const [settings, setSettings] = useBootState("home:settings", null);
     const [testimonials, setTestimonials] = useBootState("home:testimonials", []);
+    // Reader feedback (backend/customer_feedback.py): approved 4–5★ answers from
+    // customers who agreed to be quoted. Boot state, like testimonials: `/` is
+    // prerendered and the first client render must match it (#418).
+    const [readerFb, setReaderFb] = useBootState("home:readerFeedback", []);
     const [stores, setStores] = useBootState("home:stores", []);
     const [heroSlides, setHeroSlides] = useBootState("home:heroSlides", []);
     // Reading lists on the homepage (Dec 2026): on phones the menu hides behind
@@ -252,6 +272,8 @@ export default function Home() {
         fetchBestsellers(12).then(setBestsellers).catch(() => {});
         fetchSettings().then(setSettings).catch(() => {});
         fetchCollection("home_testimonials").then((d) => setTestimonials((d?.items || []).filter((t) => t && t.enabled !== false && t.quote))).catch(() => {});
+        api.get("/reader-feedback").then((r) => setReaderFb((r.data?.items || []).filter((t) => t && t.quote && t.rating >= 4)
+            .map((t) => ({ quote: t.quote, name: t.name, rating: t.rating, month: t.month, verified: true })))).catch(() => {});
         api.get("/reading-lists").then((r) => setRlists(Array.isArray(r.data) ? r.data : [])).catch(() => {});
         fetchCollection("home_stores").then((d) => setStores((d?.items || []).filter((x) => x && x.enabled !== false && x.logo))).catch(() => {});
         // A slide with no image would render an empty coloured frame at the very
@@ -271,7 +293,7 @@ export default function Home() {
                 setBootPool([]);
             })
             .catch(() => {});
-    }, [setSite, setSettings, setTestimonials, setStores, setHeroSlides, setRlists]);
+    }, [setSite, setSettings, setTestimonials, setReaderFb, setStores, setHeroSlides, setRlists]);
 
     // "What leaders are reading" shows ONLY the books the admin has explicitly
     // selected (home_bestsellers), in the admin's order — never the whole catalogue.
@@ -963,6 +985,19 @@ export default function Home() {
             {!hidden.has("home.stores") && stores.length > 0 && (
                 <div style={{ order: homeOrd("stores") }}>
                     <StoreStrip stores={stores} title={site.home_stores_title || "Also available on"} subtitle={site.home_stores_subtitle || "Find Oakbridge titles on your favourite store"} speed={Number(site.home_stores_speed) || 30} />
+                </div>
+            )}
+            {/* ============== READER FEEDBACK (carousel) ==============
+                Shown once there are at least three approved answers: one or two
+                cards read as thin, not as confidence. */}
+            {!hidden.has("home.reader_feedback") && readerFb.length >= READER_FB_MIN && (
+                <div style={{ order: homeOrd("reader_feedback") }}>
+                    <TestimonialsCarousel
+                        items={readerFb}
+                        overline={site.home_reader_feedback_overline || "Reader feedback"}
+                        title={site.home_reader_feedback_title || "What our readers tell us."}
+                        testid="reader-feedback"
+                    />
                 </div>
             )}
             {!hidden.has("home.testimonials") && testimonials.length > 0 && (

@@ -2243,9 +2243,10 @@ from system_health import router as system_health_router  # noqa: E402  (Admin �
 app.include_router(system_health_router)
 from stock_alerts import router as stock_alerts_router  # noqa: E402  (low / out-of-stock emails — also registers the job)
 app.include_router(stock_alerts_router)
-from customer_feedback import admin_router as feedback_admin_router, public_router as feedback_public_router  # noqa: E402  (Admin → Users → Ask for feedback)
+from customer_feedback import admin_router as feedback_admin_router, public_router as feedback_public_router, wall_router as feedback_wall_router  # noqa: E402  (Admin → Users → Ask for feedback)
 app.include_router(feedback_admin_router)
 app.include_router(feedback_public_router)
+app.include_router(feedback_wall_router)   # homepage "reader feedback" carousel (approved 4–5★)
 app.include_router(asterisk_router)
 app.include_router(asterisk_admin_router)
 from warehouse import wh_router, wh_admin_router  # noqa: E402

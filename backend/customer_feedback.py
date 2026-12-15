@@ -35,6 +35,9 @@ from extensions import db, require_admin
 log = logging.getLogger(__name__)
 admin_router = APIRouter(prefix="/api/admin/users/feedback", tags=["customer-feedback"], dependencies=[Depends(require_admin)])
 public_router = APIRouter(prefix="/api/feedback", tags=["customer-feedback"])
+# The homepage carousel. Its own prefix: under /api/feedback a fixed path would
+# be swallowed by /{rid}.
+wall_router = APIRouter(prefix="/api/reader-feedback", tags=["customer-feedback"])
 INLINE_MAX = 25   # more than this goes to the worker
 
 
@@ -155,7 +158,8 @@ async def answers():
     per_user: dict = {}
     for r in rows:   # newest first: keep each customer's latest request
         per_user.setdefault(r["user_id"], {"asked_at": r["sent_at"], "rating": r.get("rating")})
-    answered = [{k: r.get(k) for k in ("id", "user_id", "name", "email", "rating", "comment", "answered_at", "sent_at")}
+    answered = [{k: r.get(k) for k in ("id", "user_id", "name", "email", "rating", "comment", "answered_at", "sent_at",
+                                       "publish_ok", "published", "quote")}
                 for r in rows if r.get("rating")]
     answered.sort(key=lambda r: r.get("answered_at") or "", reverse=True)
     return {"stats": core.stats(rows), "answers": answered[:300], "by_user": per_user}
@@ -166,6 +170,7 @@ class AnswerBody(BaseModel):
     t: str
     rating: int
     comment: str = ""
+    publish_ok: bool = False   # "You may show my comment and first name on the website"
 
 
 async def _request(rid: str, t: str) -> dict:
@@ -181,6 +186,7 @@ async def _request(rid: str, t: str) -> dict:
 async def view(rid: str, t: str = ""):
     r = await _request(rid, t)
     return {"first_name": core.first_name(r.get("name", "")), "rating": r.get("rating"), "comment": r.get("comment") or "",
+            "publish_ok": bool(r.get("publish_ok")),
             "answered": bool(r.get("answered_at")), "can_edit": core.can_edit(r.get("first_answered_at"), _now())}
 
 
@@ -193,7 +199,47 @@ async def answer(rid: str, body: AnswerBody):
     now = _now().isoformat()
     if not core.can_edit(r.get("first_answered_at"), _now()):
         raise HTTPException(status_code=409, detail="Thanks — this feedback was already received.")
+    # Any change by the customer takes it off the website until re-approved.
     await db.feedback_requests.update_one({"id": rid}, {"$set": {"rating": rating, "comment": core.clean_comment(body.comment),
+                                                                 "publish_ok": bool(body.publish_ok) and rating >= core.PUBLISH_MIN_RATING,
+                                                                 "published": False,
                                                                  "answered_at": now,
                                                                  "first_answered_at": r.get("first_answered_at") or now}})
     return {"ok": True}
+
+
+# ------------------------------------------------------------ website wall ---
+class PublishBody(BaseModel):
+    on: bool
+    quote: Optional[str] = None
+
+
+@admin_router.patch("/{rid}/publish")
+async def publish(rid: str, body: PublishBody, user: dict = Depends(require_admin)):
+    r = await db.feedback_requests.find_one({"id": rid}, {"_id": 0})
+    if not r:
+        raise HTTPException(status_code=404, detail="Feedback not found.")
+    if body.on:
+        why = core.can_publish(r)
+        if why:
+            raise HTTPException(status_code=400, detail=why)
+        quote = core.clean_quote(body.quote, r.get("comment"))
+        if not quote:
+            raise HTTPException(status_code=400, detail="The quote is empty.")
+        upd = {"published": True, "quote": quote, "display_name": core.display_name(r.get("name", "")),
+               "published_at": _now().isoformat(), "published_by": user.get("email", "")}
+    else:
+        upd = {"published": False}
+    await db.feedback_requests.update_one({"id": rid}, {"$set": upd})
+    await audit_log(db, "CUSTOMER_FEEDBACK_PUBLISHED" if body.on else "CUSTOMER_FEEDBACK_UNPUBLISHED",
+                    email=user.get("email", ""), role=user.get("role", ""), meta={"id": rid})
+    return {"ok": True, **upd}
+
+
+@wall_router.get("")
+async def wall():
+    """Approved 4–5 star feedback for the homepage carousel. First name and
+    surname initial only — no email, no order, no ids."""
+    rows = await db.feedback_requests.find({"published": True, "publish_ok": True, "rating": {"$gte": core.PUBLISH_MIN_RATING}},
+                                           {"_id": 0}).sort("published_at", -1).limit(30).to_list(30)
+    return {"items": [core.wall_item(r) for r in rows if r.get("quote")]}

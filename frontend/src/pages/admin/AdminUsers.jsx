@@ -293,7 +293,7 @@ export default function AdminUsers() {
                     <span className="text-xs text-[#6B7280]">Tick customers below. Emails go only to people who agreed to marketing; feedback requests skip anyone unsubscribed or asked in the last 90 days.</span>
                 </div>
             )}
-            {canManage && <CustomerFeedbackPanel data={fb} />}
+            {canManage && <CustomerFeedbackPanel data={fb} onChanged={loadFb} />}
 
             {created && (
                 <div

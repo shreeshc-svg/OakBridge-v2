@@ -1,5 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
+import { toast } from "sonner";
 import { Star } from "lucide-react";
+import { api, formatApiError } from "../../lib/api";
 
 /*
  * Admin → Users → "Customer feedback" (Dec 2026; backend/customer_feedback.py).
@@ -18,8 +20,46 @@ export function Stars({ n, size = 13 }) {
     );
 }
 
-export default function CustomerFeedbackPanel({ data }) {
+/*
+ * "Show on website" (Dec 2026): puts an answer in the homepage Reader feedback
+ * carousel. Only possible for 4–5★ with a comment, from a customer who ticked
+ * "you may show my comment". The admin can shorten the quote first (e.g. to
+ * drop a phone number or a name); the customer's original stays here.
+ */
+function PublishToggle({ a, onChanged }) {
+    const [busy, setBusy] = useState(false);
+    const allowed = a.rating >= 4 && a.publish_ok && (a.comment || "").trim();
+    if (!allowed && !a.published) {
+        return <span className="text-[11px] text-[#9CA3AF]" title="Only 4–5★ feedback with a comment, from customers who agreed to be quoted">not for the website</span>;
+    }
+    const go = async () => {
+        let quote;
+        if (!a.published) {
+            quote = window.prompt("Quote to show on the website (shorten or tidy it if needed — max 300 characters):", (a.quote || a.comment || "").slice(0, 300));
+            if (quote == null) return;
+        }
+        setBusy(true);
+        try {
+            await api.patch(`/admin/users/feedback/${encodeURIComponent(a.id)}/publish`, { on: !a.published, quote });
+            toast.success(a.published ? "Taken off the website." : "Shown on the homepage (Reader feedback).");
+            onChanged();
+        } catch (e) {
+            toast.error(formatApiError(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <button type="button" disabled={busy} onClick={go} data-testid={`feedback-publish-${a.id}`}
+            className={`text-[11px] px-2 py-1 border ${a.published ? "border-[#15803D] text-[#15803D] bg-[#F0FDF4]" : "border-[#002B5C] text-[#002B5C]"} disabled:opacity-40`}>
+            {a.published ? "On website ✓ — remove" : "Show on website"}
+        </button>
+    );
+}
+
+export default function CustomerFeedbackPanel({ data, onChanged = () => {} }) {
     if (!data) return null;
+    const live = (data.answers || []).filter((a) => a.published).length;
     const s = data.stats || {};
     return (
         <details className="mt-4 border border-[#E5E7EB] bg-white" data-testid="admin-customer-feedback">
@@ -33,7 +73,7 @@ export default function CustomerFeedbackPanel({ data }) {
                 ) : (
                     <span className="text-[#6B7280]">no answers yet</span>
                 )}
-                <span className="text-xs text-[#6B7280]">· {s.asked || 0} asked{s.response_rate != null ? ` · ${s.response_rate}% replied` : ""}</span>
+                <span className="text-xs text-[#6B7280]">· {s.asked || 0} asked{s.response_rate != null ? ` · ${s.response_rate}% replied` : ""} · {live} on the website{live > 0 && live < 3 ? " (the homepage carousel shows from 3)" : ""}</span>
             </summary>
             <div className="border-t border-[#E5E7EB] px-4 py-3">
                 {s.answered > 0 && (
@@ -51,8 +91,10 @@ export default function CustomerFeedbackPanel({ data }) {
                                     <Stars n={a.rating} />
                                     <span className="text-[#002B5C]">{a.name || a.email}</span>
                                     <span className="text-xs text-[#6B7280]">{a.email} · {when(a.answered_at)}</span>
+                                    <span className="ml-auto"><PublishToggle a={a} onChanged={onChanged} /></span>
                                 </div>
                                 {a.comment && <p className="mt-1 text-sm text-[#374151] whitespace-pre-line">{a.comment}</p>}
+                                {a.published && a.quote && a.quote !== a.comment && <p className="mt-1 text-xs text-[#15803D]">Shown as: “{a.quote}”</p>}
                             </li>
                         ))}
                     </ul>

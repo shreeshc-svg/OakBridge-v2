@@ -50,6 +50,7 @@ PUBLIC_TTLS = [
     (re.compile(r"^/api/packs/[^/]+/items$"), 60),
     (re.compile(r"^/api/search/suggest-index$"), 300),
     (re.compile(r"^/api/sitemap\.xml$"), 600),
+    (re.compile(r"^/api/reader-feedback$"), 120),
 ]
 # Writes after which public data may have changed. Deliberately broad: admin
 # writes are rare, and refilling the cache is cheap; a missed bump is not.
@@ -59,7 +60,9 @@ PUBLIC_TTLS = [
 # in any cached storefront response (PUBLIC_TTLS), yet every save emptied the
 # whole storefront cache and wrote the shared version to MongoDB. Promotions
 # live under /api/admin/coupons/, so they still bump.
-BUMP_PATHS = re.compile(r"^/api/(admin/(?!marketing/)|payments/|webhooks/|tasks/|warehouse/|orders(/|$)|books/[^/]+/reviews$|legal|settings)")
+# /api/feedback/<id> (Dec 2026): a customer changing their answer takes it off
+# the homepage carousel — the cached /api/reader-feedback must not keep it.
+BUMP_PATHS = re.compile(r"^/api/(admin/(?!marketing/)|payments/|webhooks/|tasks/|warehouse/|orders(/|$)|books/[^/]+/reviews$|legal|settings|feedback/)")
 
 ENTRY_BYTES_MAX = 1_000_000
 TOTAL_BYTES_MAX = 40_000_000
