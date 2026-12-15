@@ -31,6 +31,7 @@ import EditionAlert from "../components/EditionAlert";
 import FeaturedIn from "../components/FeaturedIn";
 import StickyBuyBar from "../components/StickyBuyBar";
 import WhyBuyHere from "../components/WhyBuyHere";
+import BookReaderFeedback from "../components/BookReaderFeedback";
 
 // Trust badges under the price. Admin-managed via Settings key `pdp_badges`;
 // this is only the fallback when nothing is saved yet. Spelled-out column
@@ -1031,6 +1032,8 @@ export default function BookDetail() {
                         Same condition as the delivery line: an in-stock book you can order now —
                         returns and dispatch promises don't fit a pre-order or print-on-demand copy. */}
                     {!oos && !preorder.active && !pod && <WhyBuyHere setting={settings?.pdp_why_buy} book={book} />}
+                    {/* Approved 4–5★ customer feedback: one card, a carousel from 3 (components/BookReaderFeedback.jsx). */}
+                    <BookReaderFeedback bookId={book.id} />
                     {/* Wishlist heart + "email me when a new edition is out" (Dec 2026). */}
                     <div className="mt-4" data-testid="pdp-wishlist">
                         <WishlistHeart book={book} size={18} withLabel className="border border-[#E5E7EB] px-3 py-2 hover:border-[#CC0033]" />

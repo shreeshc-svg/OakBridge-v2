@@ -34,7 +34,10 @@ import MarketingPopup from "../components/MarketingPopup";
 // Hot Off the Press loads in batches as the visitor scrolls the row (Dec 2026),
 // up to the API's own cap — not everything up front.
 const HOT_BATCH = 12;
-const READER_FB_MIN = 3;   // reader feedback carousel shows from this many approved answers
+// Reader feedback shows from the first approved answer; with fewer than 3 the
+// cards just sit side by side, from 3 they become a moving carousel (Dec 2026).
+const READER_FB_MIN = 1;
+const READER_FB_CAROUSEL = 3;
 const fmtMonth = (ym) => {
     const [y, m] = String(ym).split("-").map(Number);
     return y && m ? new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" }) : "";
@@ -134,7 +137,9 @@ function renderRich(text) {
 
 // Auto-rotating testimonials carousel. Advances one card per tick, loops at the
 // end, pauses on hover/touch. Arrows for manual control.
-function TestimonialsCarousel({ items, overline, title, testid = "testimonials" }) {
+function TestimonialsCarousel({ items, overline, title, testid = "testimonials", carouselFrom = 2 }) {
+    // Fewer than `carouselFrom` cards: a still row — no arrows, no auto-scroll.
+    const moving = items.length >= carouselFrom;
     const railRef = useRef(null);
 
     const scroll = (dir) => {
@@ -147,7 +152,7 @@ function TestimonialsCarousel({ items, overline, title, testid = "testimonials" 
 
     useEffect(() => {
         const el = railRef.current;
-        if (!el || items.length <= 1) return undefined;
+        if (!el || !moving) return undefined;
         let paused = false;
         const pause = () => { paused = true; };
         const resume = () => { paused = false; };
@@ -167,7 +172,7 @@ function TestimonialsCarousel({ items, overline, title, testid = "testimonials" 
             el.removeEventListener("mouseleave", resume);
             el.removeEventListener("touchstart", pause);
         };
-    }, [items.length]);
+    }, [items.length, moving]);
 
     return (
         <section data-testid={testid} className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 py-12 md:py-28 bg-[#F5F7FA] border-y border-[#E5E7EB]">
@@ -178,7 +183,7 @@ function TestimonialsCarousel({ items, overline, title, testid = "testimonials" 
                         {renderRich(title || "Trusted by the people we publish for.")}
                     </h2>
                 </div>
-                <div className="hidden md:flex items-center gap-2">
+                <div className={moving ? "hidden md:flex items-center gap-2" : "hidden"}>
                     <button onClick={() => scroll(-1)} aria-label="Previous" className="p-2 border border-[#E5E7EB] bg-white hover:border-[#002B5C] transition-colors">
                         <ChevronLeft size={16} strokeWidth={1.5} />
                     </button>
@@ -987,9 +992,8 @@ export default function Home() {
                     <StoreStrip stores={stores} title={site.home_stores_title || "Also available on"} subtitle={site.home_stores_subtitle || "Find Oakbridge titles on your favourite store"} speed={Number(site.home_stores_speed) || 30} />
                 </div>
             )}
-            {/* ============== READER FEEDBACK (carousel) ==============
-                Shown once there are at least three approved answers: one or two
-                cards read as thin, not as confidence. */}
+            {/* ============== READER FEEDBACK ==============
+                From the first approved answer; a carousel from three. */}
             {!hidden.has("home.reader_feedback") && readerFb.length >= READER_FB_MIN && (
                 <div style={{ order: homeOrd("reader_feedback") }}>
                     <TestimonialsCarousel
@@ -997,6 +1001,7 @@ export default function Home() {
                         overline={site.home_reader_feedback_overline || "Reader feedback"}
                         title={site.home_reader_feedback_title || "What our readers tell us."}
                         testid="reader-feedback"
+                        carouselFrom={READER_FB_CAROUSEL}
                     />
                 </div>
             )}

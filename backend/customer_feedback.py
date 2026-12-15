@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
@@ -227,7 +228,8 @@ async def publish(rid: str, body: PublishBody, user: dict = Depends(require_admi
         if not quote:
             raise HTTPException(status_code=400, detail="The quote is empty.")
         upd = {"published": True, "quote": quote, "display_name": core.display_name(r.get("name", "")),
-               "published_at": _now().isoformat(), "published_by": user.get("email", "")}
+               "published_at": _now().isoformat(), "published_by": user.get("email", ""),
+               "book_ids": await _bought(r)}
     else:
         upd = {"published": False}
     await db.feedback_requests.update_one({"id": rid}, {"$set": upd})
@@ -236,10 +238,46 @@ async def publish(rid: str, body: PublishBody, user: dict = Depends(require_admi
     return {"ok": True, **upd}
 
 
+async def _bought(r: dict) -> list:
+    """The books this customer has paid for — so their feedback can sit on
+    those book pages ("Bought this book")."""
+    ors = [{"user_id": r["user_id"]}] if r.get("user_id") else []
+    if r.get("email"):
+        ors.append({"email": {"$regex": f"^{re.escape(r['email'])}$", "$options": "i"}})
+    if not ors:
+        return []
+    ids: list = []
+    async for o in db.orders.find({"$or": ors, "payment_status": "paid"}, {"_id": 0, "items": 1}).limit(200):
+        for it in o.get("items") or []:
+            b = it.get("book_id")
+            if b and b not in ids:
+                ids.append(b)
+    return ids[:200]
+
+
 @wall_router.get("")
-async def wall():
-    """Approved 4–5 star feedback for the homepage carousel. First name and
-    surname initial only — no email, no order, no ids."""
+async def wall(book: str = ""):
+    """Approved 4–5 star feedback. First name and surname initial only — no
+    email, no order, no ids.
+
+    Homepage: no `book`, every approved answer.
+    Book page (?book=<id>): answers from customers who BOUGHT that book, if
+    there are any ("scope": "book"); otherwise the store-wide ones ("scope":
+    "store") so every book page carries some reassurance. The page shows one
+    card, and turns it into a carousel from 3."""
     rows = await db.feedback_requests.find({"published": True, "publish_ok": True, "rating": {"$gte": core.PUBLISH_MIN_RATING}},
                                            {"_id": 0}).sort("published_at", -1).limit(30).to_list(30)
-    return {"items": [core.wall_item(r) for r in rows if r.get("quote")]}
+    rows = [r for r in rows if r.get("quote")]
+    # Approved before book links existed (Dec 2026): worked out here, not saved —
+    # this handler is publicly cached and must stay read-only (cache.py rules).
+    # Re-approving the answer stores them.
+    for r in rows:
+        if "book_ids" not in r:
+            r["book_ids"] = await _bought(r)
+    book = (book or "").strip()[:64]
+    if book:
+        mine = [r for r in rows if book in (r.get("book_ids") or [])]
+        if mine:
+            return {"scope": "book", "items": [{**core.wall_item(r), "bought_this": True} for r in mine[:12]]}
+        return {"scope": "store", "items": [core.wall_item(r) for r in rows[:12]]}
+    return {"scope": "store", "items": [core.wall_item(r) for r in rows]}
