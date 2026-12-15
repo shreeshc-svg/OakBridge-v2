@@ -39,6 +39,10 @@ class _Router:
 
 class BaseModel:
     def __init__(self, **k):
+        for c in reversed(type(self).__mro__):
+            for kk, v in c.__dict__.items():
+                if not kk.startswith("_") and not callable(v):
+                    setattr(self, kk, list(v) if isinstance(v, list) else v)
         self.__dict__.update(k)
 
 
@@ -58,7 +62,15 @@ async def _audit(db_, action, **k):
 _mod("fastapi", APIRouter=_Router, HTTPException=HTTPException, Depends=lambda *a, **k: None)
 _mod("pydantic", BaseModel=BaseModel)
 _mod("audit", audit_log=_audit)
-_mod("extensions", db=db, require_admin=None)
+SENT = []
+
+
+async def _send_email(to, subject, html, **k):
+    SENT.append({"to": to, "subject": subject, "html": html})
+    return True
+
+_mod("extensions", db=db, require_admin=None, require_superadmin=None)
+_mod("emailer", send_email=_send_email)
 os.environ["JWT_SECRET"] = "test-secret"
 import chat_log as cl  # noqa: E402
 
@@ -123,6 +135,53 @@ async def run():
     check(await cl.purge_expired() == 1, "expired chats erased")
     await cl.adm_delete(sid, {"email": "boss@x", "role": "superadmin"})
     check(await db.asterisk_chats.find_one({"id": sid}) is None and AUD[-1][0] == "ASTERISK_CHAT_ERASED", "erasure on request")
+
+    print("-- manage: notes, status, email, bulk delete --")
+    SA = {"email": "boss@oakbridge.in", "role": "superadmin", "name": "Boss"}
+    for i in range(5):
+        await cl.record(f"bulk{i:08d}", None, f"question {i} about Pune", "answer")
+    await db.asterisk_chats.update_one({"id": "bulk00000000"}, {"$set": {"last_at": (datetime.now(timezone.utc) - timedelta(days=120)).isoformat()}})
+    r = await cl.adm_note("bulk00000001", cl.NoteBody(text="  Customer called back, sorted  "), SA)
+    c = await db.asterisk_chats.find_one({"id": "bulk00000001"})
+    check(c["notes"][0]["text"] == "Customer called back, sorted" and c["notes"][0]["by"] == "boss@oakbridge.in"
+          and c["turns"][0]["q"] == "question 1 about Pune", "internal note added; the conversation itself untouched")
+    await cl.adm_status("bulk00000001", cl.StatusBody(status="follow_up"), SA)
+    lst = await cl.adm_list(q="", flag="", status="follow_up", page=1, per=30)
+    check(lst["total"] == 1 and lst["rows"][0]["status"] == "follow_up" and lst["rows"][0]["notes"] == 1, "status + filter by it; note count on the row")
+    check((await cl.adm_list(q="", flag="", status="new", page=1, per=30))["total"] == 4, "'new' = never given a status")
+    try:
+        await cl.adm_status("bulk00000001", cl.StatusBody(status="closed"), SA)
+        check(False, "bad status")
+    except HTTPException as e:
+        check(e.status_code == 400, "unknown status refused")
+    for bad in ("not an email", "a@b.com, c@d.com", "x@y"):
+        try:
+            await cl.adm_email("bulk00000001", cl.EmailBody(to=bad), SA)
+            check(False, "bad address refused")
+        except HTTPException as e:
+            check(e.status_code == 400, f"bad address refused ({bad})")
+    await cl.record("bulk00000001", None, "<script>alert(1)</script>", "ok")
+    await cl.adm_email("bulk00000001", cl.EmailBody(to="colleague@oakbridge.in"), SA)
+    m = SENT[-1]
+    check(m["to"] == "colleague@oakbridge.in" and "question 1 about Pune" in m["html"] and "Customer called back" in m["html"]
+          and "<script>" not in m["html"] and AUD[-1][0] == "ASTERISK_CHAT_EMAILED" and AUD[-1][1]["to"] == "colleague@oakbridge.in",
+          "transcript + notes emailed, escaped, logged with the address")
+    n = (await cl.adm_bulk_delete(cl.BulkDeleteBody(older_than_days=90, dry_run=True), SA))["count"]
+    check(n == 1 and await db.asterisk_chats.find_one({"id": "bulk00000000"}), "dry run counts, deletes nothing")
+    check((await cl.adm_bulk_delete(cl.BulkDeleteBody(older_than_days=90), SA))["deleted"] == 1, "older than 90 days")
+    check((await cl.adm_bulk_delete(cl.BulkDeleteBody(ids=["bulk00000002", "bad id!"]), SA))["deleted"] == 1, "ticked ones (bad ids ignored)")
+    n = (await cl.adm_bulk_delete(cl.BulkDeleteBody(all_shown=True, q="Pune", status="new", dry_run=True), SA))["count"]
+    check(n == 2, f"'all shown' uses the list's own filters ({n})")
+    check((await cl.adm_bulk_delete(cl.BulkDeleteBody(all_shown=True, q="Pune", status="new"), SA))["deleted"] == 2
+          and await db.asterisk_chats.find_one({"id": "bulk00000001"}), "...and deletes exactly those (the follow-up one stays)")
+    check(AUD[-1][0] == "ASTERISK_CHATS_BULK_ERASED" and AUD[-1][1]["deleted"] == 2, "bulk deletes audited")
+    try:
+        await cl.adm_bulk_delete(cl.BulkDeleteBody(), SA)
+        check(False, "nothing chosen")
+    except HTTPException as e:
+        check(e.status_code == 400, "nothing chosen -> refused")
+    src = open(os.path.join(os.path.dirname(HERE), "chat_log.py"), encoding="utf-8").read()
+    check("async def adm_bulk_delete(body: BulkDeleteBody, user: dict = Depends(require_superadmin)):" in src, "bulk delete: super admins only")
 
     print("-- guest order help --")
     src = open(os.path.join(os.path.dirname(HERE), "features.py"), encoding="utf-8").read()

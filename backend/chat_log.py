@@ -43,7 +43,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from audit import audit_log
-from extensions import db, require_admin
+from extensions import db, require_admin, require_superadmin
 
 log = logging.getLogger(__name__)
 public_router = APIRouter(prefix="/api/chat", tags=["asterisk"])
@@ -194,17 +194,32 @@ async def _who(user_ids: list) -> dict:
             async for u in db.users.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "email": 1})}
 
 
-@admin_router.get("")
-async def adm_list(q: str = "", flag: str = "", page: int = 1, per: int = 30):
-    await purge_expired()
+# Team status on a chat (Dec 2026): new (never set) / reviewed / follow_up.
+STATUSES = ("reviewed", "follow_up")
+
+
+def _filter(q: str = "", flag: str = "", status: str = "") -> dict:
+    """The list's filters as a query — shared by the list and "Delete all shown"
+    so the two can never disagree about which chats are meant."""
     flt: dict = {}
     if flag in ("refused", "sent_to_email", "thumbs_down", "error"):
         flt["flags"] = flag
     elif flag == "orders":
         flt["orders.0"] = {"$exists": True}
-    if q.strip():
+    if status in STATUSES:
+        flt["status"] = status
+    elif status == "new":
+        flt["status"] = {"$in": [None, ""]}
+    if (q or "").strip():
         rx = {"$regex": re.escape(q.strip()[:80]), "$options": "i"}
         flt["$or"] = [{"turns.q": rx}, {"turns.a": rx}, {"orders": rx}]
+    return flt
+
+
+@admin_router.get("")
+async def adm_list(q: str = "", flag: str = "", status: str = "", page: int = 1, per: int = 30):
+    await purge_expired()
+    flt = _filter(q, flag, status)
     per = min(max(per, 10), 100)
     total = await db.asterisk_chats.count_documents(flt)
     rows = await db.asterisk_chats.find(flt, {"_id": 0}).sort("last_at", -1).skip((max(page, 1) - 1) * per).limit(per).to_list(per)
@@ -214,7 +229,8 @@ async def adm_list(q: str = "", flag: str = "", page: int = 1, per: int = 30):
         turns = r.get("turns") or []
         out.append({"id": r["id"], "started_at": r.get("started_at"), "last_at": r.get("last_at"), "n": r.get("n", 0),
                     "first_q": (turns[0]["q"] if turns else "")[:160], "flags": r.get("flags") or [], "orders": r.get("orders") or [],
-                    "customer": who.get(r.get("user_id")), "source": r.get("source", "")})
+                    "customer": who.get(r.get("user_id")), "source": r.get("source", ""),
+                    "status": r.get("status") or "new", "notes": len(r.get("notes") or [])})
     return {"rows": out, "total": total, "page": max(page, 1), "per": per}
 
 
@@ -251,6 +267,47 @@ async def adm_stats(days: int = 30):
             "top_questions": _top_questions([(c.get("turns") or [{}])[0].get("q", "") for c in convs])}
 
 
+# --------------------------------------------------- bulk delete (super admin) ---
+class BulkDeleteBody(BaseModel):
+    ids: list[str] = []
+    # "Delete all shown": the list's current filters.
+    q: str = ""
+    flag: str = ""
+    status: str = ""
+    all_shown: bool = False
+    older_than_days: Optional[int] = None
+    dry_run: bool = False
+
+
+@admin_router.post("/bulk-delete")
+async def adm_bulk_delete(body: BulkDeleteBody, user: dict = Depends(require_superadmin)):
+    """Permanently delete several chats: the ticked ones, every chat the list's
+    filters show, or every chat older than N days. Super admins only (a POST, so
+    require_admin wouldn't keep others out). dry_run returns the count for the
+    "type DELETE" confirmation."""
+    if body.ids:
+        flt: dict = {"id": {"$in": [i for i in body.ids if SESSION_RE.match(i or "")][:500]}}
+        how = "selected"
+    elif body.all_shown:
+        flt = _filter(body.q, body.flag, body.status)
+        how = "all shown"
+    elif body.older_than_days:
+        days = int(body.older_than_days)
+        if days < 1 or days > 3650:
+            raise HTTPException(status_code=400, detail="Days must be between 1 and 3650.")
+        flt = {"last_at": {"$lt": (_now() - timedelta(days=days)).isoformat()}}
+        how = f"older than {days} days"
+    else:
+        raise HTTPException(status_code=400, detail="Nothing chosen to delete.")
+    n = await db.asterisk_chats.count_documents(flt)
+    if body.dry_run:
+        return {"count": n}
+    res = await db.asterisk_chats.delete_many(flt)
+    await audit_log(db, "ASTERISK_CHATS_BULK_ERASED", email=user.get("email", ""), role=user.get("role", ""),
+                    meta={"how": how, "deleted": res.deleted_count, "q": body.q[:80], "flag": body.flag, "status": body.status})
+    return {"deleted": res.deleted_count}
+
+
 @admin_router.get("/{chat_id}")
 async def adm_get(chat_id: str, user: dict = Depends(require_admin)):
     c = await db.asterisk_chats.find_one({"id": chat_id}, {"_id": 0})
@@ -272,3 +329,84 @@ async def adm_delete(chat_id: str, user: dict = Depends(require_admin)):
         raise HTTPException(status_code=404, detail="Conversation not found")
     await audit_log(db, "ASTERISK_CHAT_ERASED", email=user.get("email", ""), role=user.get("role", ""), meta={"chat": chat_id})
     return {"ok": True}
+
+
+# --------------------------------------------- notes, status, email a chat ---
+# Anyone with the Asterisk AI section: a note for the team, a status (reviewed /
+# needs follow-up), and sending the transcript to a colleague. The conversation
+# itself is never edited — it stays the record of what was actually said.
+class NoteBody(BaseModel):
+    text: str
+
+
+@admin_router.post("/{chat_id}/notes")
+async def adm_note(chat_id: str, body: NoteBody, user: dict = Depends(require_admin)):
+    text = " ".join(str(body.text or "").split())[:1000]
+    if len(text) < 2:
+        raise HTTPException(status_code=400, detail="Write a note.")
+    note = {"text": text, "by": user.get("email", ""), "by_name": user.get("name", ""), "at": _now().isoformat()}
+    res = await db.asterisk_chats.update_one({"id": chat_id}, {"$push": {"notes": note}})
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {"ok": True, "note": note}
+
+
+class StatusBody(BaseModel):
+    status: str
+
+
+@admin_router.patch("/{chat_id}/status")
+async def adm_status(chat_id: str, body: StatusBody, user: dict = Depends(require_admin)):
+    st = body.status if body.status in STATUSES else ""
+    if body.status not in STATUSES + ("new",):
+        raise HTTPException(status_code=400, detail="Unknown status.")
+    res = await db.asterisk_chats.update_one({"id": chat_id}, {"$set": {"status": st, "status_by": user.get("email", ""),
+                                                                       "status_at": _now().isoformat()}})
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {"ok": True, "status": st or "new"}
+
+
+class EmailBody(BaseModel):
+    to: str
+
+
+EMAIL_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[A-Za-z]{2,}$")
+
+
+def transcript_html(c: dict, sender: str) -> str:
+    import html as _h
+    rows = []
+    for t in c.get("turns") or []:
+        rows.append(f'<p style="margin:12px 0 2px;color:#6B7280;font-size:11px;">{_h.escape(str(t.get("at", ""))[:16].replace("T", " "))} UTC'
+                    + (" · 👍" if t.get("vote") == "up" else " · 👎" if t.get("vote") == "down" else "") + "</p>"
+                    f'<p style="margin:0;"><b>Customer:</b> {_h.escape(str(t.get("q", "")))}</p>'
+                    f'<p style="margin:4px 0 0;white-space:pre-line;"><b>Asterisk:</b> {_h.escape(str(t.get("a", "")))}</p>')
+    notes = "".join(f'<li>{_h.escape(n.get("text", ""))} — {_h.escape(n.get("by_name") or n.get("by", ""))}</li>' for n in c.get("notes") or [])
+    return (f'<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#002B5C;max-width:640px;">'
+            f'<p style="font-family:monospace;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#B45309;">Asterisk chat</p>'
+            f'<p>Sent by {_h.escape(sender)} from Admin → Asterisk AI. Contact details in the chat are masked.</p>'
+            f'{"".join(rows)}'
+            + (f'<p style="margin-top:16px;"><b>Team notes</b></p><ul>{notes}</ul>' if notes else "")
+            + "</div>")
+
+
+@admin_router.post("/{chat_id}/email")
+async def adm_email(chat_id: str, body: EmailBody, user: dict = Depends(require_admin)):
+    to = (body.to or "").strip()
+    if not EMAIL_RE.match(to) or len(to) > 254:
+        raise HTTPException(status_code=400, detail="Type one valid email address.")
+    c = await db.asterisk_chats.find_one({"id": chat_id}, {"_id": 0})
+    if not c:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    from emailer import send_email
+    first = ((c.get("turns") or [{}])[0].get("q") or "Asterisk chat")[:60]
+    ok = await send_email(to=to, subject=f"Asterisk chat: {first}", html=transcript_html(c, user.get("email", "")),
+                          reply_to=user.get("email") or None)
+    # Sending a conversation out of the admin is access to customer data: logged with the address.
+    await audit_log(db, "ASTERISK_CHAT_EMAILED", email=user.get("email", ""), role=user.get("role", ""),
+                    meta={"chat": chat_id, "to": to, "sent": bool(ok)})
+    if not ok:
+        raise HTTPException(status_code=502, detail="Couldn't send the email — try again.")
+    return {"ok": True}
+
