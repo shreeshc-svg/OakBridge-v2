@@ -1,16 +1,30 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
-import { X, Send, ArrowRight, ThumbsUp, ThumbsDown } from "lucide-react";
+import { X, Send, ArrowRight, ThumbsUp, ThumbsDown, Sparkles, Package, Search, PenLine, CalendarDays } from "lucide-react";
 import { sendChat, sendChatFeedback } from "../lib/api";
+import { parseGo, labelFor } from "../lib/chatRoutes";
 import { isPrerender } from "../lib/runtime";
+import Aster from "./Aster";
 
+/*
+ * Wording (Dec 2026): Asterisk is Oakbridge's IN-HOUSE AI AGENT — we built the
+ * agent (its instructions, order lookup, navigation, link checks, chat
+ * analysis); the language model underneath is an outside provider's. So "built
+ * in-house", never "our own AI model" or "trained in-house" — that would be a
+ * claim we can't stand behind.
+ */
 const GREETING =
-    "Hi! I'm Asterisk — Oakbridge's own AI assistant, built and trained in-house. I can check where your order is, and help with shipping, returns and finding the right book. Ask me anything, any time.";
+    "Hi! I'm Asterisk — Oakbridge's AI agent, built in-house. I can check where your order is, help you find the right book, and answer questions about shipping, returns, publishing and events. Ask me anything, any time.";
+// Welcome tiles: the four things people come to Asterisk for most.
+const TILES = [
+    [Package, "Track my order", "Where is my order?"],
+    [Search, "Find a book", "Help me find the right book"],
+    [PenLine, "Publish with us", "I want my work to be published"],
+    [CalendarDays, "Events", "Tell me about your upcoming events"],
+];
 const SUGGESTIONS = [
-    "Where is my order?",
     "What are your shipping charges?",
     "What's your return policy?",
-    "Take me to the bookstore",
 ];
 const orderGreeting = (ref) =>
     `Hi! I'm Asterisk, Oakbridge's AI assistant. I can see your order ${ref} — ask me where it is, when it'll arrive, or anything else about it.`;
@@ -43,36 +57,7 @@ function readOrderLink() {
     } catch { return { open: false, order: null, fromLink: false }; }
 }
 
-// Only these destinations may be auto-navigated to.
-const ROUTES = {
-    "/": "Home",
-    "/books": "Bookstore",
-    "/events": "Events",
-    "/academy": "Academy",
-    "/digital-solutions": "Digital Solutions",
-    "/authors": "Authors",
-    "/about": "About",
-    "/contact": "Contact",
-    "/submissions": "Submissions",
-    "/cart": "Cart",
-    "/terms": "Terms",
-    "/privacy": "Privacy",
-    "/shipping-policy": "Shipping Policy",
-    "/what-we-do": "What We Do",
-};
-
-function parseGo(reply) {
-    const m = (reply || "").match(/\[\[go:(\/[^\]\s]*)\]\]/i);
-    if (!m) return { text: reply, go: null };
-    const text = reply.replace(m[0], "").trim();
-    let path = m[1];
-    // allow /books?... variants; otherwise must be an exact known route
-    const base = path.split("?")[0];
-    const ok = base === "/books" || Object.prototype.hasOwnProperty.call(ROUTES, base);
-    return { text, go: ok ? path : null };
-}
-
-const labelFor = (path) => ROUTES[path.split("?")[0]] || "the page";
+// Where Asterisk may send people: lib/chatRoutes.js (shared with Admin → Asterisk chats).
 
 /*
  * SMART NUDGE (Oct 2026, replaces the homepage-only greeting).
@@ -147,29 +132,6 @@ const nudgeZoneCoversBuy = (launcher) => {
     return boxCoversBuyButton({ left: r.left - 300, right: r.right + 8, top: r.bottom - 170, bottom: r.bottom + 8 });
 };
 
-/*
- * "Aster" — the assistant's face: the asterisk itself with a small face in the
- * middle, navy on the amber launcher. Blinks and turns a sixth now and then
- * (index.css .aster-*); still for reduced-motion users.
- */
-function Aster({ size = 34 }) {
-    return (
-        <svg className="aster-char" width={size} height={size} viewBox="0 0 46 46" aria-hidden="true" focusable="false">
-            <g className="aster-arms" fill="#002B5C">
-                <rect x="20" y="2" width="6" height="42" rx="3" />
-                <rect x="20" y="2" width="6" height="42" rx="3" transform="rotate(60 23 23)" />
-                <rect x="20" y="2" width="6" height="42" rx="3" transform="rotate(-60 23 23)" />
-            </g>
-            <circle cx="23" cy="23" r="11" fill="#FBF8F1" />
-            <g className="aster-eyes" fill="#002B5C">
-                <ellipse cx="19.3" cy="22" rx="1.9" ry="2.6" />
-                <ellipse cx="26.7" cy="22" rx="1.9" ry="2.6" />
-            </g>
-            <path d="M19.5 26.6q3.5 2.6 7 0" stroke="#CC0033" strokeWidth="1.6" fill="none" strokeLinecap="round" />
-        </svg>
-    );
-}
-
 const readNudges = () => {
     try {
         const v = JSON.parse(localStorage.getItem(NUDGE_KEY) || "{}");
@@ -207,6 +169,23 @@ export default function ChatWidget() {
     const inputRef = useRef(null);
     const panelRef = useRef(null);
     const launcherRef = useRef(null);
+    // "Ask AI" label beside the launcher (desktop) until the chat has been
+    // opened once. After mount only: it depends on this browser's storage, and
+    // the prerendered HTML must match the first client render (#418).
+    const [label, setLabel] = useState(false);
+    useEffect(() => {
+        if (isPrerender()) return undefined;
+        let seen = false;
+        try { seen = localStorage.getItem("asterisk_opened") === "1"; } catch { /* private mode */ }
+        if (seen) return undefined;
+        const t = setTimeout(() => setLabel(true), 2500);
+        return () => clearTimeout(t);
+    }, []);
+    useEffect(() => {
+        if (!open) return;
+        setLabel(false);
+        try { localStorage.setItem("asterisk_opened", "1"); } catch { /* private mode */ }
+    }, [open]);
     const nudgeRef = useRef(null);
 
     // The page-aware nudge: once per visit, after the page has settled.
@@ -412,18 +391,29 @@ export default function ChatWidget() {
                 </div>
             )}
 
+            {/* "Ask AI" label (desktop, until first opened) — not while the nudge card sits there. */}
+            {label && !open && !nudge && !yieldBtn && (
+                <button type="button" onClick={() => setOpen(true)} data-testid="chat-launcher-label"
+                    className="asterisk-label hidden md:inline-flex fixed z-50 bottom-[1.85rem] right-[5.4rem] items-center gap-1.5 bg-white border border-[#E5E7EB] shadow-md rounded-full pl-3 pr-3.5 py-1.5 text-sm text-[#002B5C] hover:border-[#F59E0B]">
+                    <Sparkles size={14} className="text-[#F59E0B]" aria-hidden="true" /> Ask AI
+                </button>
+            )}
+
             {/* Launcher */}
             <button
                 ref={launcherRef}
                 onClick={() => setOpen((o) => !o)}
                 data-testid="chat-launcher"
-                aria-label={open ? "Close chat" : "Open chat"}
-                className={`asterisk-launcher ${open ? "is-open" : ""} ${yieldBtn ? "is-yielding" : ""} fixed z-50 bottom-above-tray right-5 md:bottom-5 fixed-stable w-14 h-14 rounded-full bg-[#F59E0B] text-[#002B5C] shadow-lg flex items-center justify-center hover:bg-[#E08E00] transition-[background-color,opacity] duration-300`}
+                aria-label={open ? "Close chat" : "Open Asterisk, Oakbridge's AI agent"}
+                className={`asterisk-launcher ${open ? "is-open" : ""} ${yieldBtn ? "is-yielding" : ""} fixed z-50 bottom-above-tray right-5 md:bottom-5 fixed-stable w-14 h-14 rounded-full bg-[#F59E0B] text-[#002B5C] ring-[3px] ring-[#002B5C] shadow-lg flex items-center justify-center hover:bg-[#E08E00] transition-[background-color,opacity] duration-300`}
             >
                 {/* .asterisk-launcher (index.css): breathing amber rings; Aster blinks and turns. */}
                 <span className="asterisk-face flex items-center justify-center">
                     {open ? <X size={22} strokeWidth={1.75} /> : <Aster />}
                 </span>
+                {!open && (
+                    <span className="absolute -top-1.5 -right-2 bg-[#002B5C] text-[#F59E0B] text-[9px] font-semibold tracking-wider rounded-full px-1.5 py-0.5 leading-none" aria-hidden="true">AI</span>
+                )}
             </button>
 
             {/* Panel */}
@@ -431,103 +421,139 @@ export default function ChatWidget() {
                 <div
                     ref={panelRef}
                     data-testid="chat-panel"
-                    className="fixed z-50 bottom-above-tray-2 right-5 md:bottom-24 w-[92vw] max-w-[380px] h-[70vh] max-h-[560px] bg-white border border-[#E5E7EB] shadow-2xl flex flex-col overflow-hidden"
+                    role="dialog"
+                    aria-label="Asterisk, Oakbridge's AI agent"
+                    className="asterisk-panel fixed z-50 bottom-above-tray-2 right-5 md:bottom-24 w-[92vw] max-w-[390px] h-[72vh] max-h-[600px] bg-white border border-[#E5E7EB] shadow-2xl rounded-2xl flex flex-col overflow-hidden"
                 >
-                    <div className="bg-[#F59E0B] text-[#002B5C] px-5 py-4">
-                        <div className="font-serif text-lg leading-tight">Asterisk · Oakbridge AI</div>
-                        <div className="font-mono text-[10px] uppercase tracking-widest text-[#002B5C]/70 mt-1">
-                            Order status · FAQs · help — built in-house
+                    <div className="bg-[#002B5C] text-white px-4 pt-4 pb-3.5">
+                        <div className="flex items-center gap-3">
+                            <span className="relative flex-none w-11 h-11 rounded-full bg-[#F59E0B] flex items-center justify-center">
+                                <Aster size={30} />
+                                <span className="absolute -right-0.5 -bottom-0.5 w-3 h-3 rounded-full bg-[#22C55E] border-2 border-[#002B5C]" aria-hidden="true" />
+                            </span>
+                            <div className="flex-1 min-w-0">
+                                <div className="font-serif text-xl leading-tight flex items-center gap-2">
+                                    Asterisk
+                                    <span className="font-sans text-[10px] font-semibold tracking-wider bg-[#F59E0B] text-[#002B5C] rounded-full px-1.5 py-0.5 leading-none">AI</span>
+                                </div>
+                                <div className="text-xs text-[#C7D2FE] mt-0.5 truncate">Oakbridge's in-house AI agent · online</div>
+                            </div>
+                            <button type="button" onClick={() => setOpen(false)} aria-label="Close chat" className="p-1.5 -mr-1 text-white/80 hover:text-white">
+                                <X size={18} strokeWidth={1.75} />
+                            </button>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+                            {["Order status & tracking", "Book finder", "Answers 24×7"].map((c) => (
+                                <span key={c} className="inline-flex items-center gap-1 border border-white/25 rounded-full px-2 py-0.5 text-white/90">
+                                    <Sparkles size={10} className="text-[#F59E0B]" aria-hidden="true" />{c}
+                                </span>
+                            ))}
                         </div>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-[#F5F7FA]">
+                    <div className="flex-1 overflow-y-auto px-3.5 py-4 space-y-3 bg-[#F5F7FA]">
                         {msgs.map((m, i) => (
-                            <div
-                                key={i}
-                                className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}
-                            >
-                                <div
-                                    className={`max-w-[85%] px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-line ${
-                                        m.role === "user"
-                                            ? "bg-[#002B5C] text-white"
-                                            : "bg-white border border-[#E5E7EB] text-[#002B5C]"
-                                    }`}
-                                >
-                                    {m.content}
-                                </div>
-                                {m.role === "assistant" && m.turn != null && (
-                                    <div className="mt-1 flex items-center gap-1 text-[#9CA3AF]" data-testid="chat-feedback">
-                                        {m.vote ? <span className="text-[10px]">{m.vote === "up" ? "Thanks!" : "Thanks — we'll use this to improve."}</span> : <>
-                                            <button type="button" onClick={() => vote(i, "up")} aria-label="Helpful" className="p-1.5 hover:text-[#16A34A]"><ThumbsUp size={13} /></button>
-                                            <button type="button" onClick={() => vote(i, "down")} aria-label="Not helpful" className="p-1.5 hover:text-[#CC0033]"><ThumbsDown size={13} /></button>
-                                        </>}
-                                    </div>
+                            <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start gap-2"}`}>
+                                {m.role === "assistant" && (
+                                    <span className="flex-none mt-0.5 w-7 h-7 rounded-full bg-[#F59E0B] flex items-center justify-center" aria-hidden="true">
+                                        <Aster size={20} />
+                                    </span>
                                 )}
-                                {m.go && (
-                                    <button
-                                        onClick={() => nav(m.go)}
-                                        data-testid="chat-go"
-                                        className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium bg-[#F59E0B] text-[#002B5C] px-3 py-1.5 hover:bg-[#E08E00]"
+                                <div className={`flex flex-col max-w-[84%] ${m.role === "user" ? "items-end" : "items-start"}`}>
+                                    <div
+                                        className={`px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-line ${
+                                            m.role === "user"
+                                                ? "bg-[#002B5C] text-white rounded-2xl rounded-br-md"
+                                                : "bg-white border border-[#E5E7EB] text-[#002B5C] rounded-2xl rounded-tl-md"
+                                        }`}
                                     >
-                                        Go to {labelFor(m.go)} <ArrowRight size={12} strokeWidth={2} />
-                                    </button>
-                                )}
+                                        {m.content}
+                                    </div>
+                                    {m.go && (
+                                        <button
+                                            onClick={() => nav(m.go)}
+                                            data-testid="chat-go"
+                                            className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium bg-[#F59E0B] text-[#002B5C] rounded-full px-3 py-1.5 hover:bg-[#E08E00]"
+                                        >
+                                            Go to {labelFor(m.go)} <ArrowRight size={12} strokeWidth={2} />
+                                        </button>
+                                    )}
+                                    {m.role === "assistant" && m.turn != null && (
+                                        <div className="mt-0.5 flex items-center gap-1 text-[#9CA3AF]" data-testid="chat-feedback">
+                                            {m.vote ? <span className="text-[10px]">{m.vote === "up" ? "Thanks!" : "Thanks — we'll use this to improve."}</span> : <>
+                                                <button type="button" onClick={() => vote(i, "up")} aria-label="Helpful" className="p-1.5 hover:text-[#16A34A]"><ThumbsUp size={13} /></button>
+                                                <button type="button" onClick={() => vote(i, "down")} aria-label="Not helpful" className="p-1.5 hover:text-[#CC0033]"><ThumbsDown size={13} /></button>
+                                            </>}
+                                        </div>
+                                    )}
+                                </div>
                             </div>
                         ))}
                         {busy && (
-                            <div className="flex justify-start">
-                                <div className="bg-white border border-[#E5E7EB] text-[#4B5563] px-3.5 py-2.5 text-sm">
-                                    <span className="inline-flex gap-1">
-                                        <span className="w-1.5 h-1.5 bg-[#4B5563] rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
-                                        <span className="w-1.5 h-1.5 bg-[#4B5563] rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
-                                        <span className="w-1.5 h-1.5 bg-[#4B5563] rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
-                                    </span>
+                            <div className="flex justify-start gap-2" data-testid="chat-thinking">
+                                <span className="flex-none w-7 h-7 rounded-full bg-[#F59E0B] flex items-center justify-center" aria-hidden="true">
+                                    <Aster size={20} />
+                                </span>
+                                <div className="asterisk-thinking inline-flex items-center gap-1.5 bg-white border border-[#E5E7EB] rounded-full px-3 py-1.5 text-xs text-[#4B5563]">
+                                    <Sparkles size={12} className="text-[#F59E0B]" aria-hidden="true" /> Asterisk is thinking…
                                 </div>
                             </div>
                         )}
                         {msgs.length === 1 && !busy && (
-                            <div className="pt-2 space-y-2">
-                                {SUGGESTIONS.map((q) => (
-                                    <button
-                                        key={q}
-                                        onClick={() => send(q)}
-                                        className="block w-full text-left text-xs text-[#002B5C] border border-[#E5E7EB] bg-white px-3 py-2 hover:border-[#F59E0B]"
-                                    >
-                                        {q}
-                                    </button>
-                                ))}
+                            <div className="pt-1 pl-9">
+                                <div className="grid grid-cols-2 gap-2">
+                                    {TILES.map(([Icon, l, q]) => (
+                                        <button key={l} type="button" onClick={() => send(q)} data-testid="chat-tile"
+                                            className="text-left bg-white border border-[#E5E7EB] rounded-xl px-3 py-2.5 hover:border-[#F59E0B] hover:shadow-sm transition-[border-color,box-shadow]">
+                                            <Icon size={16} strokeWidth={1.75} className="text-[#F59E0B]" aria-hidden="true" />
+                                            <div className="mt-1 text-xs font-medium text-[#002B5C]">{l}</div>
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                    {SUGGESTIONS.map((q) => (
+                                        <button key={q} type="button" onClick={() => send(q)}
+                                            className="text-[11px] text-[#002B5C] border border-[#E5E7EB] bg-white rounded-full px-2.5 py-1 hover:border-[#F59E0B]">
+                                            {q}
+                                        </button>
+                                    ))}
+                                </div>
                             </div>
                         )}
                         <div ref={endRef} />
                     </div>
 
-                    <div className="border-t border-[#E5E7EB] p-3 flex items-center gap-2 bg-white">
-                        <input
-                            ref={inputRef}
-                            value={input}
-                            onChange={(e) => setInput(e.target.value)}
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    send();
-                                }
-                            }}
-                            placeholder="Ask a question…"
-                            data-testid="chat-input"
-                            className="flex-1 border border-[#E5E7EB] px-3 py-2 text-base md:text-sm outline-none focus:border-[#F59E0B]"
-                        />
+                    <div className="border-t border-[#E5E7EB] px-3 pt-3 pb-1.5 flex items-center gap-2 bg-white">
+                        <div className="flex-1 flex items-center gap-2 border border-[#D1D5DB] rounded-full pl-3 pr-1 focus-within:border-[#F59E0B]">
+                            <Sparkles size={14} className="text-[#F59E0B] flex-none" aria-hidden="true" />
+                            <input
+                                ref={inputRef}
+                                value={input}
+                                onChange={(e) => setInput(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        send();
+                                    }
+                                }}
+                                placeholder="Ask Asterisk anything…"
+                                aria-label="Ask Asterisk"
+                                data-testid="chat-input"
+                                className="flex-1 min-w-0 py-2 text-base md:text-sm outline-none bg-transparent"
+                            />
+                        </div>
                         <button
                             onClick={() => send()}
                             disabled={busy || !input.trim()}
                             data-testid="chat-send"
                             aria-label="Send"
-                            className="bg-[#F59E0B] text-[#002B5C] p-2.5 hover:bg-[#E08E00] disabled:opacity-50"
+                            className="flex-none w-10 h-10 rounded-full bg-[#002B5C] text-white flex items-center justify-center hover:bg-[#0B4A8B] disabled:opacity-40"
                         >
                             <Send size={16} strokeWidth={1.75} />
                         </button>
                     </div>
-                    <div className="px-4 pb-2 text-[10px] text-[#4B5563] bg-white">
-                        AI assistant — may be imperfect. Chats are saved to improve Asterisk (contact details masked) —{" "}
+                    <div className="px-4 pb-2.5 text-[10px] text-[#6B7280] bg-white">
+                        AI agent built in-house by Oakbridge — may be imperfect. Chats are saved to improve it (contact details masked) —{" "}
                         <Link to="/privacy" className="underline">privacy</Link>.
                     </div>
                 </div>

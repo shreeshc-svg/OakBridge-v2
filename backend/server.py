@@ -2249,6 +2249,8 @@ app.include_router(feedback_public_router)
 app.include_router(feedback_wall_router)   # homepage "reader feedback" carousel (approved 4–5★)
 app.include_router(asterisk_router)
 app.include_router(asterisk_admin_router)
+from chat_insights import router as chat_insights_router  # noqa: E402  (Asterisk chats → Insights: KPIs, failing topics, broken links)
+app.include_router(chat_insights_router)
 from warehouse import wh_router, wh_admin_router  # noqa: E402
 app.include_router(inventory_router)
 app.include_router(wh_router)

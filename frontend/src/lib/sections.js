@@ -13,6 +13,7 @@ export const SECTION_REGISTRY = [
         items: [
             { key: "home.hero_carousel", label: "Hero banner carousel" },
             { key: "home.stores", label: "Available on — store logos" },
+            { key: "home.asterisk", label: "Meet Asterisk — AI agent strip" },
             { key: "home.businesses", label: "Our Businesses" },
             { key: "home.gifting_banner", label: "Gift Hamper Banner" },
             { key: "home.imprints", label: "Imprints (Five Imprints)" },
@@ -88,6 +89,7 @@ export const SECTION_REGISTRY = [
 export const HOME_DEFAULT_ORDER = [
     "hero_carousel",
     "stores",
+    "asterisk",
     "businesses",
     "gifting_banner",
     "imprints",
@@ -110,7 +112,9 @@ export const HOME_DEFAULT_ORDER = [
  * lists (Dec 2026) belong directly above Bestsellers; the live saved order puts
  * Solutions near the bottom, so the default rule would have buried them there.
  */
-export const HOME_ANCHORS = { reading_lists: { before: "bestsellers" } };
+// Meet Asterisk (Dec 2026): straight under the hero on a site whose saved order
+// predates it — the live order puts Hot Off the Press second.
+export const HOME_ANCHORS = { reading_lists: { before: "bestsellers" }, asterisk: { before: "hot_off_press" } };
 /*
  * Events (Dec 2026): each event's highlights sit directly ABOVE its speakers,
  * i.e. below that event's listing card. The live saved order runs

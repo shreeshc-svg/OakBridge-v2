@@ -4588,6 +4588,7 @@ async def periodic() -> dict:
         dispatch("wh_tidy_drafts", dedupe=_now().strftime("%Y%m%d"))   # warehouse: archive drafts left 2+ days
         dispatch("hrm_daily", dedupe=_now().strftime("%Y%m%d"))        # HRM: finalise exits, delete old applications (DPDP)
         dispatch("search_learn", dedupe=_now().strftime("%Y%m%d"))     # search that learns: AI proposals for dead-end searches (search_learning.py)
+        dispatch("chat_insights", dedupe="ci" + _now().strftime("%Y%m%d"))   # Asterisk chats: label new conversations + suggestions (chat_insights.py)
         ist = _now() + timedelta(hours=5, minutes=30)
         if ist.hour >= 10:   # OOS: the 10 am task email + updates + escalation (oos.daily runs once per IST date)
             dispatch("oos_daily", dedupe="oos" + ist.strftime("%Y%m%d"))

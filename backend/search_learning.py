@@ -165,6 +165,14 @@ try:
 
     @_jobs.handler("search_learn")
     async def _job(p: dict) -> None:
+        # Meant to run once a day, but marketing.periodic offers it every minute:
+        # its dedupe key only blocks a second copy while one is queued or
+        # running, so after each run the next minute queued another — one AI
+        # call (and one audit entry) a minute whenever a dead-end search had no
+        # usable proposal (found 15 Dec 2026). Once per 20 hours now.
+        since = datetime.now(timezone.utc) - timedelta(hours=20)
+        if await db.jobs.find_one({"kind": "search_learn", "status": "done", "finished_at": {"$gte": since}}, {"_id": 0, "id": 1}):
+            return
         await learn()
 except Exception:  # noqa: BLE001
     pass

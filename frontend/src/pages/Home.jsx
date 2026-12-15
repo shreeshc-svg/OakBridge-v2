@@ -23,6 +23,7 @@ import {
 } from "../lib/api";
 import { responsiveImage } from "../lib/img";
 import { hiddenSet, resolveSectionOrder, HOME_DEFAULT_ORDER, HOME_ANCHORS } from "../lib/sections";
+import AsteriskStrip from "../components/AsteriskStrip";
 import ReadingListCard from "../components/ReadingListCard";
 import EbookCta from "../components/EbookCta";
 import HeroFullscreen, { parseIst } from "../components/HeroFullscreen";
@@ -838,6 +839,13 @@ export default function Home() {
                 >
                     <HamperBanner banner={site?.hamper_banner} />
                 </section>
+            )}
+
+            {/* ============== MEET ASTERISK (AI agent strip) ============== */}
+            {!hidden.has("home.asterisk") && (
+                <div style={{ order: homeOrd("asterisk") }}>
+                    <AsteriskStrip />
+                </div>
             )}
 
             {/* ============== HOT OFF PRESS (new releases) ============== */}

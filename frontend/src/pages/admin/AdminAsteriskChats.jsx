@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Link2Off, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
 import { api, formatApiError } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { canDelete } from "../../lib/rbac";
+import { labelFor, readGo } from "../../lib/chatRoutes";
+import AsteriskInsights from "../../components/admin/AsteriskInsights";
 
 /*
  * Admin → Inbox → Asterisk chats (Dec 2026; backend/chat_log.py).
@@ -29,6 +31,7 @@ export default function AdminAsteriskChats() {
     const [page, setPage] = useState(1);
     const [d, setD] = useState(null);
     const [open, setOpen] = useState(null);
+    const [tab, setTab] = useState("chats");   // chats | insights (chat_insights.py)
     useEffect(() => { api.get("/admin/asterisk-chats/stats", { params: { days: 30 } }).then((r) => setStats(r.data)).catch(() => {}); }, []);
     const load = useCallback(() => {
         api.get("/admin/asterisk-chats", { params: { flag: flag || undefined, q: q.trim() || undefined, page } })
@@ -45,6 +48,13 @@ export default function AdminAsteriskChats() {
                 <h1 className="font-serif text-3xl text-[#002B5C]">Asterisk chats</h1>
                 <p className="text-sm text-[#4B5563] mt-1">What customers ask our AI assistant. Contact details are masked; conversations are deleted automatically one year after the last message.</p>
             </div>
+            <div className="flex gap-1 border-b border-[#E5E7EB]">
+                {[["chats", "Conversations"], ["insights", "Insights"]].map(([k, l]) => (
+                    <button key={k} type="button" onClick={() => setTab(k)} data-testid={`asterisk-tab-${k}`}
+                        className={`px-4 py-2 text-sm border-b-2 -mb-px ${tab === k ? "border-[#002B5C] text-[#002B5C] font-medium" : "border-transparent text-[#6B7280]"}`}>{l}</button>
+                ))}
+            </div>
+            {tab === "insights" ? <AsteriskInsights onOpen={setOpen} /> : <>
             {stats && (
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     {[["Conversations (30 days)", stats.conversations], ["Answered in chat", stats.answered_in_chat_pct == null ? "—" : `${stats.answered_in_chat_pct}%`],
@@ -103,6 +113,32 @@ export default function AdminAsteriskChats() {
                     <button type="button" className="border px-3 py-1 disabled:opacity-40" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
                 </div>
             )}
+            </>}
+        </div>
+    );
+}
+
+/*
+ * An answer as the customer saw it. Asterisk's [[go:/path]] directive was a
+ * "Go to …" button in the chat, not text — showing it raw here read like a
+ * broken link (Dec 2026). A path the widget can't open is flagged in red:
+ * that one really was a dead end for the customer.
+ */
+function Answer({ a, warn }) {
+    const { text, go, broken } = readGo(a);
+    return (
+        <div className={`max-w-[80%] bg-white border px-3 py-2 text-sm whitespace-pre-line ${warn || broken ? "border-[#F3B4B4]" : "border-[#E5E7EB]"}`}>
+            {text}
+            {go && (broken ? (
+                <div className="mt-2 inline-flex items-center gap-1.5 text-xs text-[#CC0033] border border-[#F3B4B4] px-2 py-1" title="The chat could not open this, so the customer got no button">
+                    <Link2Off size={12} aria-hidden="true" /> Broken link: <span className="font-mono">{go}</span>
+                </div>
+            ) : (
+                <a href={go} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1.5 text-xs bg-[#002B5C] text-white px-2.5 py-1"
+                    title={`The customer saw a button to ${go}`}>
+                    Go to {labelFor(go)} <ArrowRight size={12} aria-hidden="true" />
+                </a>
+            ))}
         </div>
     );
 }
@@ -132,7 +168,7 @@ function Conversation({ id, onBack, mayDelete, onDeleted }) {
                 {(c.turns || []).map((t, i) => (
                     <li key={i} className="space-y-1.5">
                         <div className="flex justify-end"><div className="max-w-[80%] bg-[#002B5C] text-white px-3 py-2 text-sm whitespace-pre-line">{t.q}</div></div>
-                        <div className="flex justify-start"><div className={`max-w-[80%] bg-white border px-3 py-2 text-sm whitespace-pre-line ${(t.flags || []).length || t.vote === "down" ? "border-[#F3B4B4]" : "border-[#E5E7EB]"}`}>{t.a}</div></div>
+                        <div className="flex justify-start"><Answer a={t.a} warn={(t.flags || []).length || t.vote === "down"} /></div>
                         <div className="text-[11px] text-[#6B7280] flex gap-2 items-center">
                             {when(t.at)}
                             {t.vote === "up" && <ThumbsUp size={12} className="text-[#16A34A]" />}

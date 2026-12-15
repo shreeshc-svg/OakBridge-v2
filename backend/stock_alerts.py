@@ -16,7 +16,7 @@ from __future__ import annotations
 import html as _html
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -146,6 +146,11 @@ async def run_sweep() -> dict:
 
 @_jobs.handler("stock_alerts")
 async def _job(_payload: dict):
+    # marketing.periodic offers this every minute (its dedupe key only blocks a
+    # second copy while one is queued or running): keep to one sweep per ~10 min.
+    lv = await db.stock_alerts.find_one({"key": "levels"}, {"_id": 0, "at": 1})
+    if lv and lv.get("at") and _now() - datetime.fromisoformat(lv["at"]) < timedelta(minutes=9):
+        return {"skipped": "swept recently"}
     return await run_sweep()
 
 

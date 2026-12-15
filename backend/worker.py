@@ -50,6 +50,7 @@ import search_learning  # noqa: E402,F401  (registers the nightly search-learnin
 import oos  # noqa: E402,F401  (registers the OOS 10 am task email + escalation job)
 import stock_alerts  # noqa: E402,F401  (registers the 10-minute low / out-of-stock email sweep)
 import customer_feedback  # noqa: E402,F401  (registers "Ask all customers for feedback")
+import chat_insights  # noqa: E402,F401  (registers the daily Asterisk chat labelling + suggestions)
 from extensions import db  # noqa: E402
 
 CONCURRENCY = max(1, int(os.environ.get("WORKER_CONCURRENCY", "3")))

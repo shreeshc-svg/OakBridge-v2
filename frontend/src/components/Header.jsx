@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { ShoppingBag, Menu, X, User, LogOut, Search, Heart } from "lucide-react";
+import { ShoppingBag, Menu, X, User, LogOut, Search, Heart, Sparkles } from "lucide-react";
+import { openAsterisk } from "./AskAsterisk";
 import { useWishlist } from "../lib/wishlist";
 import { navPill } from "../lib/navPill";
 import { useCart } from "../context/CartContext";
@@ -234,6 +235,19 @@ export default function Header() {
 
                     <div className="flex items-center gap-2 flex-shrink-0">
                         <SearchBox className="hidden md:block w-36 lg:w-40 xl:w-52" />
+                        {/* Ask AI (Dec 2026): opens Asterisk, our in-house AI agent. A pill with
+                            its name from xl; just the sparkle in the tighter lg header, so the
+                            full nav still fits at 1024–1279px. */}
+                        <button
+                            type="button"
+                            onClick={() => openAsterisk(undefined, "header")}
+                            data-testid="header-ask-ai"
+                            aria-label="Ask AI — open Asterisk, Oakbridge's AI agent"
+                            className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-[#002B5C] text-white p-2 xl:pl-3 xl:pr-3.5 xl:py-1.5 text-sm font-medium hover:bg-[#0B4A8B] transition-colors"
+                        >
+                            <Sparkles size={15} strokeWidth={1.75} className="text-[#F59E0B]" aria-hidden="true" />
+                            <span className="hidden xl:inline">Ask AI</span>
+                        </button>
                         <Link
                             to="/wishlist"
                             data-testid="header-wishlist"
@@ -407,6 +421,15 @@ export default function Header() {
                 {mobileOpen && (
                     <div className="lg:hidden border-t border-[#002B5C]/10 bg-[#FFFFFF]">
                         <nav className="flex flex-col px-6 py-4 gap-3">
+                            <button
+                                type="button"
+                                onClick={() => { setMobileOpen(false); openAsterisk(undefined, "menu"); }}
+                                data-testid="mobile-ask-ai"
+                                className="self-start inline-flex items-center gap-2 rounded-full bg-[#002B5C] text-white px-4 py-2 text-sm font-medium"
+                            >
+                                <Sparkles size={15} strokeWidth={1.75} className="text-[#F59E0B]" aria-hidden="true" />
+                                Ask Asterisk — our AI agent
+                            </button>
                             {navItems.map((n) =>
                                 hasGiftFlyout(n) ? (
                                     <GiftingDrawerSection
