@@ -267,6 +267,42 @@ async def main():
     d = await db.feedback_requests.find_one({"id": "w4"}, {"_id": 0})
     check(d["published"] is False and d["publish_choice"] == "private", "changing his mind takes it straight off")
 
+    print("-- added reviews (typed in by the team) --")
+    await db.books.insert_one({"id": "bk-ias", "title": "Compulsory English for IAS"})
+    await db.books.insert_one({"id": "bk-ugc", "title": "UGC NET Paper 1"})
+    ok, why = core.clean_added({"book_id": "bk-ias", "rating": 9, "text": "x", "reviewed_on": "2026-09-01"})
+    check(ok is None and "stars" in why, "rating must be 1–5")
+    ok, why = core.clean_added({"book_id": "bk-ias", "rating": 5, "text": "Good", "reviewed_on": "1 Sep"})
+    check(ok is None and "YYYY" in why, "date must be YYYY-MM-DD")
+    try:
+        await cf.added_create(cf.AddedBody(book_id="nope", rating=5, text="Good", reviewed_on="2026-09-01"), user=ADM)
+        check(False, "unknown book refused")
+    except HTTPException as e:
+        check(e.status_code == 400, "unknown book refused")
+    a1 = await cf.added_create(cf.AddedBody(book_id="bk-ias", rating=5, text="Book is really helpful.", verified_purchase=True,
+                                            reviewed_on="2026-09-01", source="Amazon.in"), user=ADM)
+    a2 = await cf.added_create(cf.AddedBody(book_id="bk-ugc", rating=5, text="Sure shot book for UGC Paper-1",
+                                            verified_purchase=False, reviewed_on="2026-04-18", source="Amazon.in"), user=ADM)
+    a3 = await cf.added_create(cf.AddedBody(book_id="bk-ias", rating=3, text="Okay", verified_purchase=True, reviewed_on="2026-10-01"), user=ADM)
+    w = await cf.wall(book="bk-ias")
+    check(w["scope"] == "book" and [i["quote"] for i in w["items"]] == ["Book is really helpful."], "IAS page: its own added review; 3★ never shown")
+    it = w["items"][0]
+    check(it["name"] == "Verified reader" and it["verified_purchase"] is True and it["month"] == "2026-09" and "source" not in it
+          and "Samrat" not in str(it), "verified: 'Verified reader' + verified-purchase badge, no name")
+    w = await cf.wall(book="bk-ugc")
+    check(w["items"][0]["name"] == "Reader" and w["items"][0]["verified_purchase"] is False, "not verified: 'Reader', no badge")
+    w = await cf.wall(book="bk-other")
+    check(not any(i.get("added") for i in w["items"]), "another book's page never shows these (they're about specific books)")
+    w = await cf.wall()
+    check(sum(1 for i in w["items"] if i.get("added")) == 2, "homepage: both 4–5★ added reviews")
+    await cf.added_update(a1["id"], cf.AddedBody(book_id="bk-ias", rating=5, text="Book is really helpful.", verified_purchase=True,
+                                                 reviewed_on="2026-09-01", enabled=False), user=ADM)
+    check(not any(i["quote"] == "Book is really helpful." for i in (await cf.wall())["items"]), "hidden from Admin -> off the site")
+    await cf.added_delete(a3["id"], user=ADM)
+    rows = (await cf.added_list())["rows"]
+    check(len(rows) == 2 and {r["book_title"] for r in rows} == {"Compulsory English for IAS", "UGC NET Paper 1"} and all(r["source"] == "Amazon.in" for r in rows),
+          "admin list: book titles + where each came from (kept for the team, not wiped by an edit)")
+
     import cache as _cache
     check(_cache.cache_ttl("/api/reader-feedback") and _cache.should_bump("POST", "/api/feedback/abc", 200),
           "carousel cached briefly; a customer's change clears the cache")

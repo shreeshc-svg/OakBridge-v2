@@ -75,8 +75,12 @@ export default function BookReaderFeedback({ bookId }) {
                 <blockquote className="mt-1.5 text-sm text-[#374151] leading-relaxed">“{t.quote}”</blockquote>
                 <figcaption className="mt-2 text-xs text-[#6B7280]">
                     <span className="text-[#002B5C] font-medium">{t.name}</span>
-                    {" · "}
-                    <span className="text-[#15803D]">{t.bought_this ? "Bought this book" : "Oakbridge customer"}</span>
+                    {/* Reviews the team added (Admin → Catalogue → Reviews → Added reviews):
+                        "Verified purchase" only when the original was one; nothing otherwise.
+                        Our own customers' feedback: "Bought this book" / "Oakbridge customer". */}
+                    {t.added
+                        ? (t.verified_purchase && <>{" · "}<span className="text-[#15803D]">Verified purchase</span></>)
+                        : <>{" · "}<span className="text-[#15803D]">{t.bought_this ? "Bought this book" : "Oakbridge customer"}</span></>}
                     {t.month ? ` · ${fmtMonth(t.month)}` : ""}
                 </figcaption>
             </figure>

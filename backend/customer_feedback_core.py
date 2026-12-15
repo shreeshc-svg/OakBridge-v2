@@ -157,3 +157,39 @@ def wall_item(r: dict) -> dict:
     return {"quote": r.get("quote") or "", "name": r.get("display_name") or "An Oakbridge reader",
             "rating": r.get("rating"), "month": at}
 
+
+# ------------------------------------------- reviews added by the team (Dec 2026) ---
+# Reviews the store received elsewhere (e.g. its own Amazon listings), typed
+# in by staff in Admin → Catalogue → Reviews → "Added reviews". The store's
+# decision (15 Dec 2026): shown without the reviewer's name — "Verified reader"
+# with a "Verified purchase" badge when the original was a verified purchase,
+# just "Reader" when it wasn't. Where it came from is kept on the record
+# (source) for the team; the website shows the review, the stars and the month.
+ADDED_TEXT_MAX = 1200
+
+
+def clean_added(d: dict) -> tuple[Optional[dict], Optional[str]]:
+    """Validated fields for an added review, or (None, why)."""
+    rating = clean_rating(d.get("rating"))
+    if rating is None:
+        return None, "Pick 1 to 5 stars."
+    text = " ".join(str(d.get("text") or "").split())[:ADDED_TEXT_MAX]
+    if len(text) < 2:
+        return None, "Type the review."
+    day = str(d.get("reviewed_on") or "")[:10]
+    import re as _re
+    if not _re.match(r"^20\d\d-\d\d-\d\d$", day):
+        return None, "Date as YYYY-MM-DD."
+    book = str(d.get("book_id") or "").strip()[:64]
+    if not book:
+        return None, "Pick the book."
+    return {"book_id": book, "rating": rating, "text": text, "verified_purchase": bool(d.get("verified_purchase")),
+            "reviewed_on": day, "source": " ".join(str(d.get("source") or "").split())[:60],
+            "enabled": d.get("enabled") is not False}, None
+
+
+def added_item(d: dict) -> dict:
+    v = bool(d.get("verified_purchase"))
+    return {"quote": d.get("text") or "", "name": ANON_NAME if v else "Reader", "rating": d.get("rating"),
+            "month": str(d.get("reviewed_on") or "")[:7], "verified_purchase": v, "added": True}
+

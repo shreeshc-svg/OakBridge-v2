@@ -218,7 +218,14 @@ function TestimonialsCarousel({ items, overline, title, testid = "testimonials",
                         <figcaption className="mt-6 pt-4 border-t border-[#E5E7EB]">
                             <div className="font-medium text-[#002B5C] text-sm">{t.name}</div>
                             {t.role && <div className="text-xs font-mono uppercase tracking-widest text-[#4B5563] mt-1">{t.role}</div>}
-                            {t.verified && <div className="text-xs text-[#15803D] mt-1">Oakbridge customer{t.month ? ` · ${fmtMonth(t.month)}` : ""}</div>}
+                            {/* Our customers' feedback: "Oakbridge customer". Reviews the team added:
+                                "Verified purchase" only when the original was one, else just the month. */}
+                            {t.verified && (
+                                <div className="text-xs text-[#15803D] mt-1">
+                                    {[t.added ? (t.verifiedPurchase ? "Verified purchase" : "") : "Oakbridge customer", t.month ? fmtMonth(t.month) : ""]
+                                        .filter(Boolean).join(" · ")}
+                                </div>
+                            )}
                         </figcaption>
                     </figure>
                 ))}
@@ -279,7 +286,8 @@ export default function Home() {
         fetchSettings().then(setSettings).catch(() => {});
         fetchCollection("home_testimonials").then((d) => setTestimonials((d?.items || []).filter((t) => t && t.enabled !== false && t.quote))).catch(() => {});
         api.get("/reader-feedback").then((r) => setReaderFb((r.data?.items || []).filter((t) => t && t.quote && t.rating >= 4)
-            .map((t) => ({ quote: t.quote, name: t.name, rating: t.rating, month: t.month, verified: true })))).catch(() => {});
+            .map((t) => ({ quote: t.quote, name: t.name, rating: t.rating, month: t.month, verified: true,
+                added: !!t.added, verifiedPurchase: !!t.verified_purchase })))).catch(() => {});
         api.get("/reading-lists").then((r) => setRlists(Array.isArray(r.data) ? r.data : [])).catch(() => {});
         fetchCollection("home_stores").then((d) => setStores((d?.items || []).filter((x) => x && x.enabled !== false && x.logo))).catch(() => {});
         // A slide with no image would render an empty coloured frame at the very

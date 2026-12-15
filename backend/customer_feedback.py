@@ -333,14 +333,14 @@ async def _bought(r: dict) -> list:
 
 @wall_router.get("")
 async def wall(book: str = ""):
-    """Approved 4–5 star feedback. First name and surname initial only — no
-    email, no order, no ids.
+    """Approved 4–5 star feedback, plus 4–5 star reviews the team added
+    (Admin → Catalogue → Reviews → Added reviews). No email, order or ids.
 
-    Homepage: no `book`, every approved answer.
-    Book page (?book=<id>): answers from customers who BOUGHT that book, if
-    there are any ("scope": "book"); otherwise the store-wide ones ("scope":
-    "store") so every book page carries some reassurance. The page shows one
-    card, and turns it into a carousel from 3."""
+    Homepage: no `book`, all of them, newest first.
+    Book page (?book=<id>): what's about THAT book — answers from customers who
+    bought it, and added reviews of it — if there is any ("scope": "book");
+    otherwise the store-wide feedback ("scope": "store"), so every book page
+    carries some reassurance. The page shows one card, a carousel from 3."""
     rows = await db.feedback_requests.find({"published": True, "publish_ok": True, "rating": {"$gte": core.PUBLISH_MIN_RATING}},
                                            {"_id": 0}).sort("published_at", -1).limit(30).to_list(30)
     rows = [r for r in rows if r.get("quote")]
@@ -350,10 +350,77 @@ async def wall(book: str = ""):
     for r in rows:
         if "book_ids" not in r:
             r["book_ids"] = await _bought(r)
+    added = await db.added_reviews.find({"enabled": True, "rating": {"$gte": core.PUBLISH_MIN_RATING}}, {"_id": 0}) \
+        .sort("reviewed_on", -1).limit(60).to_list(60)
+    # One list, newest first: (sort key, public item, book ids it belongs to).
+    pool = [(str(r.get("answered_at") or ""), {**core.wall_item(r)}, r.get("book_ids") or []) for r in rows] + \
+           [(str(a.get("reviewed_on") or ""), core.added_item(a), [a.get("book_id")]) for a in added]
+    pool.sort(key=lambda x: x[0], reverse=True)
     book = (book or "").strip()[:64]
     if book:
-        mine = [r for r in rows if book in (r.get("book_ids") or [])]
+        mine = [({**it, "bought_this": True} if not it.get("added") else it) for _, it, ids in pool if book in ids]
         if mine:
-            return {"scope": "book", "items": [{**core.wall_item(r), "bought_this": True} for r in mine[:12]]}
-        return {"scope": "store", "items": [core.wall_item(r) for r in rows[:12]]}
-    return {"scope": "store", "items": [core.wall_item(r) for r in rows]}
+            return {"scope": "book", "items": mine[:12]}
+        return {"scope": "store", "items": [it for _, it, _ids in pool if not it.get("added")][:12]}
+    return {"scope": "store", "items": [it for _, it, _ids in pool][:30]}
+
+
+# ------------------------------------------------- added reviews (admin) ---
+# Admin → Catalogue → Reviews → "Added reviews". Section "books" (the path
+# segment book-reviews). Deleting needs a super admin (require_admin on DELETE).
+added_router = APIRouter(prefix="/api/admin/book-reviews/added", tags=["customer-feedback"], dependencies=[Depends(require_admin)])
+
+
+class AddedBody(BaseModel):
+    book_id: str
+    rating: int
+    text: str
+    verified_purchase: bool = False
+    reviewed_on: str
+    source: Optional[str] = None   # where it came from, for the team only; left out on an edit = unchanged
+    enabled: bool = True
+
+
+@added_router.get("")
+async def added_list():
+    rows = await db.added_reviews.find({}, {"_id": 0}).sort("reviewed_on", -1).to_list(2000)
+    ids = list({r["book_id"] for r in rows})
+    titles = {b["id"]: b.get("title", "") async for b in db.books.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "title": 1})}
+    return {"rows": [{**r, "book_title": titles.get(r["book_id"], "(book not found)")} for r in rows]}
+
+
+@added_router.post("")
+async def added_create(body: AddedBody, user: dict = Depends(require_admin)):
+    fields, why = core.clean_added(body.__dict__)
+    if why:
+        raise HTTPException(status_code=400, detail=why)
+    if not await db.books.find_one({"id": fields["book_id"]}, {"_id": 0, "id": 1}):
+        raise HTTPException(status_code=400, detail="That book isn't in the catalogue.")
+    doc = {"id": uuid.uuid4().hex, **fields, "created_at": _now().isoformat(), "created_by": user.get("email", "")}
+    await db.added_reviews.insert_one(dict(doc))
+    await audit_log(db, "ADDED_REVIEW_CREATED", email=user.get("email", ""), role=user.get("role", ""),
+                    meta={"id": doc["id"], "book_id": doc["book_id"], "rating": doc["rating"], "source": doc["source"]})
+    return doc
+
+
+@added_router.put("/{rid}")
+async def added_update(rid: str, body: AddedBody, user: dict = Depends(require_admin)):
+    fields, why = core.clean_added(body.__dict__)
+    if why:
+        raise HTTPException(status_code=400, detail=why)
+    if body.source is None:
+        fields.pop("source")   # e.g. a show/hide toggle: don't wipe where it came from
+    r = await db.added_reviews.update_one({"id": rid}, {"$set": {**fields, "updated_at": _now().isoformat(), "updated_by": user.get("email", "")}})
+    if not r.matched_count:
+        raise HTTPException(status_code=404, detail="Review not found.")
+    await audit_log(db, "ADDED_REVIEW_UPDATED", email=user.get("email", ""), role=user.get("role", ""), meta={"id": rid})
+    return {"ok": True}
+
+
+@added_router.delete("/{rid}")
+async def added_delete(rid: str, user: dict = Depends(require_admin)):
+    r = await db.added_reviews.delete_one({"id": rid})
+    if not r.deleted_count:
+        raise HTTPException(status_code=404, detail="Review not found.")
+    await audit_log(db, "ADDED_REVIEW_DELETED", email=user.get("email", ""), role=user.get("role", ""), meta={"id": rid})
+    return {"ok": True}
