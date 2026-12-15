@@ -1790,12 +1790,20 @@ async def adm_file(doc_id: str, page: int = 1):
 
 
 @wh_admin_router.get("/movements")
-async def adm_movements(book_id: Optional[str] = None, limit: int = 200, q: Optional[str] = None):
-    """The ledger, newest first. `q` searches everything a person would look
+async def adm_movements(book_id: Optional[str] = None, limit: int = 200, q: Optional[str] = None,
+                        before: Optional[str] = None):
+    """The ledger, newest first, a page at a time: `before` = the `at` of the
+    oldest row already shown, for "Load older" (Dec 2026 — the screen used to
+    stop at the newest 200, so history seemed to begin on 2 Dec; nothing older
+    was missing from the ledger). `q` searches everything a person would look
     for: the book (title, ISBN, author), its category (id or name), who made
     the movement, the party, the reason, the note, and the document or order
     number it belongs to. Each row comes back with its book's category."""
     flt: dict = {"book_id": book_id} if book_id else {}
+    if before:
+        # $lte, not $lt: one document's movements can share a timestamp, and a
+        # page boundary there would skip the rest. The screen drops repeats by id.
+        flt["at"] = {"$lte": str(before)[:40]}
     text = (q or "").strip()[:80]
     if text:
         # Escaped: the search box is user input and must never be a regex.

@@ -784,13 +784,36 @@ function AccuracyTab() {
     );
 }
 
+// The API returns a page of this many, newest first; "Load older" asks for the
+// next page before the oldest row shown (Dec 2026: the tab used to show only
+// the newest 200, so the history looked like it began on 2 Dec).
+const MOVES_PAGE = 200;
+
 function MovesTab({ q = "" }) {
     const [moves, setMoves] = useState(null);
+    const [more, setMore] = useState(false);
+    const [older, setOlder] = useState(false);
     const [term, setTerm] = useState(q);   // q, applied once typing pauses
     useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 300); return () => clearTimeout(t); }, [q]);
     const load = useCallback(() => {
-        adminWhMovements(null, term).then(setMoves).catch(() => setMoves([]));
+        adminWhMovements(null, term).then((rows) => { setMoves(rows); setMore(rows.length >= MOVES_PAGE); })
+            .catch(() => { setMoves([]); setMore(false); });
     }, [term]);
+    const loadOlder = async () => {
+        const last = moves?.[moves.length - 1];
+        if (!last) return;
+        setOlder(true);
+        try {
+            const rows = await adminWhMovements(null, term, last.at);
+            const fresh = rows.filter((r) => !moves.some((c) => c.id === r.id));
+            setMoves((cur) => [...cur, ...fresh]);
+            setMore(rows.length >= MOVES_PAGE && fresh.length > 0);
+        } catch (e) {
+            toast.error(formatApiError(e));
+        } finally {
+            setOlder(false);
+        }
+    };
     useEffect(load, [load]);
     const undo = async (id) => {
         if (!window.confirm("Undo this movement?")) return;
@@ -798,6 +821,12 @@ function MovesTab({ q = "" }) {
     };
     if (!moves) return <p className="text-sm text-[#4B5563]">Loading…</p>;
     return (
+        <div>
+        <p className="mb-2 text-xs text-[#4B5563]" data-testid="wh-moves-range">
+            {moves.length
+                ? `Showing ${moves.length} movement${moves.length === 1 ? "" : "s"}, newest first — back to ${when(moves[moves.length - 1].at)}${more ? ". Older ones: “Load older” at the bottom." : " (the full history)."}`
+                : ""}
+        </p>
         <table className="w-full text-sm bg-white border border-[#E5E7EB]" data-testid="wh-moves">
             <thead><tr className="text-left text-[#4B5563]"><th className="p-2">When</th><th>Book</th><th>Category</th><th>Reason</th><th>Who / party</th><th className="text-right">Qty</th><th className="p-2"></th></tr></thead>
             <tbody>
@@ -817,6 +846,13 @@ function MovesTab({ q = "" }) {
                 {!moves.length && <tr><td className="p-3 text-[#4B5563]" colSpan={7}>{term ? `Nothing matches “${term}”.` : "No movements yet."}</td></tr>}
             </tbody>
         </table>
+        {more && (
+            <button type="button" onClick={loadOlder} disabled={older} data-testid="wh-moves-older"
+                className="mt-3 border border-[#002B5C] text-[#002B5C] px-4 py-2 text-sm hover:bg-[#F5F7FA] disabled:opacity-50">
+                {older ? "Loading…" : `Load older (next ${MOVES_PAGE})`}
+            </button>
+        )}
+        </div>
     );
 }
 

@@ -396,9 +396,9 @@ export const adminWhDoc = (id) => api.get(`/admin/warehouse/docs/${id}`).then((r
 export const adminWhUndoDoc = (id) => api.post(`/admin/warehouse/docs/${id}/undo`).then((r) => r.data);
 export const adminWhTestCase = (id, on) =>
     api.post(`/admin/warehouse/docs/${id}/test-case`, { on }).then((r) => r.data);
-export const adminWhMovements = (bookId, q) =>
+export const adminWhMovements = (bookId, q, before) =>
     api.get("/admin/warehouse/movements", {
-        params: { ...(bookId ? { book_id: bookId } : {}), ...(q ? { q } : {}) },
+        params: { ...(bookId ? { book_id: bookId } : {}), ...(q ? { q } : {}), ...(before ? { before } : {}) },
     }).then((r) => r.data);
 export const adminWhUndoMove = (id) => api.post(`/admin/warehouse/movements/${id}/undo`).then((r) => r.data);
 export const adminWhAccuracy = (days = 30) =>
