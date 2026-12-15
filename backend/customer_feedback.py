@@ -64,7 +64,8 @@ def _blocks(rid: str) -> list:
                                      "experience with Oakbridge has been — the books, the website, delivery, anything? "
                                      "It's one tap and an optional line."},
             {"type": "button", "label": "Give feedback", "url": link(rid)},
-            {"type": "text", "text": "It goes straight to our team, not to a public review."}]
+            {"type": "text", "text": "Kind words may be shared on our website anonymously, as “Verified reader” — on the form "
+                                     "you can ask us to mention your name instead, or to keep it private."}]
 
 
 async def _send_one(u: dict, by: str, *, force: bool = False) -> str:
@@ -159,8 +160,9 @@ async def answers():
     per_user: dict = {}
     for r in rows:   # newest first: keep each customer's latest request
         per_user.setdefault(r["user_id"], {"asked_at": r["sent_at"], "rating": r.get("rating")})
-    answered = [{k: r.get(k) for k in ("id", "user_id", "name", "email", "rating", "comment", "answered_at", "sent_at",
-                                       "publish_ok", "published", "quote")}
+    answered = [{**{k: r.get(k) for k in ("id", "user_id", "name", "email", "rating", "comment", "answered_at", "sent_at",
+                                          "published", "quote", "permission_asked_at")},
+                 "share": core.share_choice(r), "can_ask": core.can_ask_permission(r) is None}
                 for r in rows if r.get("rating")]
     answered.sort(key=lambda r: r.get("answered_at") or "", reverse=True)
     return {"stats": core.stats(rows), "answers": answered[:300], "by_user": per_user}
@@ -171,7 +173,10 @@ class AnswerBody(BaseModel):
     t: str
     rating: int
     comment: str = ""
-    publish_ok: bool = False   # "You may show my comment and first name on the website"
+    # "May we share your words on our website?" named | anonymous | private —
+    # required for 4–5★ with a comment (the only answers ever shown).
+    share: Optional[str] = None
+    publish_ok: bool = False   # the old tick box (pages loaded before Dec 2026's change): True = "named"
 
 
 async def _request(rid: str, t: str) -> dict:
@@ -187,7 +192,7 @@ async def _request(rid: str, t: str) -> dict:
 async def view(rid: str, t: str = ""):
     r = await _request(rid, t)
     return {"first_name": core.first_name(r.get("name", "")), "rating": r.get("rating"), "comment": r.get("comment") or "",
-            "publish_ok": bool(r.get("publish_ok")),
+            "share": core.share_choice(r), "short_name": core.display_name(r.get("name", "")),
             "answered": bool(r.get("answered_at")), "can_edit": core.can_edit(r.get("first_answered_at"), _now())}
 
 
@@ -200,12 +205,83 @@ async def answer(rid: str, body: AnswerBody):
     now = _now().isoformat()
     if not core.can_edit(r.get("first_answered_at"), _now()):
         raise HTTPException(status_code=409, detail="Thanks — this feedback was already received.")
+    comment = core.clean_comment(body.comment)
+    # The current form always sends a choice (anonymous is pre-selected — store
+    # policy from 15 Dec 2026: 4–5★ comments are shared anonymously unless the
+    # customer picks "mention me" or "keep private"). A page opened before that
+    # change only knew the old opt-in tick box, whose page said "isn't
+    # published" — so no tick there means private, never anonymous.
+    share = body.share if body.share in core.SHARE_CHOICES else ("named" if body.publish_ok else "private")
+    if not core.needs_share_choice(rating, comment):
+        share = "private"   # 1–3★ or no comment: never shown
     # Any change by the customer takes it off the website until re-approved.
-    await db.feedback_requests.update_one({"id": rid}, {"$set": {"rating": rating, "comment": core.clean_comment(body.comment),
-                                                                 "publish_ok": bool(body.publish_ok) and rating >= core.PUBLISH_MIN_RATING,
+    await db.feedback_requests.update_one({"id": rid}, {"$set": {"rating": rating, "comment": comment,
+                                                                 "publish_choice": share, "publish_ok": share in ("named", "anonymous"),
                                                                  "published": False,
                                                                  "answered_at": now,
                                                                  "first_answered_at": r.get("first_answered_at") or now}})
+    return {"ok": True}
+
+
+class ShareBody(BaseModel):
+    t: str
+    share: str
+
+
+@public_router.post("/{rid}/share")
+async def share(rid: str, body: ShareBody):
+    """The answer to "May we share your words?" — from the permission email, or
+    later. Allowed after the 30-day edit window: it's consent, not the answer.
+    Any change takes the quote off the website until it is approved again."""
+    r = await _request(rid, body.t)
+    if body.share not in core.SHARE_CHOICES:
+        raise HTTPException(status_code=400, detail="Choose one of the options.")
+    if not core.needs_share_choice(r.get("rating"), r.get("comment") or "") and body.share != "private":
+        raise HTTPException(status_code=400, detail="Only 4–5 star feedback with a comment is shared.")
+    await db.feedback_requests.update_one({"id": rid}, {"$set": {"publish_choice": body.share, "publish_ok": body.share != "private",
+                                                                 "published": False, "share_answered_at": _now().isoformat()}})
+    return {"ok": True}
+
+
+def _permission_blocks(rid: str, r: dict) -> list:
+    quote = core.clean_quote(None, r.get("comment"))
+    quote = quote if len(quote) <= 280 else quote[:277].rstrip() + "…"
+    return [{"type": "heading", "text": "May we share your words, {{first_name|there}}?"},
+            {"type": "text", "text": "Thank you for your kind feedback. Other readers would find it helpful — may we show it on "
+                                     "the Oakbridge website?"},
+            {"type": "text", "text": f"“{quote}”"},
+            {"type": "button", "label": "Choose how it's shown", "url": link(rid) + "&ask=share"},
+            {"type": "text", "text": f"You can have it shown as “{core.display_name(r.get('name', ''))}”, anonymously as "
+                                     f"“{core.ANON_NAME}”, or kept private. If you'd rather not, ignore this email — nothing is "
+                                     "shared without your yes, and we won't ask again."}]
+
+
+@admin_router.post("/{rid}/ask-permission")
+async def ask_permission(rid: str, user: dict = Depends(require_admin)):
+    """One email asking a customer whether their 4–5★ comment may go on the
+    website. Once per answer, never a reminder."""
+    import growth
+    import marketing as mk
+    r = await db.feedback_requests.find_one({"id": rid}, {"_id": 0})
+    if not r:
+        raise HTTPException(status_code=404, detail="Feedback not found.")
+    why = core.can_ask_permission(r)
+    if why:
+        raise HTTPException(status_code=400, detail=why)
+    c = await mk.upsert_contact(r.get("email", ""), name=r.get("name", ""), source="account")
+    c = await db.mk_contacts.find_one({"id": (c or {}).get("id")}, {"_id": 0}) if c else None
+    if not growth._mailable(c, need_consent=False):
+        raise HTTPException(status_code=400, detail="This customer unsubscribed or their email bounced.")
+    claim = await db.feedback_requests.update_one({"id": rid, "permission_asked_at": {"$in": [None, ""]}},
+                                                  {"$set": {"permission_asked_at": _now().isoformat(), "permission_asked_by": user.get("email", "")}})
+    if not claim.modified_count:
+        raise HTTPException(status_code=409, detail="Already asked.")
+    ok = await growth._send_auto("feedback_permission", c, {}, growth.AUTO_CAMPAIGNS["feedback_permission"]["subject"],
+                                 _permission_blocks(rid, r))
+    if not ok:
+        await db.feedback_requests.update_one({"id": rid}, {"$set": {"permission_asked_at": None}})
+        raise HTTPException(status_code=502, detail="Couldn't send the email — try again.")
+    await audit_log(db, "CUSTOMER_FEEDBACK_PERMISSION_ASKED", email=user.get("email", ""), role=user.get("role", ""), meta={"id": rid})
     return {"ok": True}
 
 
@@ -227,7 +303,7 @@ async def publish(rid: str, body: PublishBody, user: dict = Depends(require_admi
         quote = core.clean_quote(body.quote, r.get("comment"))
         if not quote:
             raise HTTPException(status_code=400, detail="The quote is empty.")
-        upd = {"published": True, "quote": quote, "display_name": core.display_name(r.get("name", "")),
+        upd = {"published": True, "quote": quote, "display_name": core.display_name(r.get("name", ""), core.share_choice(r)),
                "published_at": _now().isoformat(), "published_by": user.get("email", ""),
                "book_ids": await _bought(r)}
     else:

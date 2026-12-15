@@ -90,12 +90,35 @@ PUBLISH_MIN_RATING = 4
 QUOTE_MAX = 300
 
 
-def display_name(name: str) -> str:
-    """'Asha Rao' -> 'Asha R.'; never the full surname or the email."""
+# "May we share your words on our website?" (Dec 2026). Asked as a clear
+# choice — a tick box under the comment was easy to miss — and only for 4–5★
+# with a comment, the only answers ever shown.
+SHARE_CHOICES = ("named", "anonymous", "private")
+ANON_NAME = "Verified reader"
+
+
+def share_choice(r: dict) -> Optional[str]:
+    """named | anonymous | private | None (never asked). Answers from before the
+    choice existed carry only publish_ok=True, which meant "named"."""
+    c = r.get("publish_choice")
+    if c in SHARE_CHOICES:
+        return c
+    return "named" if r.get("publish_ok") else None
+
+
+def needs_share_choice(rating, comment: str) -> bool:
+    return isinstance(rating, int) and rating >= PUBLISH_MIN_RATING and bool((comment or "").strip())
+
+
+def display_name(name: str, choice: str = "named") -> str:
+    """'Asha Rao' -> 'Asha R.'; anonymous -> 'Verified reader'. Never the full
+    surname or the email."""
+    if choice == "anonymous":
+        return ANON_NAME
     parts = [p for p in (name or "").strip().split() if p]
     if not parts:
         return "An Oakbridge reader"
-    first = parts[0][:30]
+    first = parts[0][:30].capitalize() if parts[0].isupper() else parts[0][:30]
     return f"{first} {parts[-1][0].upper()}." if len(parts) > 1 else first
 
 
@@ -103,10 +126,24 @@ def can_publish(r: dict) -> Optional[str]:
     """None if this answer may go on the website, else why not."""
     if not isinstance(r.get("rating"), int) or r["rating"] < PUBLISH_MIN_RATING:
         return "Only 4 and 5 star feedback can be shown."
-    if not r.get("publish_ok"):
-        return "The customer didn't agree to their comment being shown."
     if not (r.get("comment") or "").strip():
         return "There's no comment to show."
+    c = share_choice(r)
+    if c is None:
+        return "The customer hasn't said whether we may share it — use “Ask permission to quote”."
+    if c == "private":
+        return "The customer asked us to keep it private."
+    return None
+
+
+def can_ask_permission(r: dict) -> Optional[str]:
+    """None if we may email this customer once to ask about sharing."""
+    if not needs_share_choice(r.get("rating"), r.get("comment") or ""):
+        return "Only 4–5★ feedback with a comment can be shared."
+    if share_choice(r) is not None:
+        return "The customer has already chosen."
+    if r.get("permission_asked_at"):
+        return "Already asked once — we don't remind."
     return None
 
 

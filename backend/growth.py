@@ -51,6 +51,10 @@ AUTO_CAMPAIGNS = {
     # through the same tracked sender, so it shows in Campaigns like the others.
     "feedback": {"id": "auto-feedback", "name": "Automation: customer feedback",
                  "subject": "{{first_name|Hello}}, how are we doing?"},
+    # "May we share your words on our website?" — one email per 4–5★ answer, sent
+    # by hand from the Customer feedback panel (customer_feedback.ask_permission).
+    "feedback_permission": {"id": "auto-feedback-permission", "name": "Automation: permission to quote feedback",
+                            "subject": "{{first_name|Hello}}, may we share your kind words?"},
 }
 
 public_router = APIRouter(prefix="/api", tags=["growth-public"])

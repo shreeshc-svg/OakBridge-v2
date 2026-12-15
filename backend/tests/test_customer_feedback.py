@@ -89,7 +89,8 @@ _mod("extensions", db=db, require_admin=None)
 _mod("rbac", is_superadmin=lambda r: r == "superadmin")
 _mod("marketing", upsert_contact=_upsert_contact)
 _mod("growth", _mailable=_mailable, _send_auto=_send_auto,
-     AUTO_CAMPAIGNS={"feedback": {"id": "auto-feedback", "subject": "{{first_name|Hello}}, how are we doing?"}})
+     AUTO_CAMPAIGNS={"feedback": {"id": "auto-feedback", "subject": "{{first_name|Hello}}, how are we doing?"},
+                     "feedback_permission": {"id": "auto-feedback-permission", "subject": "may we share?"}})
 os.environ["JWT_SECRET"] = "test-secret"
 os.environ["SITE_URL"] = "https://www.oakbridge.in"
 import customer_feedback_core as core  # noqa: E402
@@ -188,7 +189,7 @@ async def main():
         await cf.publish(rid, cf.PublishBody(on=True), user=ADM)
         check(False, "no consent refused")
     except HTTPException as e:
-        check(e.status_code == 400 and "didn't agree" in e.detail, "can't publish without the customer's consent")
+        check(e.status_code == 400 and "private" in e.detail, "can't publish without the customer's consent (old page, no tick = private)")
     w = await cf.wall()
     check(w["items"] == [], "nothing on the website until an admin approves")
     r = await cf.publish("w1", cf.PublishBody(on=True, quote="Great books"), user=ADM)
@@ -225,13 +226,54 @@ async def main():
     check(w["scope"] == "book" and "book_ids" not in d, "approved before book links: worked out on read, nothing written (cached handler stays read-only)")
     check(len((await cf.wall())["items"]) == 1, "homepage: every approved answer")
 
+    print("-- sharing choice (anonymous by default, mention optional) --")
+    check(core.display_name("NIVAS GOPAL SALIAN") == "Nivas S." and core.display_name("Asha Rao", "anonymous") == "Verified reader",
+          "names: 'Nivas S.' (not shouting caps) / anonymous 'Verified reader'")
+    await db.feedback_requests.insert_one({"id": "w3", "user_id": "u1", "name": "Ravi Kumar", "email": "u1@x.in", "sent_at": "2026-12-03T00:00:00+00:00"})
+    t3 = core.token("test-secret", "w3")
+    await cf.answer("w3", cf.AnswerBody(t=t3, rating=5, comment="Lovely", share="anonymous"))
+    r = await cf.publish("w3", cf.PublishBody(on=True), user=ADM)
+    check(r["display_name"] == "Verified reader", "anonymous choice -> shown as 'Verified reader'")
+    await cf.answer("w3", cf.AnswerBody(t=t3, rating=2, comment="Bad", share="named"))
+    d = await db.feedback_requests.find_one({"id": "w3"}, {"_id": 0})
+    check(d["publish_choice"] == "private" and not d["published"], "1–3★ is always private, whatever was sent")
+
+    print("-- permission email (answered before the question existed) --")
+    await db.feedback_requests.insert_one({"id": "w4", "user_id": "u0", "name": "NIVAS GOPAL SALIAN", "email": "u0@x.in",
+                                           "sent_at": "2026-12-04T00:00:00+00:00", "rating": 5, "comment": "Emotional yet inspiring",
+                                           "answered_at": "2026-12-15T00:00:00+00:00", "first_answered_at": "2026-12-15T00:00:00+00:00"})
+    a4 = next(x for x in (await cf.answers())["answers"] if x["id"] == "w4")
+    check(a4["share"] is None and a4["can_ask"] is True, "no choice yet -> admin may ask")
+    n = len(SENT)
+    await cf.ask_permission("w4", user=ADM)
+    m = SENT[-1]
+    check(len(SENT) == n + 1 and m["kind"] == "feedback_permission" and "Nivas S." in str(m["blocks"]) and "&ask=share" in str(m["blocks"]),
+          "one email: quotes their words, offers 'Nivas S.' / anonymous / private")
+    try:
+        await cf.ask_permission("w4", user=ADM)
+        check(False, "asked twice")
+    except HTTPException as e:
+        check(e.status_code == 400 and "Already asked" in e.detail, "never asked twice")
+    t4 = core.token("test-secret", "w4")
+    try:
+        await cf.share("w4", cf.ShareBody(t=t4, share="everyone"))
+        check(False, "bad choice")
+    except HTTPException as e:
+        check(e.status_code == 400, "unknown choice refused")
+    await cf.share("w4", cf.ShareBody(t=t4, share="named"))
+    r = await cf.publish("w4", cf.PublishBody(on=True), user=ADM)
+    check(r["display_name"] == "Nivas S.", "after his yes (even past the 30-day edit window) -> 'Show on website' works")
+    await cf.share("w4", cf.ShareBody(t=t4, share="private"))
+    d = await db.feedback_requests.find_one({"id": "w4"}, {"_id": 0})
+    check(d["published"] is False and d["publish_choice"] == "private", "changing his mind takes it straight off")
+
     import cache as _cache
     check(_cache.cache_ttl("/api/reader-feedback") and _cache.should_bump("POST", "/api/feedback/abc", 200),
           "carousel cached briefly; a customer's change clears the cache")
 
     print("-- admin answers --")
     a = await cf.answers()
-    check(a["stats"]["answered"] == 3 and any(x["comment"] == "Changed my mind: great" for x in a["answers"]), "answers + score")
+    check(a["stats"]["answered"] == 5 and any(x["comment"] == "Changed my mind: great" for x in a["answers"]), "answers + score")
     check(a["by_user"]["u0"]["asked_at"] and "u3" not in a["by_user"], "per-customer status for the rows")
     check("feedback_ask" in _handlers, "background job registered")
     src = open(os.path.join(os.path.dirname(HERE), "customer_feedback.py"), encoding="utf-8").read()
