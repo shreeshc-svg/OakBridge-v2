@@ -946,19 +946,17 @@ body:has(.hx-top .hx-hero:is(:not(.hx-light), .is-art)) .hdr:not(.is-solid):not(
     .asterisk-launcher::before { opacity: .5; transform: scale(1.12); }  /* a still halo instead of motion */
 }
 
-/* Asterisk as an AI agent (Dec 2026, ChatWidget.jsx): the "Ask AI" label slides
- * in beside the launcher; the panel rises in; "thinking…" shimmers. Transform
+/* Asterisk as an AI agent (Dec 2026, ChatWidget.jsx): the panel rises in;
+ * "thinking…" shimmers. Transform
  * and opacity only (cheap — the tap-speed fix stays intact); all still for
  * reduced motion. */
-.asterisk-label { animation: asterisk-label-in .45s ease-out both; }
-@keyframes asterisk-label-in { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
 .asterisk-panel { animation: asterisk-panel-in .22s ease-out both; transform-origin: bottom right; }
 @keyframes asterisk-panel-in { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
 .asterisk-thinking { background-image: linear-gradient(100deg, #fff 30%, #FFF4DE 50%, #fff 70%); background-size: 220% 100%;
     animation: asterisk-shimmer 1.4s linear infinite; }
 @keyframes asterisk-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 @media (prefers-reduced-motion: reduce) {
-    .asterisk-label, .asterisk-panel, .asterisk-thinking { animation: none !important; }
+    .asterisk-panel, .asterisk-thinking { animation: none !important; }
 }
 
 /* "NEW" chip on the Print on Demand button (BookDetail.jsx): a soft pulse a

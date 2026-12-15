@@ -269,23 +269,9 @@ export default function ChatWidget() {
         ? <div ref={panelRef} data-testid="chat-sheet" className="fixed inset-0 z-[60] bg-[#F5F7FA]">{panel}</div>
         : panel);
 
-    // "Ask AI" label beside the launcher (desktop) until the chat has been
-    // opened once. After mount only: it depends on this browser's storage, and
-    // the prerendered HTML must match the first client render (#418).
-    const [label, setLabel] = useState(false);
-    useEffect(() => {
-        if (isPrerender()) return undefined;
-        let seen = false;
-        try { seen = localStorage.getItem("asterisk_opened") === "1"; } catch { /* private mode */ }
-        if (seen) return undefined;
-        const t = setTimeout(() => setLabel(true), 2500);
-        return () => clearTimeout(t);
-    }, []);
-    useEffect(() => {
-        if (!open) return;
-        setLabel(false);
-        try { localStorage.setItem("asterisk_opened", "1"); } catch { /* private mode */ }
-    }, [open]);
+    // (Dec 2026) The "Ask AI" label that slid in beside the launcher is gone: it
+    // covered the homepage hero's "next" arrow. The launcher's "AI" badge and the
+    // header's Ask AI button say it instead.
     const nudgeRef = useRef(null);
 
     // The page-aware nudge: once per visit, after the page has settled.
@@ -497,14 +483,6 @@ export default function ChatWidget() {
                     {/* little pointer toward the launcher (to the right) */}
                     <span className="absolute bottom-5 -right-[7px] w-3 h-3 bg-white border-r border-t border-[#E5E7EB] rotate-45" />
                 </div>
-            )}
-
-            {/* "Ask AI" label (desktop, until first opened) — not while the nudge card sits there. */}
-            {label && !open && !nudge && !yieldBtn && (
-                <button type="button" onClick={() => setOpen(true)} data-testid="chat-launcher-label"
-                    className="asterisk-label hidden md:inline-flex fixed z-50 bottom-[1.85rem] right-[5.4rem] items-center gap-1.5 bg-white border border-[#E5E7EB] shadow-md rounded-full pl-3 pr-3.5 py-1.5 text-sm text-[#002B5C] hover:border-[#F59E0B]">
-                    <Sparkles size={14} className="text-[#F59E0B]" aria-hidden="true" /> Ask AI
-                </button>
             )}
 
             {/* Launcher */}

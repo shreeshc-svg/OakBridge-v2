@@ -234,19 +234,24 @@ export default function Header() {
                     </nav>
 
                     <div className="flex items-center gap-2 flex-shrink-0">
-                        <SearchBox className="hidden md:block w-36 lg:w-40 xl:w-52" />
-                        {/* Ask AI (Dec 2026): opens Asterisk, our in-house AI agent. A pill with
-                            its name from xl; just the sparkle in the tighter lg header, so the
-                            full nav still fits at 1024–1279px. */}
+                        {/* Narrower search on laptops so the row fits (see Ask AI below). */}
+                        <SearchBox className="hidden md:block w-36 lg:w-32 xl:w-44 2xl:w-52" />
+                        {/* Ask AI (Dec 2026): opens Asterisk, our in-house AI agent.
+                            Just the ✨ round button below 1536px, the "Ask AI" pill from 2xl.
+                            It had the pill from 1280px, and on laptops (≈1024–1365px) the row
+                            — logo, eight tabs, search, Ask AI, ♡, bag, account — came out wider
+                            than the window: the account icon went off the edge and the whole
+                            page scrolled sideways (seen live 16 Dec 2026). */}
                         <button
                             type="button"
                             onClick={() => openAsterisk(undefined, "header")}
                             data-testid="header-ask-ai"
                             aria-label="Ask AI — open Asterisk, Oakbridge's AI agent"
-                            className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-[#002B5C] text-white p-2 xl:pl-3 xl:pr-3.5 xl:py-1.5 text-sm font-medium hover:bg-[#0B4A8B] transition-colors"
+                            title="Ask AI"
+                            className="hidden md:inline-flex flex-none items-center gap-1.5 rounded-full bg-[#002B5C] text-white p-2 2xl:pl-3 2xl:pr-3.5 2xl:py-1.5 text-sm font-medium hover:bg-[#0B4A8B] transition-colors"
                         >
                             <Sparkles size={15} strokeWidth={1.75} className="text-[#F59E0B]" aria-hidden="true" />
-                            <span className="hidden xl:inline">Ask AI</span>
+                            <span className="hidden 2xl:inline">Ask AI</span>
                         </button>
                         <Link
                             to="/wishlist"
