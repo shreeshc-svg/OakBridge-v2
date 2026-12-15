@@ -18,7 +18,7 @@ import {
     Navigation,
     Briefcase,
     Clapperboard,
-    Tablet, ShieldAlert, Warehouse, MessageCircle, Megaphone, MailCheck, Globe, Library, Heart, Star, ListChecks, Images } from "lucide-react";
+    Tablet, ShieldAlert, Warehouse, MessageCircle, Megaphone, MailCheck, Globe, Library, Heart, Star, ListChecks, Images, Sparkles } from "lucide-react";
 
 /**
  * The admin sidebar, in default order — the single source of truth.
@@ -70,9 +70,9 @@ export const ADMIN_NAV = [
     { to: "/admin/waitlists", label: "Waitlists", icon: Inbox },
     { to: "/admin/users", label: "Users", icon: Users },
     { to: "/admin/spam", label: "Spam", icon: ShieldAlert },
-    // Customers' conversations with Asterisk (chat_log.py): "asterisk-chats" section —
-    // super admins and people granted it only.
-    { to: "/admin/asterisk-chats", label: "Asterisk chats", icon: MessageCircle },
+    // Asterisk AI (chat_log.py + chat_insights.py): customers' conversations and the
+    // Insights tab. "asterisk-chats" section — super admins and people granted it.
+    { to: "/admin/asterisk-chats", label: "Asterisk AI", icon: Sparkles },
     { to: "/admin/audit", label: "Audit Logs", icon: ScrollText },
     { to: "/admin/legal", label: "Legal", icon: Scale },
     { to: "/admin/settings", label: "Settings", icon: Settings },
@@ -110,13 +110,15 @@ export const applyNavOrder = (savedOrder) => {
  * The saved order (admin_nav_order, super admins only) still applies — it
  * orders the links INSIDE each group; the groups themselves keep this order.
  */
-export const NAV_TOP = ["/admin", "/admin/users"];
+// Asterisk AI sits on top too (Dec 2026): "a separate section for our AI
+// chats, not hidden" — it was the last link inside the collapsed Inbox group.
+export const NAV_TOP = ["/admin", "/admin/users", "/admin/asterisk-chats"];
 export const NAV_GROUPS = [
     { key: "orders", label: "Orders & Stock", icon: ShoppingBag, items: ["/admin/orders", "/admin/inventory", "/admin/warehouse"] },
     { key: "catalogue", label: "Catalogue", icon: Library, items: ["/admin/books", "/admin/books/reviews", "/admin/ebooks", "/admin/packs", "/admin/hampers", "/admin/authors"] },
     { key: "marketing", label: "Marketing", icon: Megaphone, items: ["/admin/marketing", "/admin/marketing/emails", "/admin/marketing/wishlists", "/admin/whatsapp", "/admin/coupons", "/admin/waitlists"] },
     { key: "website", label: "Website", icon: Globe, items: ["/admin/pages", "/admin/pages/reading-lists", "/admin/pages/catalogues", "/admin/pages/event-highlights", "/admin/page-bookstore", "/admin/page-book", "/admin/navigation", "/admin/media", "/admin/media-gallery", "/admin/careers", "/admin/legal"] },
-    { key: "inbox", label: "Inbox", icon: Inbox, items: ["/admin/messages", "/admin/submissions", "/admin/spam", "/admin/asterisk-chats"] },
+    { key: "inbox", label: "Inbox", icon: Inbox, items: ["/admin/messages", "/admin/submissions", "/admin/spam"] },
     { key: "admin", label: "Admin", icon: Settings, items: ["/admin/audit", "/admin/settings"] },
 ];
 

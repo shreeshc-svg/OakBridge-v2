@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Link2Off, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
 import { api, formatApiError } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
@@ -31,7 +32,11 @@ export default function AdminAsteriskChats() {
     const [page, setPage] = useState(1);
     const [d, setD] = useState(null);
     const [open, setOpen] = useState(null);
-    const [tab, setTab] = useState("chats");   // chats | insights (chat_insights.py)
+    // chats | insights (chat_insights.py) — in the URL, so /admin/asterisk-chats?tab=insights
+    // can be bookmarked and the back button returns to the same tab.
+    const [params, setParams] = useSearchParams();
+    const tab = params.get("tab") === "insights" ? "insights" : "chats";
+    const setTab = (k) => setParams(k === "insights" ? { tab: "insights" } : {}, { replace: true });
     useEffect(() => { api.get("/admin/asterisk-chats/stats", { params: { days: 30 } }).then((r) => setStats(r.data)).catch(() => {}); }, []);
     const load = useCallback(() => {
         api.get("/admin/asterisk-chats", { params: { flag: flag || undefined, q: q.trim() || undefined, page } })
@@ -45,8 +50,9 @@ export default function AdminAsteriskChats() {
     return (
         <div className="space-y-6" data-testid="admin-asterisk-chats">
             <div>
-                <h1 className="font-serif text-3xl text-[#002B5C]">Asterisk chats</h1>
-                <p className="text-sm text-[#4B5563] mt-1">What customers ask our AI assistant. Contact details are masked; conversations are deleted automatically one year after the last message.</p>
+                <div className="font-mono text-[10px] uppercase tracking-widest text-[#B45309]">✳ Our in-house AI agent</div>
+                <h1 className="font-serif text-3xl text-[#002B5C] mt-1">Asterisk AI</h1>
+                <p className="text-sm text-[#4B5563] mt-1">What customers ask Asterisk, and where it helps or fails them. Contact details are masked; conversations are deleted automatically one year after the last message.</p>
             </div>
             <div className="flex gap-1 border-b border-[#E5E7EB]">
                 {[["chats", "Conversations"], ["insights", "Insights"]].map(([k, l]) => (

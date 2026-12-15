@@ -4,7 +4,7 @@ import { Link2Off, Lightbulb, RefreshCw } from "lucide-react";
 import { api, formatApiError } from "../../lib/api";
 
 /*
- * Admin → Inbox → Asterisk chats → Insights (Dec 2026; backend/chat_insights.py).
+ * Admin → Asterisk AI → Insights (Dec 2026; backend/chat_insights.py).
  *
  * Where Asterisk fails customers and what to fix. Every number here is
  * COUNTED on the server: link health from the answers themselves, outcomes

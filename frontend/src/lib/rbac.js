@@ -62,7 +62,7 @@ export const SECTION_LABELS = {
     submissions: "Submissions",
     waitlists: "Waitlists",
     spam: "Spam",
-    "asterisk-chats": "Asterisk chats",
+    "asterisk-chats": "Asterisk AI",
     audit: "Audit Logs",
     users: "Users",
     legal: "Legal",

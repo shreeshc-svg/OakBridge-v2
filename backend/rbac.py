@@ -86,7 +86,7 @@ SECTION_LABELS: dict[str, str] = {
     "submissions": "Submissions",
     "waitlists": "Waitlists",
     "spam": "Spam",
-    "asterisk-chats": "Asterisk chats",
+    "asterisk-chats": "Asterisk AI",
     "audit": "Audit Logs",
     "users": "Users",
     "legal": "Legal",

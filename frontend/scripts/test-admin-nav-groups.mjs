@@ -19,7 +19,7 @@ const placed = [...top, ...groups.flatMap((g) => g.items)];
 check(all.length === 34 && groups.length === 6, `34 sections, 6 groups (${all.length}, ${groups.length})`);
 check(all.every((to) => placed.filter((p) => p === to).length === 1), "every section is in exactly one place");
 check(placed.every((p) => all.includes(p)), "no group names a section that doesn't exist");
-check(JSON.stringify(top) === JSON.stringify(["/admin", "/admin/users"]), "Dashboard and Users stay on top");
+check(JSON.stringify(top) === JSON.stringify(["/admin", "/admin/users", "/admin/asterisk-chats"]), "Dashboard, Users and Asterisk AI stay on top");
 check(JSON.stringify(groups.map((g) => g.label)) === JSON.stringify(["Orders & Stock", "Catalogue", "Marketing", "Website", "Inbox", "Admin"]), "the agreed groups, in order");
 check(groups.find((g) => g.key === "marketing").items.includes("/admin/coupons") && groups.find((g) => g.key === "marketing").items.includes("/admin/waitlists"), "coupons and waitlists under Marketing");
 const lay = readFileSync(join(SRC, "pages/admin/AdminLayout.jsx"), "utf8");
