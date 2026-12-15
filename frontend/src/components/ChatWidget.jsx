@@ -169,6 +169,66 @@ export default function ChatWidget() {
     const inputRef = useRef(null);
     const panelRef = useRef(null);
     const launcherRef = useRef(null);
+    /*
+     * Fitting the VISIBLE screen on every device (Dec 2026).
+     *
+     * The chat used to be one floating box pinned to the bottom of the layout
+     * viewport. iOS / iPadOS Safari — and Chrome on Android since 2022 — don't
+     * shrink the layout viewport when the on-screen keyboard opens, so the
+     * typing box went under the keyboard and the header rode up over the page
+     * (seen live on an iPhone, 16 Dec 2026). window.visualViewport is the part
+     * of the page actually on screen; everything below follows it while the
+     * keyboard, a split-screen or a rotation changes it.
+     *
+     *   sheet  phones, and any screen under 520 px tall (a phone on its side):
+     *          full screen, exactly the visible height.
+     *   card   tablets and desktops: the floating card, lifted above the
+     *          keyboard when there is one and never taller than what's visible.
+     */
+    const [vv, setVv] = useState(null);   // {sheet, h, top, kb, lift} while open; null when closed
+    useEffect(() => {
+        if (!open || typeof window === "undefined") return undefined;
+        const v = window.visualViewport;
+        const update = () => {
+            const full = window.innerHeight;
+            const h = v ? v.height : full;
+            const top = v ? v.offsetTop : 0;
+            const sheet = window.matchMedia("(max-width: 767px), (max-height: 520px)").matches;
+            // How much of the layout viewport's bottom is hidden (keyboard, toolbar).
+            const lift = Math.max(0, Math.round(full - (top + h)));
+            setVv({ sheet, h: Math.round(h), top: Math.round(top), kb: lift > 80 || h < full * 0.8, lift });
+        };
+        update();
+        v?.addEventListener("resize", update);
+        v?.addEventListener("scroll", update);
+        window.addEventListener("resize", update);
+        window.addEventListener("orientationchange", update);
+        // On a full-screen sheet the page behind mustn't scroll (iOS scrolls it
+        // to "make room" for the keyboard).
+        const prev = document.body.style.overflow;
+        const lock = window.matchMedia("(max-width: 767px), (max-height: 520px)").matches;
+        if (lock) document.body.style.overflow = "hidden";
+        return () => {
+            v?.removeEventListener("resize", update);
+            v?.removeEventListener("scroll", update);
+            window.removeEventListener("resize", update);
+            window.removeEventListener("orientationchange", update);
+            if (lock) document.body.style.overflow = prev;
+            setVv(null);
+        };
+    }, [open]);
+    // Card (tablet / desktop): 6rem above the bottom edge of what's visible,
+    // no taller than the visible height minus room for the header bar.
+    const cardStyle = vv && !vv.sheet
+        ? { bottom: vv.lift + 96, maxHeight: Math.min(600, Math.max(260, vv.h - 120)) }
+        : undefined;
+
+    // Keyboard up / down, rotation: keep the latest message in view.
+    const vvH = vv?.h;
+    useEffect(() => {
+        if (vvH) endRef.current?.scrollIntoView({ block: "end" });
+    }, [vvH]);
+
     // "Ask AI" label beside the launcher (desktop) until the chat has been
     // opened once. After mount only: it depends on this browser's storage, and
     // the prerendered HTML must match the first client render (#418).
@@ -423,7 +483,12 @@ export default function ChatWidget() {
                     data-testid="chat-panel"
                     role="dialog"
                     aria-label="Asterisk, Oakbridge's AI agent"
-                    className="asterisk-panel fixed z-50 bottom-above-tray-2 right-5 md:bottom-24 w-[92vw] max-w-[390px] h-[72vh] max-h-[600px] bg-white border border-[#E5E7EB] shadow-2xl rounded-2xl flex flex-col overflow-hidden"
+                    // Phone: full-screen sheet on the visible viewport (see vv above).
+                    // Desktop: the floating card above the launcher.
+                    style={vv?.sheet ? { top: vv.top, height: vv.h } : cardStyle}
+                    className={`asterisk-panel fixed z-[60] bg-white flex flex-col overflow-hidden ${vv?.sheet
+                        ? "inset-x-0 w-full"
+                        : "bottom-above-tray-2 right-5 md:bottom-24 w-[92vw] max-w-[390px] h-[72vh] max-h-[600px] border border-[#E5E7EB] shadow-2xl rounded-2xl"}`}
                 >
                     <div className="bg-[#002B5C] text-white px-4 pt-4 pb-3.5">
                         <div className="flex items-center gap-3">
@@ -442,9 +507,11 @@ export default function ChatWidget() {
                                 <X size={18} strokeWidth={1.75} />
                             </button>
                         </div>
-                        <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+                        {/* One scrolling row (never wraps into a tall header), and hidden on a
+                            phone while the keyboard is up — the conversation needs the room. */}
+                        <div className={`mt-3 flex gap-1.5 text-[11px] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden whitespace-nowrap ${vv?.kb ? "hidden" : ""}`}>
                             {["Order status & tracking", "Book finder", "Answers 24×7"].map((c) => (
-                                <span key={c} className="inline-flex items-center gap-1 border border-white/25 rounded-full px-2 py-0.5 text-white/90">
+                                <span key={c} className="flex-none inline-flex items-center gap-1 border border-white/25 rounded-full px-2 py-0.5 text-white/90">
                                     <Sparkles size={10} className="text-[#F59E0B]" aria-hidden="true" />{c}
                                 </span>
                             ))}
@@ -552,7 +619,7 @@ export default function ChatWidget() {
                             <Send size={16} strokeWidth={1.75} />
                         </button>
                     </div>
-                    <div className="px-4 pb-2.5 text-[10px] text-[#6B7280] bg-white">
+                    <div className={`px-4 text-[10px] text-[#6B7280] bg-white ${vv?.kb ? "hidden" : "pb-2.5 [padding-bottom:max(0.625rem,env(safe-area-inset-bottom))]"}`}>
                         AI agent built in-house by Oakbridge — may be imperfect. Chats are saved to improve it (contact details masked) —{" "}
                         <Link to="/privacy" className="underline">privacy</Link>.
                     </div>
