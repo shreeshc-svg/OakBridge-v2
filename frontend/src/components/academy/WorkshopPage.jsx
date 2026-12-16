@@ -219,7 +219,8 @@ export default function WorkshopPage({ ws, preview = false }) {
                         <Eyebrow>What you get</Eyebrow>
                         <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2 mb-1.5">More than a day in the room.</h2>
                         <p className="text-[#4B5563] mb-6">Every paying participant gets these — whatever the seat price.</p>
-                        <div className="grid md:grid-cols-3 gap-4">
+                        {/* Seven by default: 2 columns on tablets, 4 on desktop (4 + 3) — 3 columns left one card alone. */}
+                        <div className={`grid md:grid-cols-2 gap-4 ${ws.benefits.length > 6 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
                             {ws.benefits.map((b, i) => (
                                 <div key={i} className={`border p-5 ${b.badge ? "border-[#16A34A] bg-[#F0FDF4]" : "border-[#E5E7EB] bg-white"}`}>
                                     {b.badge && <div className="text-[11px] font-bold tracking-wider text-[#15803D] uppercase">{b.badge}</div>}

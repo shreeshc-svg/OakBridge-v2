@@ -284,10 +284,16 @@ DEFAULT_WORKSHOP = {
         "ebooks_bundle_price": 600,
     },
     "free_ebook": {"title": "Who Controls Your Mind?", "code": ""},
+    # What every delegate gets, whatever the seat price (Dec 2026, the store's list).
+    # A badge turns the card green — kept for the two "free" items so they stand out.
     "benefits": [
-        {"title": "Full-day workshop", "text": "Sessions, case studies and Q&A with practitioners — plus a certificate of participation.", "badge": ""},
-        {"title": "eBook: Who Controls Your Mind?", "text": "On the Oakbridge eReader — your access code arrives with your booking confirmation.", "badge": "Free for everyone"},
-        {"title": "30 days of WhatsApp expert support", "text": "After the workshop, ask your questions in a private WhatsApp channel — answered by Puneet Bhasin, Dr K K Khandelwal and faculty.", "badge": "Free for everyone"},
+        {"title": "A full day with the experts", "text": "Focused sessions, real-world case studies and open Q&A with the authors and practitioners who know the DPDP Act best.", "badge": ""},
+        {"title": "Networking dinner", "text": "Wind down over dinner with fellow delegates, speakers and faculty — the conversations that carry on long after the last session.", "badge": ""},
+        {"title": "Delegate kit", "text": "Everything you need for the day, ready and waiting for you at registration.", "badge": ""},
+        {"title": "Compliance certificate", "text": "A certificate recording your DPDP compliance training — something to show your team, your clients or your employer.", "badge": ""},
+        {"title": "Printed certificate of completion", "text": "A physical certificate of completion, handed to you at the close of the workshop.", "badge": ""},
+        {"title": "30 days of expert WhatsApp support", "text": "Your private workshop WhatsApp channel stays open for 30 days — bring the questions that come up at work, and Puneet Bhasin, Dr K K Khandelwal and faculty will answer them.", "badge": "Free for every delegate"},
+        {"title": "eBook: Who Controls Your Mind?", "text": "Yours to keep on the Oakbridge eReader — the access code arrives with your booking confirmation.", "badge": "Free · worth ₹520"},
     ],
     "agenda": [
         {"time": "10:00", "title": "Welcome & the DPDP Act at a glance", "speaker": "Speaker name"},
