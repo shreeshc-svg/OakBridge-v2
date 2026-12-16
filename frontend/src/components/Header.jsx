@@ -197,7 +197,9 @@ export default function Header() {
                 data-testid="site-header"
                 className={`hdr sticky top-0 z-40 border-b border-[#002B5C]/10 bg-white md:bg-[#FFFFFF]/85 md:backdrop-blur-xl ${scrolled || mobileOpen || searchOpen ? "is-solid" : ""}`}
             >
-                <div className="flex items-center justify-between gap-4 px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 h-20">
+                {/* lg:px-10 (not 16) between 1024 and 1279px: those 48px are what let the
+                    full row fit on small laptops; from xl it lines up with the page again. */}
+                <div className="flex items-center justify-between gap-4 px-6 md:px-12 lg:px-10 xl:px-16 2xl:px-24 3xl:px-40 h-20">
                     <Link
                         to="/"
                         data-testid="brand-logo"
@@ -235,7 +237,7 @@ export default function Header() {
 
                     <div className="flex items-center gap-2 flex-shrink-0">
                         {/* Narrower search on laptops so the row fits (see Ask AI below). */}
-                        <SearchBox className="hidden md:block w-36 lg:w-32 xl:w-44 2xl:w-52" />
+                        <SearchBox className="hidden md:block w-36 lg:w-28 xl:w-44 2xl:w-52" />
                         {/* Ask AI (Dec 2026): opens Asterisk, our in-house AI agent.
                             Just the ✨ round button below 1536px, the "Ask AI" pill from 2xl.
                             It had the pill from 1280px, and on laptops (≈1024–1365px) the row
@@ -359,12 +361,18 @@ export default function Header() {
                                 )}
                             </div>
                         ) : (
+                            /* Signed out: the person icon below 1280px, "Sign in" from xl — the
+                               word was the widest thing in the row and, at 1024–1100px, pushed
+                               the header past the window edge (measured live, 16 Dec 2026). */
                             <Link
                                 to="/login"
                                 data-testid="header-login-link"
-                                className="hidden md:inline-block p-2 text-sm font-medium hover:text-[#CC0033]"
+                                aria-label="Sign in"
+                                title="Sign in"
+                                className="hidden md:inline-flex items-center p-2 text-sm font-medium hover:text-[#CC0033]"
                             >
-                                Sign in
+                                <User size={18} strokeWidth={1.5} className="xl:hidden" aria-hidden="true" />
+                                <span className="hidden xl:inline">Sign in</span>
                             </Link>
                         )}
 

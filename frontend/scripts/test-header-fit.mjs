@@ -22,8 +22,11 @@ const check = (c, l) => { console.log((c ? "ok   " : "FAIL ") + l); if (!c) fail
 
 check(/<span className="hidden 2xl:inline">Ask AI<\/span>/.test(header) && !/hidden xl:inline">Ask AI/.test(header),
     "'Ask AI' text only from 2xl (1536px); just the ✨ button on laptops");
-check(/SearchBox className="hidden md:block w-36 lg:w-32 xl:w-44 2xl:w-52"/.test(header), "search box narrower on laptops");
+check(/SearchBox className="hidden md:block w-36 lg:w-28 xl:w-44 2xl:w-52"/.test(header), "search box narrower on laptops");
 check(/px-2 xl:px-2\.5 2xl:px-3/.test(pill), "menu tabs reach full padding only at 2xl");
+check(/<span className="hidden xl:inline">Sign in<\/span>/.test(header) && /<User size=\{18\} strokeWidth=\{1\.5\} className="xl:hidden"/.test(header),
+    "signed out: person icon below 1280px, 'Sign in' text from xl (the text overflowed at 1024–1100px)");
+check(/px-6 md:px-12 lg:px-10 xl:px-16 2xl:px-24/.test(header), "header side padding trimmed at lg only");
 check(!/chat-launcher-label/.test(chat) && !/asterisk-label/.test(chat),
     "no floating 'Ask AI' label beside the launcher (it covered the hero's next arrow)");
 
