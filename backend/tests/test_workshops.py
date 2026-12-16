@@ -365,6 +365,12 @@ async def main():
     mine = next(x for x in lst if x["id"] == wid)
     check(mine["paid_bookings"] == 3 and mine["seats_paid"] == 4, "admin list: paid bookings + paid seats (the screen's first call)")
 
+    t = await ws_mod.adm_template()
+    t["benefits"].append({"title": "x"})
+    check(len(core.DEFAULT_WORKSHOP["benefits"]) == 7 and len((await ws_mod.adm_template())["benefits"]) == 7, "template endpoint: 7 benefits, a copy (the template itself can't be changed)")
+    src_w = open(os.path.join(os.path.dirname(HERE), "workshops.py")).read()
+    check(src_w.index('"/template/defaults"') < src_w.index('@admin_router.get("/{wid}")'), "template route declared before /{wid}")
+
     print("-- RBAC + wiring --")
     src = open(os.path.join(os.path.dirname(HERE), "workshops.py")).read()
     check('async def adm_publish(wid: str, body: PublishIn, user: dict = Depends(require_superadmin))' in src

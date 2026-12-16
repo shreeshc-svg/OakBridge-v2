@@ -681,6 +681,14 @@ async def adm_create(body: CreateIn, user: dict = Depends(require_admin)):
     return doc
 
 
+@admin_router.get("/template/defaults")
+async def adm_template():
+    """The template's current text, so an existing draft can pull in copy written
+    after it was created (Details → "Use template text"). Two path segments, so
+    it never collides with GET /{wid}."""
+    return copy.deepcopy(core.DEFAULT_WORKSHOP)
+
+
 @admin_router.get("/{wid}")
 async def adm_get(wid: str):
     await release_expired(wid)

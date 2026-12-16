@@ -121,6 +121,16 @@ const LISTS = {
 function Details({ wid, onSaved }) {
     const [f, setF] = useState(null);
     const [saving, setSaving] = useState(false);
+    // Copy the template's current text into this draft (not saved until "Save changes").
+    // Drafts keep the text they were created with, so template updates need this.
+    const fillFromTemplate = async (keys, label) => {
+        if (!window.confirm(`Replace "${label}" with the template text? Nothing is saved until you press Save changes.`)) return;
+        try {
+            const t = await api.get("/admin/workshops/template/defaults").then((r) => r.data);
+            setF((x) => ({ ...x, ...Object.fromEntries(keys.map((k) => [k, t[k]])) }));
+            toast.success(`"${label}" filled from the template — review, then Save changes.`);
+        } catch (e) { toast.error(formatApiError(e)); }
+    };
     useEffect(() => { api.get(`/admin/workshops/${wid}`).then((r) => setF(r.data)).catch((e) => toast.error(formatApiError(e))); }, [wid]);
     if (!f) return <p className="text-sm text-[#4B5563]">Loading…</p>;
     const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
@@ -163,7 +173,7 @@ function Details({ wid, onSaved }) {
                     {T("hold_minutes", "Seat hold while paying (minutes)", { type: "number" })}
                 </div>
             </Card>
-            <Card title={LISTS.tiers.title} note={LISTS.tiers.note}>
+            <Card title={LISTS.tiers.title} note={LISTS.tiers.note} onTemplate={() => fillFromTemplate(["tiers", "max_per_booking"], "Seat types")}>
                 <ListEditor spec={LISTS.tiers} rows={f.tiers || []} onChange={(v) => set("tiers", v)} blank={{ name: "", key: "", price: 0, price2: 0, price3: 0, start: "", end: "", blurb: "" }} />
             </Card>
             <Card title="Add-ons" note="An eBook can only be bought with its print book. A bundle price applies when ALL items of that kind are chosen; leave it empty for none. Print books: no GST.">
@@ -198,11 +208,11 @@ function Details({ wid, onSaved }) {
                 </div>
             </Card>
             {["benefits", "agenda", "trainers", "faqs"].map((k) => (
-                <Card key={k} title={LISTS[k].title}>
+                <Card key={k} title={LISTS[k].title} onTemplate={() => fillFromTemplate([k], LISTS[k].title)}>
                     <ListEditor spec={LISTS[k]} rows={f[k] || []} onChange={(v) => set(k, v)} blank={Object.fromEntries(LISTS[k].fields.map(([fk]) => [fk, ""]))} />
                 </Card>
             ))}
-            <Card title="Terms & consent">
+            <Card title="Terms & consent" onTemplate={() => fillFromTemplate(["terms", "consent_text"], "Terms & consent")}>
                 <div className="grid gap-3">
                     {T("terms", "Terms & Conditions (shown in the FAQ section)", { area: true, rows: 5 })}
                     {T("consent_text", "Tick-box text before paying (stored with each booking)", { area: true, rows: 2 })}
@@ -215,10 +225,13 @@ function Details({ wid, onSaved }) {
     );
 }
 
-function Card({ title, note, children }) {
+function Card({ title, note, children, onTemplate }) {
     return (
         <div className="border border-[#E5E7EB] bg-white p-5">
-            <h3 className="text-[#002B5C] font-semibold">{title}</h3>
+            <div className="flex items-start gap-3">
+                <h3 className="text-[#002B5C] font-semibold mr-auto">{title}</h3>
+                {onTemplate && <button type="button" onClick={onTemplate} className="text-xs text-[#002B5C] underline whitespace-nowrap" data-testid="ws-use-template">Use template text</button>}
+            </div>
             {note && <p className="text-xs text-[#4B5563] mt-1">{note}</p>}
             <div className="mt-3">{children}</div>
         </div>
