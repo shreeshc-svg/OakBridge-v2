@@ -651,7 +651,9 @@ async def adm_list():
     rows = await db.workshops.find({}, {"_id": 0}).sort("date", -1).to_list(200)
     for w in rows:
         w["paid_bookings"] = await db.workshop_bookings.count_documents({"workshop_id": w["id"], "status": "paid"})
-        w["seats_paid"] = sum(int(b["seats"]) async for b in db.workshop_bookings.find({"workshop_id": w["id"], "status": "paid"}, {"_id": 0, "seats": 1}))
+        # A list comprehension, not sum(... async for ...): that would be an async
+        # generator, which sum() can't iterate (TypeError -> 500 -> "Network Error").
+        w["seats_paid"] = sum([int(b["seats"]) async for b in db.workshop_bookings.find({"workshop_id": w["id"], "status": "paid"}, {"_id": 0, "seats": 1})])
     return {"rows": rows}
 
 
