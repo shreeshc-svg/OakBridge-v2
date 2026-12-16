@@ -111,10 +111,11 @@ def public_view(ws: dict, preview: bool = False) -> dict:
     return {
         "id": ws["id"], "slug": ws.get("slug"), "preview": preview,
         "title": ws.get("title"), "lead": ws.get("lead"), "date": ws.get("date"), "time_text": ws.get("time_text"),
-        "venue": ws.get("venue"), "capacity": ws.get("capacity"), "max_per_booking": ws.get("max_per_booking", 5),
+        "venue": ws.get("venue"), "capacity": ws.get("capacity"), "max_per_booking": ws.get("max_per_booking", 10),
         "state": core.sales_state({**ws, "published": True} if preview else ws, on, left),
         "few_left": core.few_left_label(ws),
-        "tier": {"key": tier.get("key"), "name": tier.get("name"), "price": tier.get("price")} if tier else None,
+        "tier": {"key": tier.get("key"), "name": tier.get("name"), "price": tier.get("price"),
+                 "price2": tier.get("price2") or None, "price3": tier.get("price3") or None} if tier else None,
         "next_tier": {"name": nxt.get("name"), "price": nxt.get("price")} if nxt else None,
         "ladder": core.public_ladder(ws.get("tiers") or [], on),
         "addons": {"books": [{k: b.get(k) for k in ("key", "title", "author", "price", "book_id")} for b in addons.get("books") or []],
@@ -612,9 +613,15 @@ def clean_update(body: dict, cur: dict) -> dict:
             if (s and not core._d(s)) or (e and not core._d(e)) or (s and e and core._d(s) > core._d(e)):
                 raise HTTPException(status_code=400, detail=f"Check the dates of {t.get('name')}.")
             price = int(t.get("price") or 0)
-            if price < 0:
+            p2, p3 = int(t.get("price2") or 0), int(t.get("price3") or 0)
+            if min(price, p2, p3) < 0:
                 raise HTTPException(status_code=400, detail="Prices can't be negative.")
-            tiers.append({"key": key, "name": _txt(t.get("name"), 60) or key, "price": price, "start": s, "end": e, "blurb": _txt(t.get("blurb"), 120)})
+            # Group prices (per seat, every seat in the booking): 2 attendees -> price2,
+            # 3 or more -> price3. 0 = none. Never above the single-seat price.
+            if (p2 and p2 > price) or (p3 and p3 > (p2 or price)):
+                raise HTTPException(status_code=400, detail=f"{t.get('name')}: group prices must go down — 1 seat ≥ 2 attendees ≥ 3+.")
+            tiers.append({"key": key, "name": _txt(t.get("name"), 60) or key, "price": price, "price2": p2, "price3": p3,
+                          "start": s, "end": e, "blurb": _txt(t.get("blurb"), 120)})
         out["tiers"] = tiers
     if body.get("addons") is not None:
         a = body["addons"]

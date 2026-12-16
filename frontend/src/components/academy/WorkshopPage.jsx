@@ -5,7 +5,7 @@ import { ArrowRight, Check, Lock, Plus, X } from "lucide-react";
 import Seo from "../Seo";
 import { api, formatApiError, formatINR, mediaUrl } from "../../lib/api";
 import { loadRazorpay } from "../../lib/razorpay";
-import { attendeeLines, bookingTotal, EMAIL_RE, GSTIN_RE, WA_RE } from "../../lib/workshopPrice";
+import { attendeeLines, bookingTotal, seatPrice, EMAIL_RE, GSTIN_RE, WA_RE } from "../../lib/workshopPrice";
 
 /*
  * The Academy workshop page (Dec 2026; backend/workshops.py) — the design
@@ -33,7 +33,7 @@ export default function WorkshopPage({ ws, preview = false }) {
     const tier = ws.tier;
     const top = Math.max(0, ...(ws.ladder || []).map((t) => Number(t.price || 0)));   // the standard (last, highest) seat price
     const open = ws.state === "open" || preview;
-    const max = ws.max_per_booking || 5;
+    const max = ws.max_per_booking || 10;
     const books = ws.addons?.books || [];
     const ebooks = ws.addons?.ebooks || [];
     const [people, setPeople] = useState([EMPTY()]);
@@ -156,6 +156,11 @@ export default function WorkshopPage({ ws, preview = false }) {
                                 {top > tier.price && <span className="text-[#93A4BF] line-through text-lg ml-2">{formatINR(top)}</span>}
                             </div>
                             <div className="text-[#F5B841] text-sm">{top > tier.price ? `You save ${formatINR(top - tier.price)} vs the standard seat · ` : ""}incl. GST</div>
+                            {(tier.price2 || tier.price3) ? (
+                                <div className="mt-3 text-sm text-[#C7D2FE]" data-testid="workshop-group-offer">
+                                    👥 <b className="text-white">Book together, pay less:</b>{tier.price2 ? ` 2 attendees ${formatINR(tier.price2)} each` : ""}{tier.price2 && tier.price3 ? " ·" : ""}{tier.price3 ? ` 3 or more ${formatINR(tier.price3)} each` : ""}
+                                </div>
+                            ) : null}
                             {ws.next_tier && (
                                 <div className="my-4 px-3.5 py-3 border border-[#F5B841]/50 bg-[#F5B841]/10 text-sm">
                                     ⏳ <b>The price goes up soon.</b> <span className="text-[#C7D2FE]">Next price: {formatINR(ws.next_tier.price)} ({ws.next_tier.name}) — book now to lock in {formatINR(tier.price)}.</span>
@@ -190,8 +195,16 @@ export default function WorkshopPage({ ws, preview = false }) {
                                         {t.state === "past" && <span className="ml-1.5 text-[10px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-[#F3F4F6] text-[#6B7280] align-middle">CLOSED</span>}
                                     </div>
                                     {t.blurb && <div className="text-[13px] text-[#4B5563]">{t.blurb}</div>}
+                                    {(t.price2 || t.price3) ? (
+                                        <div className="text-[12px] text-[#15803D] mt-0.5">Group price:{t.price2 ? ` 2 attendees ${formatINR(t.price2)} each` : ""}{t.price2 && t.price3 ? " ·" : ""}{t.price3 ? ` 3+ ${formatINR(t.price3)} each` : ""}</div>
+                                    ) : null}
                                 </div>
-                                <div className="font-serif text-[22px] text-[#002B5C] text-right">{formatINR(t.price)}</div>
+                                {/* The standard (highest) price struck beside every cheaper seat type, like the price card above. */}
+                                <div className="text-right">
+                                    {top > t.price && <span className="block sm:inline text-sm text-[#9CA3AF] line-through sm:mr-2" data-testid="workshop-ladder-strike">{formatINR(top)}</span>}
+                                    <span className="font-serif text-[22px] text-[#002B5C]">{formatINR(t.price)}</span>
+                                    {top > t.price && <span className="block text-[11px] text-[#15803D]">Save {formatINR(top - t.price)}</span>}
+                                </div>
                             </div>
                         ))}
                         <div className="px-4 py-3 text-xs text-[#4B5563] border-t border-[#E5E7EB]">All seat prices include GST.</div>
@@ -289,7 +302,7 @@ export default function WorkshopPage({ ws, preview = false }) {
                         <p className="text-[#4B5563]" data-testid="workshop-closed">{stateText || "Bookings are closed."}</p>
                     ) : (
                         <>
-                            <p className="text-[#4B5563] mb-6">Up to {max} attendees per booking. No account needed — fill in the details, check the price breakup, pay securely.</p>
+                            <p className="text-[#4B5563] mb-6">Up to {max} attendees per booking{(tier?.price2 || tier?.price3) ? " — add colleagues and every seat drops to the group price" : ""}. No account needed — fill in the details, check the price breakup, pay securely.</p>
                             <div className="grid lg:grid-cols-[1.35fr_.85fr] gap-7 items-start">
                                 <div>
                                     {people.map((a, i) => (
@@ -341,18 +354,21 @@ export default function WorkshopPage({ ws, preview = false }) {
                                 <div className="bg-white border border-[#E5E7EB] lg:sticky lg:top-24" data-testid="workshop-summary">
                                     <div className="bg-[#002B5C] text-white px-4 py-4">
                                         <Eyebrow className="!text-[#F5B841]">Price breakup</Eyebrow>
-                                        <div className="font-serif text-xl mt-1">{people.length} seat{people.length === 1 ? "" : "s"} · {tier?.name} price</div>
+                                        <div className="font-serif text-xl mt-1">{people.length} seat{people.length === 1 ? "" : "s"} · {tier?.name}{tier && seatPrice(tier, people.length) < tier.price ? ` group price ${formatINR(seatPrice(tier, people.length))} each` : " price"}</div>
+                                        {tier && people.length < max && (tier.price2 || tier.price3) && seatPrice(tier, people.length + 1) < seatPrice(tier, people.length) && (
+                                            <div className="text-xs text-[#F5B841] mt-1">Add {people.length === 1 ? "a 2nd" : "a 3rd"} attendee and every seat drops to {formatINR(seatPrice(tier, people.length + 1))}</div>
+                                        )}
                                     </div>
                                     {people.map((a, i) => (
                                         <div key={i} className="px-4 pt-3">
                                             <div className="text-sm font-semibold text-[#002B5C]">{a.name.trim() || `Attendee ${i + 1}`}</div>
-                                            {attendeeLines(ws, tier, a).map((l) => (
+                                            {attendeeLines(ws, tier, a, people.length).map((l) => (
                                                 <React.Fragment key={l.kind}>
                                                     <div className={`flex justify-between text-sm py-1 ${l.kind === "free" ? "text-[#15803D] text-xs" : ""}`}>
                                                         <span>{l.label} {l.kind !== "free" && <span className="text-[11px] text-[#4B5563]">({l.gst ? "incl. GST" : "no GST"})</span>}</span>
                                                         <span>{formatINR(l.amount)}</span>
                                                     </div>
-                                                    {l.saving > 0 && <div className="flex justify-between text-xs text-[#15803D] pb-1"><span>Bundle price</span><span>−{formatINR(l.saving)}</span></div>}
+                                                    {l.saving > 0 && <div className="flex justify-between text-xs text-[#15803D] pb-1"><span>{l.kind === "seat" ? `Group price (was ${formatINR(l.amount + l.saving)})` : "Bundle price"}</span><span>−{formatINR(l.saving)}</span></div>}
                                                 </React.Fragment>
                                             ))}
                                         </div>

@@ -9,11 +9,18 @@ export const WA_RE = /^(\+?91[\s-]?)?0?[6-9]\d{4}[\s-]?\d{5}$|^\+(?!91)\d[\d\s-]
 export const EMAIL_RE = /^[^@\s,;<>]+@[^@\s,;<>]+\.[A-Za-z]{2,}$/;
 export const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
-export function attendeeLines(ws, tier, picks) {
+// Group seat price (Dec 2026): EVERY seat in a booking of 2 gets price2, of 3+ gets
+// price3 (empty/0 = none). Same as workshops_core.seat_price().
+export const seatPrice = (tier, n) =>
+    (n >= 3 && Number(tier?.price3)) || (n >= 2 && Number(tier?.price2)) || Number(tier?.price || 0);
+
+export function attendeeLines(ws, tier, picks, n = 1) {
     const addons = ws?.addons || {};
     const books = addons.books || [];
     const ebooks = addons.ebooks || [];
-    const lines = [{ kind: "seat", label: `Seat · ${tier?.name || ""}`, amount: Number(tier?.price || 0), gst: true }];
+    const seat = seatPrice(tier, n);
+    const group = seat < Number(tier?.price || 0);
+    const lines = [{ kind: "seat", label: `Seat · ${tier?.name || ""}${group ? ` (group of ${n})` : ""}`, amount: seat, gst: true, saving: Number(tier?.price || 0) - seat }];
     const chosenB = books.filter((b) => (picks.books || []).includes(b.key));
     if (chosenB.length) {
         const full = chosenB.reduce((s, b) => s + Number(b.price || 0), 0);
@@ -34,4 +41,4 @@ export function attendeeLines(ws, tier, picks) {
 }
 
 export const bookingTotal = (ws, tier, attendees) =>
-    attendees.reduce((s, a) => s + attendeeLines(ws, tier, a).reduce((t, l) => t + l.amount, 0), 0);
+    attendees.reduce((s, a) => s + attendeeLines(ws, tier, a, attendees.length).reduce((t, l) => t + l.amount, 0), 0);

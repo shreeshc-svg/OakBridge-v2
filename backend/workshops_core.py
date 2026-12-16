@@ -77,7 +77,8 @@ def public_ladder(tiers: list, on: date) -> list:
     for t in tiers or []:
         e = _d(t.get("end"))
         state = "on" if cur is t else "next" if nxt is t else "past" if (e and e < on) else "later"
-        out.append({"key": t.get("key"), "name": t.get("name"), "price": t.get("price"), "blurb": t.get("blurb", ""), "state": state})
+        out.append({"key": t.get("key"), "name": t.get("name"), "price": t.get("price"), "price2": t.get("price2") or None,
+                    "price3": t.get("price3") or None, "blurb": t.get("blurb", ""), "state": state})
     return out
 
 
@@ -114,14 +115,32 @@ def gst_split(amount: float, rate: float) -> tuple[float, float]:
     return taxable, round(amount - taxable, 2)
 
 
-def attendee_lines(ws: dict, tier: dict, picks: dict) -> list:
-    """One attendee's priced lines. picks = {"books": [keys], "ebooks": [keys]}.
+def seat_price(tier: dict, n: int) -> float:
+    """The per-seat price for a booking of n attendees (Dec 2026 group pricing).
+    EVERY seat in the booking gets the group price — 2 attendees at the Hot Seat
+    pay 3,200 each, 3 to 10 pay 3,000 each. price2 / price3 empty or 0 = no
+    group price at that size (the plain price applies)."""
+    base = float(tier.get("price") or 0)
+    p3, p2 = float(tier.get("price3") or 0), float(tier.get("price2") or 0)
+    if n >= 3 and p3:
+        return p3
+    if n >= 2 and p2:
+        return p2
+    return base
+
+
+def attendee_lines(ws: dict, tier: dict, picks: dict, n: int = 1) -> list:
+    """One attendee's priced lines. picks = {"books": [keys], "ebooks": [keys]};
+    n = attendees in the booking (sets the group seat price).
     Unknown keys are ignored; an eBook without its print book is dropped."""
     books = {b["key"]: b for b in (ws.get("addons") or {}).get("books") or []}
     ebooks = {e["key"]: e for e in (ws.get("addons") or {}).get("ebooks") or []}
     seat_rate = float(ws.get("seat_gst_rate", 18))
     ebook_rate = float(ws.get("ebook_gst_rate", 18))
-    lines = [{"kind": "seat", "label": f"Seat — {tier.get('name')}", "amount": float(tier.get("price") or 0), "gst_rate": seat_rate}]
+    seat = seat_price(tier, n)
+    group = seat < float(tier.get("price") or 0)
+    lines = [{"kind": "seat", "label": f"Seat — {tier.get('name')}" + (f" (group of {n})" if group else ""), "amount": seat, "gst_rate": seat_rate,
+              "saving": round(float(tier.get("price") or 0) - seat, 2)}]
     chosen_b = [k for k in books if k in set(picks.get("books") or [])]
     if chosen_b:
         full = sum(float(books[k]["price"]) for k in chosen_b)
@@ -185,8 +204,8 @@ def quote(ws: dict, on: date, attendees: list, billing: Optional[dict] = None) -
     n = len(attendees or [])
     if n < 1:
         return None, "Add at least one attendee."
-    if n > int(ws.get("max_per_booking") or 5):
-        return None, f"Up to {int(ws.get('max_per_booking') or 5)} attendees per booking."
+    if n > int(ws.get("max_per_booking") or 10):
+        return None, f"Up to {int(ws.get('max_per_booking') or 10)} attendees per booking."
     clean, seen = [], set()
     for a in attendees:
         c, why = clean_attendee(a if isinstance(a, dict) else {})
@@ -195,7 +214,7 @@ def quote(ws: dict, on: date, attendees: list, billing: Optional[dict] = None) -
         if c["email"].lower() in seen:
             return None, f"{c['email']} is listed twice — each attendee needs their own email."
         seen.add(c["email"].lower())
-        c["lines"] = attendee_lines(ws, tier, c)
+        c["lines"] = attendee_lines(ws, tier, c, n)
         c["books"] = next((ln["keys"] for ln in c["lines"] if ln["kind"] == "books"), [])
         c["ebooks"] = next((ln["keys"] for ln in c["lines"] if ln["kind"] == "ebooks"), [])
         c["subtotal"] = round(sum(ln["amount"] for ln in c["lines"]), 2)
@@ -206,7 +225,7 @@ def quote(ws: dict, on: date, attendees: list, billing: Optional[dict] = None) -
         return None, "That GSTIN doesn't look right (15 characters, e.g. 07ABCDE1234F1Z5)."
     total = round(sum(a["subtotal"] for a in clean), 2)
     gst = round(sum(ln["gst"] for a in clean for ln in a["lines"]), 2)
-    return {"tier": {"key": tier.get("key"), "name": tier.get("name"), "price": tier.get("price")},
+    return {"tier": {"key": tier.get("key"), "name": tier.get("name"), "price": tier.get("price"), "seat_price": seat_price(tier, n)},
             "attendees": clean, "seats": n, "total": total, "gst_included": gst,
             "billing": {"name": " ".join(str(b.get("name") or clean[0]["name"]).split())[:NAME_MAX], "gstin": gstin,
                         "email": clean[0]["email"]}}, None
@@ -238,17 +257,17 @@ DEFAULT_WORKSHOP = {
     "time_text": "10:00 am – 5:00 pm",
     "venue": "Venue name, New Delhi",
     "capacity": 60,
-    "max_per_booking": 5,
+    "max_per_booking": 10,
     "few_left": 10,
     "hold_minutes": 20,
     "seat_gst_rate": 18,
     "ebook_gst_rate": 18,
     "tax_split": "igst",
     "tiers": [
-        {"key": "hot", "name": "Hot Seat", "price": 3500, "start": None, "end": "2026-12-25", "blurb": "Our lowest price — for the first to book"},
-        {"key": "early", "name": "Early Bird", "price": 4500, "start": "2026-12-26", "end": "2027-01-10", "blurb": "Coming up"},
-        {"key": "buzzer", "name": "Buzzer Beater", "price": 5500, "start": "2027-01-11", "end": "2027-01-22", "blurb": "Closer to the day"},
-        {"key": "standard", "name": "Standard", "price": 7500, "start": "2027-01-23", "end": "2027-02-05", "blurb": "Final price"},
+        {"key": "hot", "name": "Hot Seat", "price": 3500, "price2": 3200, "price3": 3000, "start": None, "end": "2026-12-25", "blurb": "Our lowest price — for the first to book"},
+        {"key": "early", "name": "Early Bird", "price": 4500, "price2": 4200, "price3": 4000, "start": "2026-12-26", "end": "2027-01-10", "blurb": "Coming up"},
+        {"key": "buzzer", "name": "Buzzer Beater", "price": 5500, "price2": 5200, "price3": 5000, "start": "2027-01-11", "end": "2027-01-22", "blurb": "Closer to the day"},
+        {"key": "standard", "name": "Standard", "price": 7500, "price2": 7250, "price3": 7000, "start": "2027-01-23", "end": "2027-02-05", "blurb": "Final price"},
     ],
     "addons": {
         "books": [
@@ -285,7 +304,7 @@ DEFAULT_WORKSHOP = {
         {"q": "Can I get a refund?", "a": "No — bookings are final once paid. You agree to this when you tick the Terms & Conditions before paying."},
         {"q": "When do I get the books and eBooks?", "a": "Print books are handed to you at the workshop. eBook access codes for the Oakbridge eReader are emailed to each attendee with the booking confirmation."},
         {"q": "How does the WhatsApp support work?", "a": "We add every attendee's WhatsApp number to a private support channel. For 30 days after the workshop, Puneet Bhasin, Dr K K Khandelwal and faculty answer your questions there."},
-        {"q": "Can I book for my colleagues?", "a": "Yes — up to 5 attendees in one booking, each with their own books and eBooks, on one GST invoice."},
+        {"q": "Can I book for my colleagues?", "a": "Yes — up to 10 attendees in one booking, each with their own books and eBooks, on one GST invoice. Book 2 or more together and every seat gets the group price."},
     ],
     "terms": "Bookings are final: no refunds or cancellations once paid. Seats are not transferable without written confirmation from Oakbridge. Print books are handed over at the workshop only. eBook codes are for the attendee's personal use on the Oakbridge eReader. By booking you agree to be added to the workshop's WhatsApp support group for 30 days after the event.",
     "consent_text": "I agree to the Terms & Conditions — no refunds once paid — and to being added to the workshop WhatsApp support group for 30 days.",

@@ -149,8 +149,20 @@ check(q["total"] == 3500 + 1000 + 500, "single book / eBook at their own prices;
 q, _ = core.quote(W, D("2027-01-30"), [A])
 check(q["total"] == 7500 and q["tier"]["key"] == "standard", "price follows today's tier (never the client)")
 check(q["attendees"][0]["whatsapp"] == "+919876543210", "WhatsApp normalised to +91")
-_, why = core.quote(W, D("2026-12-16"), [A] * 6)
-check(why and "Up to 5" in why, "max 5 attendees per booking")
+_, why = core.quote(W, D("2026-12-16"), [{**A, "email": f"a{i}@x.in"} for i in range(11)])
+check(why and "Up to 10" in why, "max 10 attendees per booking")
+
+print("-- group seat prices (every seat in the booking) --")
+grp = lambda d, n: core.quote(W, D(d), [{**A, "email": f"g{i}@x.in"} for i in range(n)])[0]
+for d, one, two, three in (("2026-12-16", 3500, 3200, 3000), ("2026-12-30", 4500, 4200, 4000), ("2027-01-15", 5500, 5200, 5000), ("2027-01-30", 7500, 7250, 7000)):
+    name = core.current_tier(W["tiers"], D(d))["name"]
+    check(grp(d, 1)["total"] == one and grp(d, 2)["total"] == 2 * two and grp(d, 3)["total"] == 3 * three and grp(d, 10)["total"] == 10 * three,
+          f"{name}: 1 = {one} · 2 = {two} each · 3–10 = {three} each")
+g = grp("2026-12-16", 3)
+seat = g["attendees"][0]["lines"][0]
+check(seat["amount"] == 3000 and seat["saving"] == 500 and "group of 3" in seat["label"] and g["tier"]["seat_price"] == 3000, "seat line says group price and the saving")
+check(core.seat_price({"price": 3500, "price2": 0, "price3": 0}, 5) == 3500 and core.seat_price({"price": 3500, "price2": 3200}, 4) == 3200, "no group price set -> plain / 2-attendee price")
+check(all("price2" in t and "start" not in t for t in core.public_ladder(W["tiers"], D("2026-12-16"))), "ladder shows group prices, still no dates")
 _, why = core.quote(W, D("2026-12-16"), [A, {**A, "name": "Other"}])
 check(why and "twice" in why, "each attendee needs their own email")
 _, why = core.quote(W, D("2026-12-16"), [{**A, "whatsapp": "12345"}])
@@ -189,6 +201,8 @@ async def main():
     print("-- admin edit validation --")
     for bad, label in (({"date": "5 Feb"}, "bad date"), ({"capacity": 0}, "capacity 0"), ({"tax_split": "vat"}, "tax split"),
                        ({"tiers": [{"key": "a", "name": "A", "price": 1, "start": "2027-01-10", "end": "2027-01-01"}]}, "tier end before start"),
+                       ({"tiers": [{"key": "a", "name": "A", "price": 3500, "price2": 3600}]}, "group price above the single seat"),
+                       ({"tiers": [{"key": "a", "name": "A", "price": 3500, "price2": 3200, "price3": 3300}]}, "3+ price above the 2-attendee price"),
                        ({"addons": {"books": [{"key": "b1", "price": 1}], "ebooks": [{"key": "e1", "for": "b9", "price": 1}]}}, "eBook for a missing book")):
         try:
             ws_mod.clean_update(bad, w)
@@ -238,7 +252,9 @@ async def main():
     b1 = await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[full, two], billing=ws_mod.BillingIn(name="Acme"), consent=True))
     cur = await db.workshops.find_one({"id": wid}, {"_id": 0})
     tier_price = core.current_tier(cur["tiers"], core.today_ist())["price"]
-    check(cur["seats_used"] == 2 and b1["amount"] == int((tier_price * 2 + 1400 + 600 + 550 + 300) * 100), "2 seats held; Razorpay amount = server total")
+    tier_now = core.current_tier(cur["tiers"], core.today_ist())
+    check(cur["seats_used"] == 2 and b1["amount"] == int((core.seat_price(tier_now, 2) * 2 + 1400 + 600 + 550 + 300) * 100) and core.seat_price(tier_now, 2) < tier_price,
+          "2 seats held at the 2-attendee price; Razorpay amount = server total")
     check(ORDERS[-1]["notes"]["kind"] == "workshop" and ORDERS[-1]["notes"]["workshop_booking_id"] == b1["booking_id"], "Razorpay order tagged as a workshop booking")
     try:
         await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(name="X Y", email="x@x.in", whatsapp="9876500000"),

@@ -110,8 +110,8 @@ function StatusBar({ w, sa, onChange, onDeleted }) {
 
 // ------------------------------------------------------------------ details ---
 const LISTS = {
-    tiers: { title: "Seat types (in order — the first whose dates include today is on sale)", fields: [["name", "Name", 2], ["key", "Key", 1], ["price", "Price ₹ incl. GST", 1, "number"], ["start", "From", 1, "date"], ["end", "Until", 1, "date"], ["blurb", "Line under the name", 3]],
-        note: "Dates are never shown to customers — only names, prices and which one is on / next." },
+    tiers: { title: "Seat types (in order — the first whose dates include today is on sale)", fields: [["name", "Name", 2], ["key", "Key", 1], ["price", "1 seat ₹", 1, "number"], ["price2", "Each, 2 attendees ₹", 1, "number"], ["price3", "Each, 3+ attendees ₹", 1, "number"], ["start", "From", 1, "date"], ["end", "Until", 1, "date"], ["blurb", "Line under the name", 2]],
+        note: "Prices include GST. Group prices apply to EVERY seat in a booking (2 attendees → each pays the 2-attendee price; 3 or more → the 3+ price). Leave 0 for no group price. Dates are never shown to customers." },
     benefits: { title: "What you get", fields: [["title", "Title", 2], ["text", "Text", 4, "textarea"], ["badge", "Badge (e.g. Free for everyone)", 2]] },
     agenda: { title: "Agenda", fields: [["time", "Time", 1], ["title", "Session", 3], ["speaker", "Speaker", 2]] },
     trainers: { title: "Trainers", fields: [["name", "Name", 2], ["role", "Designation · bio", 3], ["photo", "Photo", 2, "photo"]] },
@@ -164,7 +164,7 @@ function Details({ wid, onSaved }) {
                 </div>
             </Card>
             <Card title={LISTS.tiers.title} note={LISTS.tiers.note}>
-                <ListEditor spec={LISTS.tiers} rows={f.tiers || []} onChange={(v) => set("tiers", v)} blank={{ name: "", key: "", price: 0, start: "", end: "", blurb: "" }} />
+                <ListEditor spec={LISTS.tiers} rows={f.tiers || []} onChange={(v) => set("tiers", v)} blank={{ name: "", key: "", price: 0, price2: 0, price3: 0, start: "", end: "", blurb: "" }} />
             </Card>
             <Card title="Add-ons" note="An eBook can only be bought with its print book. A bundle price applies when ALL items of that kind are chosen; leave it empty for none. Print books: no GST.">
                 <div className="text-sm font-semibold text-[#002B5C] mb-2">Print books</div>

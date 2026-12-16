@@ -20,7 +20,7 @@ const WS = {
     },
     free_ebook: { title: "Who Controls Your Mind?" },
 };
-const HOT = { name: "Hot Seat", price: 3500 };
+const HOT = { name: "Hot Seat", price: 3500, price2: 3200, price3: 3000 };
 const sum = (picks) => P.attendeeLines(WS, HOT, picks).reduce((s, l) => s + l.amount, 0);
 check(sum({ books: ["b1", "b2"], ebooks: ["e1", "e2"] }) === 5500, "seat + both books (1400) + both eBooks (600) = 5500");
 check(sum({ books: ["b1"], ebooks: ["e1", "e2"] }) === 3500 + 550 + 300, "an eBook needs its print book");
@@ -29,7 +29,13 @@ check(sum({ books: [], ebooks: [] }) === 3500, "seat only");
 const lines = P.attendeeLines(WS, HOT, { books: ["b1", "b2"], ebooks: ["e1", "e2"] });
 check(lines.find((l) => l.kind === "books").saving === 150 && lines.find((l) => l.kind === "ebooks").saving === 200, "bundle savings 150 / 200");
 check(lines.find((l) => l.kind === "free").amount === 0, "free eBook line at ₹0");
-check(P.bookingTotal(WS, HOT, [{ books: ["b1", "b2"], ebooks: ["e1", "e2"] }, { books: ["b1"], ebooks: ["e1"] }]) === 5500 + 4350, "two attendees add up");
+check(P.bookingTotal(WS, HOT, [{ books: ["b1", "b2"], ebooks: ["e1", "e2"] }, { books: ["b1"], ebooks: ["e1"] }]) === 2 * 3200 + 2000 + 850, "two attendees add up (both seats at 3,200)");
+for (const [t, one, two, three] of [[HOT, 3500, 3200, 3000], [{ price: 4500, price2: 4200, price3: 4000 }, 4500, 4200, 4000],
+    [{ price: 5500, price2: 5200, price3: 5000 }, 5500, 5200, 5000], [{ price: 7500, price2: 7250, price3: 7000 }, 7500, 7250, 7000]]) {
+    const tot = (n) => P.bookingTotal(WS, t, Array.from({ length: n }, () => ({ books: [], ebooks: [] })));
+    check(tot(1) === one && tot(2) === 2 * two && tot(3) === 3 * three && tot(10) === 10 * three, `group price ${one}: 2 = ${two} each, 3–10 = ${three} each`);
+}
+check(P.seatPrice({ price: 3500 }, 4) === 3500 && P.seatPrice({ price: 3500, price2: 3200 }, 5) === 3200, "no group price -> plain / 2-attendee price");
 check(P.WA_RE.test("98765 43210") && P.WA_RE.test("+91 98765 43210") && P.WA_RE.test("+44 7911 123456") && !P.WA_RE.test("12345") && !P.WA_RE.test("5876543210"), "WhatsApp format (same idea as the server)");
 check(P.GSTIN_RE.test("07ABCDE1234F1Z5") && !P.GSTIN_RE.test("BAD"), "GSTIN format");
 
