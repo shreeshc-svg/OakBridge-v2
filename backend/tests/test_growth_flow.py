@@ -281,7 +281,41 @@ async def main():
     check(all(v["n"] >= 0 for v in db.visit_stats.docs), "never below zero")
 
 
+
+async def occasions():
+    """Dec 2026: an automation can reach the same person again for a new
+    occasion; a campaign still can't. The real unique index is (campaign_id,
+    contact_id, occasion) — modelled here on the fake collection."""
+    print("-- automation sends: one per occasion --")
+    real_insert = db.mk_sends.insert_one
+
+    async def insert_unique(doc):
+        key = (doc.get("campaign_id"), doc.get("contact_id"), doc.get("occasion"))
+        if any((d.get("campaign_id"), d.get("contact_id"), d.get("occasion")) == key for d in db.mk_sends.docs):
+            raise Exception("E11000 duplicate key campaign_contact_occasion")
+        return await real_insert(doc)
+    db.mk_sends.insert_one = insert_unique
+    c = {"id": "occ-c1", "email": "rep@x.in", "email_consent": {"status": "transactional"}}
+    blocks = [{"type": "text", "text": "hi"}]
+    a = await growth._send_auto("review", c, {"id": "ord-1"}, "s", blocks)
+    b = await growth._send_auto("review", c, {"id": "ord-2"}, "s", blocks)
+    check(a and b, "same person, second order: a second review email (was a crash)")
+    d = await growth._send_auto("review", c, {"id": "ord-1"}, "s", blocks)
+    check(d is False, "same occasion twice: refused quietly (returns False, never raises)")
+    f1 = await growth._send_auto("feedback", c, {}, "s", blocks, occasion="feedback:r1")
+    f2 = await growth._send_auto("feedback", c, {}, "s", blocks, occasion="feedback:r2")
+    check(f1 and f2, "feedback re-ask = new occasion: sent")
+    db.mk_sends.insert_one = real_insert
+    src = open(os.path.join(os.path.dirname(HERE), "marketing.py"), encoding="utf-8").read()
+    body = src[src.index("async def ensure_send_indexes"):src.index("async def _ensure_indexes")]
+    check(body.index('("occasion", 1)') < body.index("drop_index(OLD_SEND_UNIQUE)"),
+          "migration builds the new unique index BEFORE dropping the old one")
+    ens = src[src.index("async def _ensure_indexes"):src.index("async def _ensure_indexes") + 1500]
+    check('[("campaign_id", 1), ("contact_id", 1)], unique=True' not in ens and "await ensure_send_indexes()" in ens,
+          "the old one-per-person rule is no longer re-created on start-up")
+
 asyncio.run(main())
+asyncio.run(occasions())
 print()
 if failed:
     print(f"{failed} assertion(s) failed")

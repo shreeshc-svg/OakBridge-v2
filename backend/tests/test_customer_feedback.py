@@ -66,8 +66,10 @@ def _mailable(c, need_consent=False):
     return bool(c) and (c.get("email_consent") or {}).get("status") not in ("unsubscribed", "complained") and not c.get("suppressed")
 
 
-async def _send_auto(kind, contact, order, subject, blocks):
-    SENT.append({"kind": kind, "to": contact["email"], "subject": subject, "blocks": blocks})
+async def _send_auto(kind, contact, order, subject, blocks, occasion=None):
+    SENT.append({"kind": kind, "to": contact["email"], "subject": subject, "blocks": blocks, "occasion": occasion})
+    if STATE.get("raise"):
+        raise Exception("E11000 duplicate key")
     return STATE["send_ok"]
 
 
@@ -135,6 +137,12 @@ async def main():
     r = await cf.ask(cf.AskBody(user_ids=["u1"]), user=ADM)
     check(r["result"] == "failed" and not await db.feedback_requests.find_one({"user_id": "u1"}), "failed send doesn't start the 90 days")
     STATE["send_ok"] = True
+    check(SENT[0]["occasion"].startswith("feedback:"), "each request is its own occasion (so a re-ask isn't a 'duplicate')")
+    STATE["raise"] = True
+    r = await cf.ask(cf.AskBody(user_ids=["u0"], force=True), user=ADM)
+    STATE["raise"] = False
+    n_req = await db.feedback_requests.count_documents({"user_id": "u0"})
+    check(r["result"] == "failed" and n_req == 2, "a crash while sending -> 'failed' (no 500 / Network Error), no leftover request")
 
     print("-- ticked / all --")
     r = await cf.ask(cf.AskBody(user_ids=["u0", "u1", "u2", "u3"]), user=ADM)

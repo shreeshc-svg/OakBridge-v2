@@ -578,16 +578,31 @@ def _book_block(item: dict, book: dict) -> dict:
             "price": f"₹{float(book.get('price') or item.get('price') or 0):.0f}", "url": f"{SITE}/books/{book.get('id') or item.get('book_id')}"}
 
 
-async def _send_auto(kind: str, contact: dict, order: dict, subject: str, blocks: list) -> bool:
+async def _send_auto(kind: str, contact: dict, order: dict, subject: str, blocks: list, occasion: Optional[str] = None) -> bool:
     """One automated email through SES, tracked like a campaign email (its own
-    links kept on the send, so each recipient's book links are tracked)."""
+    links kept on the send, so each recipient's book links are tracked).
+
+    `occasion` = what this email is for (the order, the feedback request), so
+    the same automation can reach the same person again for a NEW occasion —
+    see marketing.ensure_send_indexes. Never raises on a duplicate: returns
+    False (it used to crash the request — "Network Error", 16 Dec 2026)."""
     st = await mk.get_settings()
     camp = await _auto_campaign(kind)
     links = core.collect_links(blocks)
     sid = str(uuid.uuid4())
-    await db.mk_sends.insert_one({"id": sid, "campaign_id": camp["id"], "contact_id": contact["id"], "to": contact["email"],
-                                  "status": "queued", "queued_at": _iso(), "priority": 1, "links": links,
-                                  "order_id": order.get("id"), "automation": kind})
+    ensure = getattr(mk, "ensure_send_indexes", None)
+    if ensure:
+        await ensure()
+    try:
+        await db.mk_sends.insert_one({"id": sid, "campaign_id": camp["id"], "contact_id": contact["id"], "to": contact["email"],
+                                      "status": "queued", "queued_at": _iso(), "priority": 1, "links": links,
+                                      "order_id": order.get("id"), "automation": kind,
+                                      "occasion": str(occasion or order.get("id") or sid)})
+    except Exception as e:  # noqa: BLE001
+        if "duplicate key" in str(e).lower() or "E11000" in str(e):
+            log.warning("growth: %s email already sent for this occasion (%s)", kind, occasion or order.get("id"))
+            return False
+        raise
     L = mk._links(sid)
     html_doc, text_doc = core.render_email(
         blocks, brand={"name": "Oakbridge Publishing", "logo": st.get("logo"), "footer": st.get("footer")},

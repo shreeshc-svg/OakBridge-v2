@@ -207,6 +207,39 @@ async def _unique_index(coll, field: str, sum_field: Optional[str] = None, **kw)
         await _index(coll, field, unique=True, **kw)
 
 
+_send_index_ok = False
+OLD_SEND_UNIQUE = "campaign_id_1_contact_id_1"
+
+
+async def ensure_send_indexes() -> None:
+    """One send per campaign + contact — for campaigns and newsletters.
+
+    Dec 2026: the unique key was (campaign_id, contact_id), which also meant an
+    AUTOMATION (feedback request, "may we share", review request, abandoned
+    checkout — growth._send_auto) could reach a person only once, ever. A second
+    feedback request crashed on the duplicate and the admin saw "Network Error"
+    (16 Dec 2026). The key is now (campaign_id, contact_id, occasion): campaign
+    sends have no occasion (null), so a campaign still goes to each contact at
+    most once; an automation send carries what it's for (the order, the
+    feedback request), so it can repeat for a new occasion.
+
+    Safe order: the new unique index is built first — existing sends are
+    already unique on the pair, so they're unique on the triple — and only then
+    is the old one dropped, so campaigns are never unprotected."""
+    global _send_index_ok
+    if _send_index_ok:
+        return
+    ok = await _index(db.mk_sends, [("campaign_id", 1), ("contact_id", 1), ("occasion", 1)], unique=True,
+                      name="campaign_contact_occasion")
+    if ok:
+        try:
+            await db.mk_sends.drop_index(OLD_SEND_UNIQUE)
+            log.warning("marketing: replaced the send index %s with campaign_contact_occasion", OLD_SEND_UNIQUE)
+        except Exception:  # noqa: BLE001 — already gone (normal after the first run)
+            pass
+        _send_index_ok = True
+
+
 async def _ensure_indexes() -> None:
     global _indexes
     if _indexes:
@@ -216,7 +249,7 @@ async def _ensure_indexes() -> None:
     await _index(db.mk_contacts, "lists")
     await _index(db.mk_sends, [("campaign_id", 1), ("status", 1)])
     await _index(db.mk_sends, "message_id", sparse=True)
-    await _index(db.mk_sends, [("campaign_id", 1), ("contact_id", 1)], unique=True)
+    await ensure_send_indexes()   # one send per campaign + contact (+ occasion, for automations)
     # People search (marketing_people.py): every send to one person.
     await _index(db.mk_sends, "contact_id")
     await _unique_index(db.mk_domains, "domain")

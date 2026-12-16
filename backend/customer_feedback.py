@@ -88,7 +88,11 @@ async def _send_one(u: dict, by: str, *, force: bool = False) -> str:
     rid = uuid.uuid4().hex
     await db.feedback_requests.insert_one({"id": rid, "user_id": u["id"], "email": email, "name": u.get("name", ""),
                                            "sent_at": now.isoformat(), "by": by, "rating": None, "comment": "", "answered_at": None})
-    ok = await growth._send_auto("feedback", c, {}, growth.AUTO_CAMPAIGNS["feedback"]["subject"], _blocks(rid))
+    try:
+        ok = await growth._send_auto("feedback", c, {}, growth.AUTO_CAMPAIGNS["feedback"]["subject"], _blocks(rid), occasion=f"feedback:{rid}")
+    except Exception:  # noqa: BLE001 — never a raw 500 ("Network Error" in the admin)
+        log.exception("feedback: sending to %s failed", email)
+        ok = False
     if not ok:
         await db.feedback_requests.delete_one({"id": rid})   # not sent: don't count it against the 90 days
         return "failed"
@@ -284,8 +288,12 @@ async def ask_permission(rid: str, user: dict = Depends(require_admin)):
                                                   {"$set": {"permission_asked_at": _now().isoformat(), "permission_asked_by": user.get("email", "")}})
     if not claim.modified_count:
         raise HTTPException(status_code=409, detail="Already asked.")
-    ok = await growth._send_auto("feedback_permission", c, {}, growth.AUTO_CAMPAIGNS["feedback_permission"]["subject"],
-                                 _permission_blocks(rid, r))
+    try:
+        ok = await growth._send_auto("feedback_permission", c, {}, growth.AUTO_CAMPAIGNS["feedback_permission"]["subject"],
+                                     _permission_blocks(rid, r), occasion=f"permission:{rid}")
+    except Exception:  # noqa: BLE001
+        log.exception("feedback: permission email for %s failed", rid)
+        ok = False
     if not ok:
         await db.feedback_requests.update_one({"id": rid}, {"$set": {"permission_asked_at": None}})
         raise HTTPException(status_code=502, detail="Couldn't send the email — try again.")
