@@ -678,6 +678,19 @@ async def razorpay_webhook(
     if not rzp_order_id:
         return {"received": True, "ignored": "no_order_id"}
 
+    # Academy workshop bookings are Razorpay orders too, but live in their own
+    # collection (workshops.py). Checked first, so a workshop payment is never
+    # "unknown_order" and never touches db.orders. Already signature-verified above.
+    import workshops
+    ws_res = await workshops.handle_webhook(event_type, payment)
+    if ws_res is not None:
+        await _log_payment_event(
+            event=event_type, source="webhook", order_number=ws_res.get("workshop_booking"), rzp_order_id=rzp_order_id,
+            rzp_payment_id=rzp_payment_id, amount_paise=payment.get("amount"), rzp_status=payment.get("status"),
+            error_description=payment.get("error_description"), signature_ok=bool(RAZORPAY_WEBHOOK_SECRET),
+        )
+        return ws_res
+
     order_doc = await db.orders.find_one({"rzp_order_id": rzp_order_id}, {"_id": 0})
 
     await _log_payment_event(

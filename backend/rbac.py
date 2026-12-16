@@ -47,6 +47,8 @@ SECTIONS: tuple[str, ...] = (
     "media-gallery",
     "ebooks",
     "careers",
+    # Admin → Website → Academy workshops, backend/workshops.py: create/edit/delete, bookings, codes.
+    "workshops",
     "orders",
     "whatsapp",
     "marketing",
@@ -78,6 +80,7 @@ SECTION_LABELS: dict[str, str] = {
     "media-gallery": "Media & Gallery",
     "ebooks": "E-Books",
     "careers": "Careers",
+    "workshops": "Academy workshops",
     "orders": "Orders",
     "whatsapp": "WhatsApp",
     "marketing": "Marketing",
@@ -138,6 +141,9 @@ SECTION_PATHS: dict[str, set[str]] = {
     # fails closed for everyone but a superadmin, and the section could never be
     # granted to anybody.
     "spam": {"spam"},
+    # /api/admin/workshops. Publishing and cancelling a booking also need a super
+    # admin (require_superadmin on those endpoints) — they start sales / free seats.
+    "workshops": {"workshops"},
     "asterisk-chats": {"asterisk-chats"},
     "audit": {"audit"},
     "careers": {"job-applications", "collections"},

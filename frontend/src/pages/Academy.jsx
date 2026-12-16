@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { GraduationCap, BookOpen, Award, MonitorPlay } from "lucide-react";
 import ComingSoon from "./ComingSoon";
-import { fetchSiteContent, fetchCollection, resolveCollection } from "../lib/api";
+import WorkshopPage from "../components/academy/WorkshopPage";
+import { api, fetchSiteContent, fetchCollection, resolveCollection } from "../lib/api";
+import { useBootState } from "../lib/boot";
+import { useAuth } from "../context/AuthContext";
 
 // Icons referenced by name so admin-editable features can pick one.
 const ICONS = { MonitorPlay, GraduationCap, BookOpen, Award };
@@ -27,7 +31,34 @@ const DEFAULT_STATS = [
     { value: "Q4", label: "First cohort target" },
 ];
 
+/*
+ * /academy shows the published workshop (Admin → Academy workshops,
+ * backend/workshops.py) and falls back to the "coming soon" page when none is
+ * live. The workshop comes through useBootState so the prerendered markup and
+ * the first client render agree (React #418 otherwise), then is re-fetched for
+ * the live price and seats. ?preview=<id> lets an admin see a hidden workshop.
+ */
 export default function Academy() {
+    const [sp] = useSearchParams();
+    const previewId = sp.get("preview") || "";
+    const { isAdmin } = useAuth();
+    const [workshop, setWorkshop] = useBootState("academyWorkshop", null);
+    const [preview, setPreview] = useState(null);
+
+    useEffect(() => {
+        api.get("/workshops/current").then((r) => setWorkshop(r.data?.workshop || null)).catch(() => {});
+    }, [setWorkshop]);
+    useEffect(() => {
+        if (!previewId || !isAdmin) return;
+        api.get(`/admin/workshops/${previewId}/preview`).then((r) => setPreview(r.data?.workshop || null)).catch(() => {});
+    }, [previewId, isAdmin]);
+
+    if (preview) return <WorkshopPage ws={preview} preview />;
+    if (workshop) return <WorkshopPage ws={workshop} />;
+    return <AcademyComingSoon />;
+}
+
+function AcademyComingSoon() {
     const [site, setSite] = useState({});
     const [featData, setFeatData] = useState(null);
     const [statsData, setStatsData] = useState(null);

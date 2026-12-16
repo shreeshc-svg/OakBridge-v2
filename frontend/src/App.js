@@ -72,6 +72,8 @@ const AdminCatalogues = lazy(() => import("@/pages/admin/AdminCatalogues"));
 const AdminEventHighlights = lazy(() => import("@/pages/admin/AdminEventHighlights"));
 const AdminAsteriskChats = lazy(() => import("@/pages/admin/AdminAsteriskChats"));
 const AdminSystemHealth = lazy(() => import("@/pages/admin/AdminSystemHealth"));
+const AdminWorkshops = lazy(() => import("@/pages/admin/AdminWorkshops"));
+const WorkshopBooking = lazy(() => import("@/pages/WorkshopBooking"));
 const WarehouseApp = lazy(() => import("@/pages/warehouse/WarehouseApp"));
 const HrmApp = lazy(() => import("@/pages/hrm/HrmApp"));
 const OosApp = lazy(() => import("@/pages/oos/OosApp"));
@@ -199,6 +201,7 @@ function App() {
                                 <Route path="/events" element={<Events />} />
                                 <Route path="/digital-solutions" element={<DigitalSolutions />} />
                                 <Route path="/academy" element={<Academy />} />
+                                <Route path="/academy/booking/:id" element={lazyPage(WorkshopBooking)} />
                                 <Route path="/ebooks" element={<Ebooks />} />
                                 <Route path="/terms" element={<LegalPage slug="terms" />} />
                                 <Route path="/privacy" element={<LegalPage slug="privacy" />} />
@@ -343,6 +346,7 @@ function App() {
                                 <Route path="page-book" element={lazyPage(AdminPDP)} />
                                 <Route path="authors" element={lazyPage(AdminAuthors)} />
                                 <Route path="careers" element={lazyPage(AdminCareers)} />
+                                <Route path="workshops" element={lazyPage(AdminWorkshops)} />
                                 <Route path="media-gallery" element={lazyPage(AdminMediaGallery)} />
                                 <Route path="messages" element={lazyPage(AdminMessages)} />
                                 <Route path="legal" element={lazyPage(AdminLegal)} />

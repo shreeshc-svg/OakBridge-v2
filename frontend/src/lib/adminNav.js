@@ -18,7 +18,7 @@ import {
     Navigation,
     Briefcase,
     Clapperboard,
-    Tablet, ShieldAlert, Warehouse, MessageCircle, Megaphone, MailCheck, Globe, Library, Heart, Star, ListChecks, Images, Sparkles } from "lucide-react";
+    Tablet, ShieldAlert, Warehouse, MessageCircle, Megaphone, MailCheck, Globe, Library, Heart, Star, ListChecks, Images, Sparkles, GraduationCap } from "lucide-react";
 
 /**
  * The admin sidebar, in default order — the single source of truth.
@@ -65,6 +65,8 @@ export const ADMIN_NAV = [
     { to: "/admin/media-gallery", label: "Media & Gallery", icon: Clapperboard },
     { to: "/admin/ebooks", label: "E-Books", icon: Tablet },
     { to: "/admin/careers", label: "Careers", icon: Briefcase },
+    // Academy workshops (workshops.py): the /academy workshop page, bookings, eReader codes.
+    { to: "/admin/workshops", label: "Academy workshops", icon: GraduationCap },
     { to: "/admin/messages", label: "Messages", icon: Mail },
     { to: "/admin/submissions", label: "Submissions", icon: FileText },
     { to: "/admin/waitlists", label: "Waitlists", icon: Inbox },
@@ -117,7 +119,7 @@ export const NAV_GROUPS = [
     { key: "orders", label: "Orders & Stock", icon: ShoppingBag, items: ["/admin/orders", "/admin/inventory", "/admin/warehouse"] },
     { key: "catalogue", label: "Catalogue", icon: Library, items: ["/admin/books", "/admin/books/reviews", "/admin/ebooks", "/admin/packs", "/admin/hampers", "/admin/authors"] },
     { key: "marketing", label: "Marketing", icon: Megaphone, items: ["/admin/marketing", "/admin/marketing/emails", "/admin/marketing/wishlists", "/admin/whatsapp", "/admin/coupons", "/admin/waitlists"] },
-    { key: "website", label: "Website", icon: Globe, items: ["/admin/pages", "/admin/pages/reading-lists", "/admin/pages/catalogues", "/admin/pages/event-highlights", "/admin/page-bookstore", "/admin/page-book", "/admin/navigation", "/admin/media", "/admin/media-gallery", "/admin/careers", "/admin/legal"] },
+    { key: "website", label: "Website", icon: Globe, items: ["/admin/pages", "/admin/pages/reading-lists", "/admin/pages/catalogues", "/admin/pages/event-highlights", "/admin/page-bookstore", "/admin/page-book", "/admin/navigation", "/admin/media", "/admin/media-gallery", "/admin/careers", "/admin/workshops", "/admin/legal"] },
     { key: "inbox", label: "Inbox", icon: Inbox, items: ["/admin/messages", "/admin/submissions", "/admin/spam"] },
     { key: "admin", label: "Admin", icon: Settings, items: ["/admin/audit", "/admin/settings"] },
 ];

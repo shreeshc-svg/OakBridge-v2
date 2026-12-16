@@ -1,0 +1,362 @@
+"""Academy workshop bookings (workshops_core + workshops.py), Dec 2026.
+Fake DB; Razorpay, email and audit are stubs.
+Run: python backend/tests/test_workshops.py"""
+import asyncio
+import copy
+import os
+import sys
+import types
+from datetime import date, datetime, timedelta, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+from _fakedb import DB  # noqa: E402
+
+failed = 0
+
+
+def check(cond, label):
+    global failed
+    print(("ok   " if cond else "FAIL ") + label)
+    failed += 0 if cond else 1
+
+
+class HTTPException(Exception):
+    def __init__(self, status_code=500, detail=""):
+        super().__init__(str(detail))
+        self.status_code, self.detail = status_code, detail
+
+
+class _Router:
+    def __init__(self, *a, **k):
+        pass
+
+    def __getattr__(self, name):
+        return lambda *a, **k: (lambda fn: fn)
+
+
+class BaseModel:
+    def __init__(self, **k):
+        for c in reversed(type(self).__mro__):
+            for kk, v in c.__dict__.items():
+                if not kk.startswith("_") and not callable(v) and not isinstance(v, (staticmethod, classmethod, property)):
+                    setattr(self, kk, copy.deepcopy(v) if isinstance(v, (list, dict)) else v)
+        self.__dict__.update(k)
+
+    def model_dump(self, exclude_none=False):
+        out = {}
+        for k, v in self.__dict__.items():
+            v = v.model_dump() if isinstance(v, BaseModel) else [x.model_dump() if isinstance(x, BaseModel) else x for x in v] if isinstance(v, list) else v
+            if not (exclude_none and v is None):
+                out[k] = v
+        return out
+
+
+def _mod(name, **attrs):
+    m = types.ModuleType(name)
+    m.__dict__.update(attrs)
+    sys.modules[name] = m
+    return m
+
+
+db, MAILS, AUD, ORDERS = DB(), [], [], []
+RZP = {"payments": {}, "order_items": {}}
+
+
+async def _audit(db_, action, **k):
+    AUD.append((action, k.get("meta")))
+
+
+async def _send_email(to, subject, html, reply_to=None, attachments=None, **k):
+    MAILS.append({"to": to, "subject": subject, "html": html, "att": attachments})
+    return True
+
+
+class _Orders:
+    def create(self, d):
+        ORDERS.append(d)
+        return {"id": f"order_{len(ORDERS)}"}
+
+
+class _Util:
+    def verify_payment_signature(self, d):
+        if d["razorpay_signature"] != "good":
+            raise ValueError("bad")
+
+
+class _Client:
+    order = _Orders()
+    utility = _Util()
+
+
+async def _fetch_payment(pid):
+    return RZP["payments"].get(pid)
+
+
+async def _fetch_order_payments(oid):
+    return RZP["order_items"].get(oid, [])
+
+
+_mod("fastapi", APIRouter=_Router, HTTPException=HTTPException, Depends=lambda *a, **k: None)
+_mod("fastapi.responses", Response=lambda **k: k)
+_mod("pydantic", BaseModel=BaseModel)
+_mod("audit", audit_log=_audit)
+_mod("extensions", db=db, require_admin=None, require_superadmin=None)
+_mod("payments", _require_client=lambda: _Client(), RAZORPAY_KEY_ID="rzp_test_x", _fetch_payment=_fetch_payment,
+     _fetch_order_payments=_fetch_order_payments)
+_mod("emailer", send_email=_send_email, ADMIN_NOTIFY_EMAIL="team@oakbridge.in")
+_mod("csv_export", csv_response=lambda f, h, r: {"file": f, "headers": h, "rows": list(r)})
+os.environ["JWT_SECRET"] = "test-secret"
+import workshops_core as core  # noqa: E402
+import workshops as ws_mod  # noqa: E402
+
+W = copy.deepcopy(core.DEFAULT_WORKSHOP)
+D = date.fromisoformat
+
+print("-- tiers --")
+T = W["tiers"]
+check(core.current_tier(T, D("2026-12-16"))["key"] == "hot" and core.current_tier(T, D("2026-12-25"))["key"] == "hot", "Hot Seat until 25 Dec (inclusive)")
+check(core.current_tier(T, D("2026-12-26"))["key"] == "early" and core.current_tier(T, D("2027-01-10"))["key"] == "early", "Early Bird 26 Dec – 10 Jan")
+check(core.current_tier(T, D("2027-01-11"))["key"] == "buzzer" and core.current_tier(T, D("2027-01-22"))["key"] == "buzzer", "Buzzer Beater 11 – 22 Jan")
+check(core.current_tier(T, D("2027-01-23"))["key"] == "standard" and core.current_tier(T, D("2027-02-05"))["key"] == "standard", "Standard 23 Jan – 5 Feb")
+check(core.current_tier(T, D("2027-02-06")) is None, "nothing on sale after the event")
+lad = core.public_ladder(T, D("2026-12-16"))
+check([x["state"] for x in lad] == ["on", "next", "later", "later"], "ladder: on / next / later")
+check(all("start" not in x and "end" not in x for x in lad), "ladder carries NO dates")
+check([x["state"] for x in core.public_ladder(T, D("2027-01-15"))] == ["past", "past", "on", "next"], "ladder: past tiers marked")
+
+print("-- seats --")
+check(core.few_left_label({"capacity": 60, "seats_used": 49, "few_left": 10}) is None, "11 left -> no count shown")
+check(core.few_left_label({"capacity": 60, "seats_used": 50, "few_left": 10}) == 10, "10 left -> 'Only 10 seats left'")
+check(core.few_left_label({"capacity": 60, "seats_used": 60, "few_left": 10}) is None and core.seats_left({"capacity": 60, "seats_used": 61}) == 0, "sold out -> no count, never negative")
+check(core.sales_state({**W, "published": False}, D("2026-12-16"), 60) == "not_published", "hidden until published")
+check(core.sales_state({**W, "published": True}, D("2026-12-16"), 0) == "sold_out" and core.sales_state({**W, "published": True}, D("2027-02-06"), 5) == "closed", "sold out / closed")
+
+print("-- pricing --")
+A = {"name": "Asha Rao", "email": "asha@x.in", "whatsapp": "98765 43210"}
+q, why = core.quote(W, D("2026-12-16"), [{**A, "books": ["b1", "b2"], "ebooks": ["e1", "e2"]}])
+lines = {ln["kind"]: ln for ln in q["attendees"][0]["lines"]}
+check(why is None and q["total"] == 3500 + 1400 + 600, "Hot Seat + both books (1400) + both eBooks (600) = 5500")
+check(lines["seat"]["taxable"] == 2966.10 and lines["seat"]["gst"] == 533.90, "seat price includes 18% GST (2966.10 + 533.90)")
+check(lines["books"]["gst"] == 0 and lines["books"]["saving"] == 150, "print books: no GST; bundle saves 150")
+check(lines["ebooks"]["taxable"] == 508.47 and lines["ebooks"]["gst"] == 91.53 and lines["ebooks"]["saving"] == 200, "eBooks include 18% GST; bundle saves 200")
+check(lines["free"]["amount"] == 0 and "Who Controls Your Mind" in lines["free"]["label"], "free eBook for every attendee")
+q, _ = core.quote(W, D("2026-12-16"), [{**A, "books": ["b1"], "ebooks": ["e1", "e2"]}])
+check(q["attendees"][0]["ebooks"] == ["e1"] and q["total"] == 3500 + 550 + 300, "an eBook needs its print book (e2 dropped without b2)")
+q, _ = core.quote(W, D("2026-12-16"), [{**A, "books": ["b2"], "ebooks": ["e2", "zz"]}])
+check(q["total"] == 3500 + 1000 + 500, "single book / eBook at their own prices; unknown keys ignored")
+q, _ = core.quote(W, D("2027-01-30"), [A])
+check(q["total"] == 7500 and q["tier"]["key"] == "standard", "price follows today's tier (never the client)")
+check(q["attendees"][0]["whatsapp"] == "+919876543210", "WhatsApp normalised to +91")
+_, why = core.quote(W, D("2026-12-16"), [A] * 6)
+check(why and "Up to 5" in why, "max 5 attendees per booking")
+_, why = core.quote(W, D("2026-12-16"), [A, {**A, "name": "Other"}])
+check(why and "twice" in why, "each attendee needs their own email")
+_, why = core.quote(W, D("2026-12-16"), [{**A, "whatsapp": "12345"}])
+check(why and "WhatsApp" in why, "WhatsApp number required and checked")
+_, why = core.quote(W, D("2026-12-16"), [A], {"gstin": "BAD"})
+check(why and "GSTIN" in why, "GSTIN checked when given")
+q, _ = core.quote(W, D("2026-12-16"), [A], {"gstin": "07abcde1234f1z5", "name": "Acme Pvt Ltd"})
+check(q["billing"]["gstin"] == "07ABCDE1234F1Z5" and q["billing"]["name"] == "Acme Pvt Ltd", "GSTIN + billing name kept")
+check(core.whatsapp("+44 7911 123456") == "+447911123456" and core.whatsapp("09876543210") == "+919876543210" and core.whatsapp("5876543210") is None, "WhatsApp: international ok, Indian must start 6–9")
+check(core.parse_codes("AB12-X\nAB12-X\n bad code \nCD34;EF56") == ["AB12-X", "CD34", "EF56"], "codes: one per line, deduped, junk dropped")
+
+
+async def main():
+    SA = {"email": "boss@oakbridge.in", "role": "superadmin"}
+    print("-- admin create (hidden) --")
+    w = await ws_mod.adm_create(ws_mod.CreateIn(), user=SA)
+    wid = w["id"]
+    check(w["published"] is False and w["capacity"] == 60 and w["seats_used"] == 0, "created from template, hidden, 60 seats")
+    check((await ws_mod.current())["workshop"] is None, "/academy shows nothing until published")
+    try:
+        await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(**A)], consent=True))
+        check(False, "booking refused while hidden")
+    except HTTPException as e:
+        check(e.status_code == 400 and "open" in str(e.detail), "booking refused while hidden")
+    pv = (await ws_mod.adm_preview(wid))["workshop"]
+    check(pv["preview"] and pv["state"] in ("open", "closed") and "code" not in pv["free_ebook"], "admin preview works; free code never public")
+    check(all("start" not in t and "end" not in t for t in pv["ladder"]), "public view has no tier dates")
+    try:
+        await ws_mod.quote(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(**A)]))
+        check(False, "public price breakup refused while hidden")
+    except HTTPException as e:
+        check(e.status_code == 404, "public price breakup refused while hidden")
+    q = await ws_mod.adm_quote(wid, ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(**A)]))
+    check(q["seats"] == 1 and q["total"] > 0, "admin preview can price a booking")
+
+    print("-- admin edit validation --")
+    for bad, label in (({"date": "5 Feb"}, "bad date"), ({"capacity": 0}, "capacity 0"), ({"tax_split": "vat"}, "tax split"),
+                       ({"tiers": [{"key": "a", "name": "A", "price": 1, "start": "2027-01-10", "end": "2027-01-01"}]}, "tier end before start"),
+                       ({"addons": {"books": [{"key": "b1", "price": 1}], "ebooks": [{"key": "e1", "for": "b9", "price": 1}]}}, "eBook for a missing book")):
+        try:
+            ws_mod.clean_update(bad, w)
+            check(False, f"rejects {label}")
+        except HTTPException as e:
+            check(e.status_code == 400, f"rejects {label}")
+    out = ws_mod.clean_update({"slug": "DPDP Workshop 2027!", "faqs": [{"q": "Q", "a": "A", "evil": "x"}], "free_ebook": {"title": "T", "code": "FREE-1"}}, w)
+    check(out["slug"] == "dpdp-workshop-2027" and out["faqs"] == [{"q": "Q", "a": "A"}] and out["free_ebook"]["code"] == "FREE-1", "slug cleaned, unknown fields dropped")
+    try:
+        ws_mod.clean_update({"capacity": 3}, {**w, "seats_used": 5})
+        check(False, "capacity can't drop below seats taken")
+    except HTTPException:
+        check(True, "capacity can't drop below seats taken")
+    await ws_mod.adm_update(wid, ws_mod.WorkshopIn(free_ebook={"title": "Who Controls Your Mind?", "code": "FREE-WCYM"}, capacity=3), user=SA)
+
+    print("-- publish --")
+    r = await ws_mod.adm_publish(wid, ws_mod.PublishIn(on=True), user=SA)
+    w = await db.workshops.find_one({"id": wid}, {"_id": 0})
+    check(r["published"] and (await ws_mod.current())["workshop"]["id"] == wid, "published -> on /academy")
+    w2 = await ws_mod.adm_create(ws_mod.CreateIn(), user=SA)
+    try:
+        await ws_mod.adm_publish(w2["id"], ws_mod.PublishIn(on=True), user=SA)
+        check(False, "only one live workshop at a time")
+    except HTTPException:
+        check(True, "only one live workshop at a time")
+    await ws_mod.adm_delete(w2["id"], user=SA)
+
+    print("-- codes --")
+    r = await ws_mod.adm_codes_add(wid, ws_mod.CodesIn(ebook_key="e1", text="E1-AAA\nE1-BBB\nE1-AAA"), user=SA)
+    r2 = await ws_mod.adm_codes_add(wid, ws_mod.CodesIn(ebook_key="e1", text="E1-BBB\nE1-CCC"), user=SA)
+    check(r == {"added": 2, "duplicates": 0} and r2 == {"added": 1, "duplicates": 1}, "paste codes: repeats in a paste and already-uploaded codes skipped")
+    await ws_mod.adm_codes_add(wid, ws_mod.CodesIn(ebook_key="e2", text="E2-AAA"), user=SA)
+    try:
+        await ws_mod.adm_codes_add(wid, ws_mod.CodesIn(ebook_key="zz", text="X1"), user=SA)
+        check(False, "unknown eBook refused")
+    except HTTPException:
+        check(True, "unknown eBook refused")
+
+    print("-- book: seats held atomically --")
+    full = ws_mod.AttendeeIn(**{**A, "books": ["b1", "b2"], "ebooks": ["e1", "e2"]})
+    two = ws_mod.AttendeeIn(name="Vik Dhyani", email="vik@x.in", whatsapp="+91 99999 88888", books=["b1"], ebooks=["e1"])
+    try:
+        await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[full], consent=False))
+        check(False, "T&C consent required")
+    except HTTPException as e:
+        check("Terms" in str(e.detail), "T&C consent required")
+    b1 = await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[full, two], billing=ws_mod.BillingIn(name="Acme"), consent=True))
+    cur = await db.workshops.find_one({"id": wid}, {"_id": 0})
+    tier_price = core.current_tier(cur["tiers"], core.today_ist())["price"]
+    check(cur["seats_used"] == 2 and b1["amount"] == int((tier_price * 2 + 1400 + 600 + 550 + 300) * 100), "2 seats held; Razorpay amount = server total")
+    check(ORDERS[-1]["notes"]["kind"] == "workshop" and ORDERS[-1]["notes"]["workshop_booking_id"] == b1["booking_id"], "Razorpay order tagged as a workshop booking")
+    try:
+        await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(name="X Y", email="x@x.in", whatsapp="9876500000"),
+                                                                    ws_mod.AttendeeIn(name="Z Y", email="z@x.in", whatsapp="9876500001")], consent=True))
+        check(False, "can't take more seats than are left")
+    except HTTPException as e:
+        check(e.status_code == 409 and "Only 1 seat left" in str(e.detail), "can't take more seats than are left (409, says how many)")
+    b2 = await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(name="Late Comer", email="late@x.in", whatsapp="9876500002", books=["b2"], ebooks=["e2"])], consent=True))
+    check((await db.workshops.find_one({"id": wid}, {"_id": 0}))["seats_used"] == 3 and (await ws_mod.current())["workshop"]["state"] == "sold_out", "last seat held -> sold out")
+
+    print("-- pay: signature + settle once --")
+    try:
+        await ws_mod.verify(ws_mod.VerifyIn(booking_id=b1["booking_id"], razorpay_order_id=b1["rzp_order_id"], razorpay_payment_id="pay_1", razorpay_signature="forged"))
+        check(False, "forged signature refused")
+    except HTTPException as e:
+        check(e.status_code == 400, "forged signature refused")
+    RZP["payments"]["pay_1"] = {"status": "captured", "amount": b1["amount"]}
+    r = await ws_mod.verify(ws_mod.VerifyIn(booking_id=b1["booking_id"], razorpay_order_id=b1["rzp_order_id"], razorpay_payment_id="pay_1", razorpay_signature="good"))
+    bk = await db.workshop_bookings.find_one({"id": b1["booking_id"]}, {"_id": 0})
+    check(r["ok"] and bk["status"] == "paid" and bk["invoice_no"].startswith("WS/2026-27/0001"), "paid; invoice number WS/2026-27/0001")
+    check(bk["attendees"][0]["codes"] == {"free": "FREE-WCYM", "e1": "E1-AAA", "e2": "E2-AAA"} and bk["attendees"][1]["codes"] == {"free": "FREE-WCYM", "e1": "E1-BBB"},
+          "each attendee gets their own codes + the free one")
+    att_mails = [m for m in MAILS if m["to"] in ("asha@x.in", "vik@x.in")]
+    check(len(att_mails) == 2 and "E1-AAA" in att_mails[0]["html"] and att_mails[0]["att"] and not att_mails[1]["att"], "one email per attendee; invoice PDF to the first")
+    check(att_mails[0]["att"][0][1][:4] == b"%PDF", "invoice is a real PDF")
+    check("+919999988888" in att_mails[1]["html"] and "WhatsApp" in att_mails[1]["html"], "email says which WhatsApp number we'll add")
+    check(any(m["to"] == "team@oakbridge.in" for m in MAILS), "team emailed")
+    n = len(MAILS)
+    res = await ws_mod.handle_webhook("payment.captured", {"order_id": b1["rzp_order_id"], "id": "pay_1", "amount": b1["amount"]})
+    check(res["workshop_booking"] == bk["number"] and len(MAILS) == n, "webhook after the browser: recognised, no second email")
+    check(await ws_mod.handle_webhook("payment.captured", {"order_id": "order_shop"}) is None, "a shop order isn't a workshop booking")
+
+    print("-- codes run out --")
+    RZP["payments"]["pay_2"] = {"status": "captured", "amount": b2["amount"]}
+    await ws_mod.handle_webhook("payment.captured", {"order_id": b2["rzp_order_id"], "id": "pay_2", "amount": b2["amount"]})
+    bk2 = await db.workshop_bookings.find_one({"id": b2["booking_id"]}, {"_id": 0})
+    team = [m for m in MAILS if m["to"] == "team@oakbridge.in"][-1]
+    check(bk2["status"] == "paid" and bk2["attendees"][0]["codes"]["e2"] is None and "code to follow" in MAILS[-2]["html"], "out of codes: paid anyway, 'code to follow'")
+    check("ran out" in team["html"], "team alerted to upload more")
+    check((await ws_mod.adm_codes(wid))["waiting"] == 1, "admin sees 1 attendee waiting")
+    await ws_mod.adm_codes_add(wid, ws_mod.CodesIn(ebook_key="e2", text="E2-BBB"), user=SA)
+    r = await ws_mod.adm_codes_send_pending(wid, user=SA)
+    bk2 = await db.workshop_bookings.find_one({"id": b2["booking_id"]}, {"_id": 0})
+    check(r["sent"] == 1 and bk2["attendees"][0]["codes"]["e2"] == "E2-BBB" and "E2-BBB" in MAILS[-1]["html"], "send pending codes -> emailed")
+
+    print("-- expiry --")
+    await ws_mod.adm_update(wid, ws_mod.WorkshopIn(capacity=5), user=SA)
+    b3 = await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(name="Slow Payer", email="slow@x.in", whatsapp="9876500003")], consent=True))
+    await db.workshop_bookings.update_one({"id": b3["booking_id"]}, {"$set": {"hold_until": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()}})
+    check(await ws_mod.release_expired() == 1 and (await db.workshops.find_one({"id": wid}, {"_id": 0}))["seats_used"] == 3, "unpaid after 20 min -> seat given back")
+    check(await ws_mod.release_expired() == 0, "given back once")
+    try:
+        await ws_mod.pay_again(b3["booking_id"], t="wrong")
+        check(False, "resume needs the booking token")
+    except HTTPException as e:
+        check(e.status_code == 404, "resume needs the booking token")
+    r = await ws_mod.pay_again(b3["booking_id"], t=b3["token"])
+    check(r["rzp_order_id"] and (await db.workshops.find_one({"id": wid}, {"_id": 0}))["seats_used"] == 4, "resume after expiry re-takes the seat")
+    await db.workshop_bookings.update_one({"id": b3["booking_id"]}, {"$set": {"status": "expired"}})
+    await db.workshops.update_one({"id": wid}, {"$inc": {"seats_used": -1}})
+    await db.workshops.update_one({"id": wid}, {"$set": {"seats_used": 5}})   # someone else took it
+    b3doc = await db.workshop_bookings.find_one({"id": b3["booking_id"]}, {"_id": 0})
+    await ws_mod.settle(b3doc, "pay_3", b3["amount"], "webhook", "captured")
+    after = await db.workshops.find_one({"id": wid}, {"_id": 0})
+    team = [m for m in MAILS if m["to"] == "team@oakbridge.in"][-1]
+    check(after["seats_used"] == 6 and "hold lapsed" in team["html"], "paid after expiry: honoured over capacity + team alerted")
+    r = await ws_mod.settle(b3doc, "pay_x", 1, "webhook", "failed")
+    check(r is False, "a non-captured payment never settles")
+
+    print("-- amount mismatch --")
+    await db.workshops.update_one({"id": wid}, {"$set": {"capacity": 20}})
+    b4 = await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(name="Odd Amount", email="odd@x.in", whatsapp="9876500004")], consent=True))
+    await ws_mod.settle(await db.workshop_bookings.find_one({"id": b4["booking_id"]}, {"_id": 0}), "pay_4", 100, "webhook", "captured")
+    bk4 = await db.workshop_bookings.find_one({"id": b4["booking_id"]}, {"_id": 0})
+    team = [m for m in MAILS if m["to"] == "team@oakbridge.in"][-1]
+    check(bk4["amount_mismatch"] and "captured ₹1.00" in team["html"], "captured amount ≠ total -> flagged and alerted")
+
+    print("-- confirmation page --")
+    v = await ws_mod.booking_view(b1["booking_id"], t=b1["token"])
+    check(v["status"] == "paid" and v["attendees"][0]["codes"]["e1"] == "E1-AAA", "confirmation shows codes once paid")
+    try:
+        await ws_mod.booking_view(b1["booking_id"], t="")
+        check(False, "confirmation needs the token")
+    except HTTPException:
+        check(True, "confirmation needs the token")
+
+    print("-- admin bookings --")
+    r = await ws_mod.adm_bookings(wid, q="vik", status="paid")
+    check(len(r["rows"]) == 1 and r["summary"]["books"] == {"b1": 2, "b2": 2} and r["summary"]["ebooks"]["e1"] == 2, "search + books to hand over totals")
+    await ws_mod.adm_checkin(wid, b1["booking_id"], ws_mod.CheckinIn(attendee=1), user=SA)
+    check((await ws_mod.adm_bookings(wid))["summary"]["checked_in"] == 1, "check-in counted")
+    csv = await ws_mod.adm_export(wid, "whatsapp", user=SA)
+    check(["Vik Dhyani", "+919999988888"] in csv["rows"], "WhatsApp export")
+    csv = await ws_mod.adm_export(wid, "attendees", user=SA)
+    check(len(csv["rows"]) == 5 and csv["headers"][0] == "Booking", "attendee export: every paid attendee")
+    pdf = await ws_mod.adm_invoice(wid, b1["booking_id"])
+    check(pdf["content"][:4] == b"%PDF", "invoice download")
+    used = (await db.workshops.find_one({"id": wid}, {"_id": 0}))["seats_used"]
+    await ws_mod.adm_cancel(wid, b4["booking_id"], ws_mod.CancelIn(reason="duplicate"), user=SA)
+    check((await db.workshops.find_one({"id": wid}, {"_id": 0}))["seats_used"] == used - 1, "cancel frees the seat")
+    try:
+        await ws_mod.adm_delete(wid, user=SA)
+        check(False, "can't delete with paid bookings")
+    except HTTPException:
+        check(True, "can't delete with paid bookings")
+
+    print("-- RBAC + wiring --")
+    src = open(os.path.join(os.path.dirname(HERE), "workshops.py")).read()
+    check('async def adm_publish(wid: str, body: PublishIn, user: dict = Depends(require_superadmin))' in src
+          and 'async def adm_cancel(wid: str, bid: str, body: CancelIn, user: dict = Depends(require_superadmin))' in src, "publish + cancel are super-admin POSTs")
+    rb = open(os.path.join(os.path.dirname(HERE), "rbac.py")).read()
+    check('"workshops": {"workshops"}' in rb, "RBAC section maps /api/admin/workshops")
+    pay = open(os.path.join(os.path.dirname(HERE), "payments.py")).read()
+    check(pay.index("workshops.handle_webhook") < pay.index('order_doc = await db.orders.find_one({"rzp_order_id": rzp_order_id}'), "webhook checks workshop bookings before shop orders")
+    srv = open(os.path.join(os.path.dirname(HERE), "server.py")).read()
+    check("app.include_router(workshops_public_router)" in srv and "app.include_router(workshops_admin_router)" in srv, "routers mounted")
+
+
+asyncio.run(main())
+print(f"\n{failed} FAILED" if failed else "\nALL PASSED")
+sys.exit(1 if failed else 0)

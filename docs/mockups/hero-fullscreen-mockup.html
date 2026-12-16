@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oakbridge — full-screen hero (mockup)</title>
+<style>
+/* =====================================================================
+   MOCKUP ONLY — self-contained (no web fonts/images: the preview loads
+   nothing from the web). In the real build, the slide backgrounds and
+   book covers are the images you upload in Admin.
+   ===================================================================== */
+:root{
+  --navy:#002B5C; --navy-deep:#06142b; --red:#CC0033; --amber:#F59E0B; --ink:#0b1220;
+  --serif: "Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
+  --sans: "Segoe UI",Inter,system-ui,-apple-system,Roboto,Arial,sans-serif;
+  --mono: ui-monospace,"Cascadia Code",Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#0a0f1a;color:#fff;font-family:var(--sans)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+
+/* ---------- preview chrome (not part of the design) ---------- */
+.toolbar{position:fixed;inset:0 0 auto 0;z-index:50;display:flex;flex-wrap:wrap;gap:6px;align-items:center;
+  padding:10px 14px;background:#0d1526;border-bottom:1px solid #1f2b44;font-size:12px}
+.toolbar b{margin-right:8px;letter-spacing:.08em;text-transform:uppercase;color:#8fa3c7;font-size:11px}
+.toolbar button{padding:6px 10px;border:1px solid #2a3a5c;border-radius:999px;color:#c9d6f0}
+.toolbar button.on{background:#F59E0B;color:#111;border-color:#F59E0B;font-weight:600}
+.toolbar .size{margin-left:auto;color:#8fa3c7;font-family:var(--mono)}
+.stage{position:fixed;inset:48px 0 0 0;display:grid;place-items:center;overflow:hidden;
+  background:radial-gradient(circle at 50% 0%,#16213a,#070b14 70%)}
+/* absolutely centred: a 1920px-wide box in a grid would be pushed to the
+   start edge (overflow is never allowed past the start), then scaled off-screen */
+.device{position:absolute;left:50%;top:50%;background:#fff;border-radius:18px;overflow:hidden;
+  box-shadow:0 0 0 10px #111827,0 0 0 11px #2a3a5c,0 40px 120px rgba(0,0,0,.6);
+  transform-origin:center center;container-type:size;container-name:screen}
+.page{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;scroll-behavior:smooth;background:#fff}
+
+/* ---------- site header (as today) ---------- */
+.hdr{position:sticky;top:0;z-index:20;height:var(--hdr);display:flex;align-items:center;gap:20px;
+  padding:0 4cqw;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);border-bottom:1px solid #e5e7eb;color:#1f2937}
+.logo{width:calc(var(--hdr) * .8);height:calc(var(--hdr) * .8);background:var(--red);display:grid;place-items:center;
+  color:#fff;font-weight:800;font-size:calc(var(--hdr) * .14);border-radius:2px;overflow:hidden}
+.nav{display:flex;gap:22px;font-size:15px;color:#374151}
+.burger{margin-left:auto;display:none;width:26px;height:18px;border-top:2px solid #111;border-bottom:2px solid #111;position:relative}
+.burger:after{content:"";position:absolute;left:0;right:0;top:6px;border-top:2px solid #111}
+@container screen (max-width: 900px){ .nav{display:none} .burger{display:block} }
+.device{--hdr:80px} .stage{top:var(--tb,48px)}
+@container screen (max-width: 700px){ .page{--hdr:64px} }
+
+/* =====================================================================
+   THE HERO
+   Height = the screen below the header, on every device. svh in the real
+   build (so a phone's address bar never hides the book button); cqh here.
+   ===================================================================== */
+.hero{position:relative;height:calc(100cqh - var(--hdr));min-height:520px;overflow:hidden;
+  background:var(--navy-deep);isolation:isolate;color:#fff}
+
+/* slides stack; the active one fades/zooms in */
+.slide{position:absolute;inset:0;opacity:0;visibility:hidden;transition:opacity .9s ease,visibility 0s .9s}
+.slide.on{opacity:1;visibility:visible;transition:opacity .9s ease}
+.bg{position:absolute;inset:-4%;background-size:cover;background-position:var(--focus,50% 50%);
+  transform:scale(1.02);will-change:transform}
+.slide.on .bg{animation:kenburns 9s ease-out forwards}
+@keyframes kenburns{from{transform:scale(1.02) translate3d(0,0,0)}to{transform:scale(1.12) translate3d(-1.2%,-1%,0)}}
+
+/* legibility scrim: always dark where the text sits, whatever the photo */
+.scrim{position:absolute;inset:0;background:
+  linear-gradient(90deg,rgba(4,12,28,.92) 0%,rgba(4,12,28,.72) 38%,rgba(4,12,28,.15) 70%,rgba(4,12,28,.35) 100%),
+  linear-gradient(0deg,rgba(4,12,28,.85) 0%,transparent 35%)}
+@container screen (max-width: 700px){
+  .scrim{background:linear-gradient(0deg,rgba(4,12,28,.95) 0%,rgba(4,12,28,.75) 45%,rgba(4,12,28,.2) 75%,rgba(4,12,28,.45) 100%)}
+}
+
+/* futuristic layers: perspective grid floor + particles + aurora */
+.grid{position:absolute;left:-50%;right:-50%;bottom:-10%;height:55%;z-index:1;pointer-events:none;opacity:.35;
+  background-image:linear-gradient(rgba(120,200,255,.35) 1px,transparent 1px),linear-gradient(90deg,rgba(120,200,255,.35) 1px,transparent 1px);
+  background-size:60px 60px;transform:perspective(500px) rotateX(62deg);transform-origin:bottom;
+  mask-image:linear-gradient(to top,#000 0%,transparent 85%);-webkit-mask-image:linear-gradient(to top,#000 0%,transparent 85%);
+  animation:gridmove 6s linear infinite}
+@keyframes gridmove{to{background-position:0 60px,0 0}}
+.aurora{position:absolute;inset:-20%;z-index:1;pointer-events:none;mix-blend-mode:screen;opacity:.55;
+  background:radial-gradient(40% 35% at var(--ax,70%) 30%,var(--accent-a,rgba(0,180,255,.35)),transparent 70%),
+             radial-gradient(35% 30% at 20% 80%,var(--accent-b,rgba(204,0,51,.28)),transparent 70%);
+  animation:drift 14s ease-in-out infinite alternate}
+@keyframes drift{to{transform:translate3d(4%,-3%,0) scale(1.05)}}
+canvas.particles{position:absolute;inset:0;z-index:2;pointer-events:none}
+
+/* ---------- content ---------- */
+.content{position:absolute;inset:0;z-index:5;display:grid;align-items:center;
+  grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:4cqw;padding:0 7cqw 9cqh}
+@container screen (max-width: 700px){
+  .content{grid-template-columns:1fr;grid-template-rows:auto 1fr;align-items:end;text-align:left;padding:2cqh 6cqw 19cqh;gap:2cqh}
+  .visual{order:-1;align-self:center}
+}
+@container screen (min-width: 701px) and (max-aspect-ratio: 1/1){   /* tablets in portrait */
+  .content{grid-template-columns:1fr;grid-template-rows:1fr auto;padding:4cqh 8cqw 16cqh;gap:3cqh}
+  .visual{order:-1}
+}
+.eyebrow{display:inline-flex;align-items:center;gap:10px;padding:7px 14px;border-radius:999px;
+  border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);backdrop-filter:blur(8px);
+  font:600 clamp(10px,1.05cqw,14px)/1 var(--mono);letter-spacing:.22em;text-transform:uppercase}
+.eyebrow i{width:8px;height:8px;border-radius:50%;background:var(--accent,#38bdf8);box-shadow:0 0 0 0 var(--accent,#38bdf8);animation:ping 1.8s infinite}
+@keyframes ping{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent,#38bdf8) 70%,transparent)}100%{box-shadow:0 0 0 12px transparent}}
+h1{font-family:var(--serif);font-weight:500;line-height:1.02;margin-top:clamp(14px,2.4cqh,32px);
+  font-size:clamp(34px,min(6.4cqw,9.5cqh),132px);letter-spacing:-.01em;text-wrap:balance}
+@container screen (max-width: 700px){ h1{font-size:clamp(30px,10.5cqw,52px)} }
+h1 .w{display:inline-block;opacity:0;transform:translateY(.45em) rotateX(-40deg);filter:blur(6px)}
+.slide.on h1 .w{animation:wordin .9s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(.25s + var(--i) * .07s)}
+@keyframes wordin{to{opacity:1;transform:none;filter:none}}
+h1 em{font-style:italic;background:linear-gradient(100deg,var(--accent,#38bdf8),#fff 55%,var(--accent2,#F59E0B));
+  -webkit-background-clip:text;background-clip:text;color:transparent;background-size:200% 100%;animation:shine 6s linear infinite}
+@keyframes shine{to{background-position:-200% 0}}
+.sub{margin-top:clamp(12px,2cqh,26px);max-width:46ch;color:rgba(255,255,255,.82);
+  font-size:clamp(15px,min(1.35cqw,2.3cqh),24px);line-height:1.5}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:clamp(14px,2.2cqh,26px)}
+.chip{padding:6px 12px;border-radius:8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);
+  font-size:clamp(12px,1cqw,15px);color:#dbe7ff;backdrop-filter:blur(6px)}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;margin-top:clamp(18px,3.4cqh,40px)}
+.btn{position:relative;padding:clamp(12px,1.6cqh,18px) clamp(20px,2.2cqw,34px);border-radius:999px;font-weight:600;
+  font-size:clamp(14px,1.1cqw,18px);letter-spacing:.04em;overflow:hidden;transition:transform .2s}
+.btn:hover{transform:translateY(-2px)}
+.btn.primary{background:var(--red);box-shadow:0 10px 40px -8px rgba(204,0,51,.8),inset 0 0 0 1px rgba(255,255,255,.2)}
+.btn.primary:after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.35) 50%,transparent 70%);
+  transform:translateX(-120%);animation:sweep 3.2s 1.2s infinite}
+@keyframes sweep{60%,100%{transform:translateX(120%)}}
+.btn.ghost{border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.06);backdrop-filter:blur(8px)}
+.reveal{opacity:0;transform:translateY(18px)}
+.slide.on .reveal{animation:up .8s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:var(--d,.6s)}
+@keyframes up{to{opacity:1;transform:none}}
+
+/* countdown (events) */
+.count{display:flex;gap:10px;margin-top:clamp(14px,2.2cqh,24px)}
+.count div{min-width:clamp(54px,5cqw,84px);padding:10px 8px;border-radius:12px;text-align:center;
+  background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.16)}
+.count b{display:block;font:600 clamp(20px,2.2cqw,38px)/1 var(--mono)}
+.count span{font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:#a9bbdc}
+
+/* ---------- the floating 3D book (the uploaded cover in the real build) ---------- */
+/* --w (book width) lives on .visual so the glow, ring and event tile all
+   scale with the same number on every screen */
+.visual{--w:clamp(150px,min(20cqw,44cqh),440px);position:relative;display:grid;place-items:center;perspective:1400px;height:100%;max-height:72cqh}
+.book3d{width:var(--w);aspect-ratio:2/3;position:relative;transform-style:preserve-3d;
+  transform:rotateY(-24deg) rotateX(6deg);transition:transform .25s ease-out;animation:float 6s ease-in-out infinite}
+/* phones: the text needs the room — smaller book, no chips, subtitle capped at 3 lines */
+@container screen (max-width: 700px){
+  .visual{--w:clamp(96px,min(30cqw,22cqh),180px)}
+  .meta{display:none}
+  .sub{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .count div{min-width:58px;padding:8px 6px}
+}
+/* short landscape phones / small laptops: keep everything above the dock */
+@container screen (max-height: 620px){ .sub{-webkit-line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden} .meta{display:none} }
+@keyframes float{50%{translate:0 -14px}}
+.book3d .front{position:absolute;inset:0;border-radius:3px 8px 8px 3px;overflow:hidden;
+  box-shadow:inset 6px 0 10px rgba(0,0,0,.35),0 40px 80px -20px rgba(0,0,0,.8)}
+.book3d .spine{position:absolute;top:0;bottom:0;left:0;width:calc(var(--w) * .12);transform-origin:left;transform:rotateY(90deg);filter:brightness(.6)}
+.book3d .pages{position:absolute;top:2%;bottom:2%;right:0;width:calc(var(--w) * .11);transform-origin:right;transform:rotateY(90deg);
+  background:repeating-linear-gradient(90deg,#f3efe6 0 2px,#d9d2c3 2px 3px)}
+.glow{position:absolute;width:calc(var(--w,300px) * 1.6);aspect-ratio:1;border-radius:50%;filter:blur(40px);opacity:.55;
+  background:radial-gradient(circle,var(--accent,#38bdf8),transparent 65%);z-index:-1}
+.ring{position:absolute;width:calc(var(--w,300px) * 1.9);aspect-ratio:1;border-radius:50%;border:1px solid rgba(255,255,255,.12);
+  animation:spin 30s linear infinite}
+.ring:before{content:"";position:absolute;top:-4px;left:50%;width:8px;height:8px;border-radius:50%;background:var(--accent,#38bdf8);box-shadow:0 0 16px var(--accent,#38bdf8)}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* generic cover art for the mockup (real build: your cover image) */
+.cover{position:absolute;inset:0;padding:12% 10%;display:flex;flex-direction:column;font-family:var(--serif);color:#fff}
+.cover small{font-style:italic;font-size:calc(var(--w) * .055);opacity:.85}
+.cover strong{font-weight:500;font-size:calc(var(--w) * .1);line-height:1.05;margin-top:6%;text-transform:uppercase;letter-spacing:.02em}
+.cover span{margin-top:auto;font-family:var(--sans);font-size:calc(var(--w) * .045);letter-spacing:.18em;text-transform:uppercase;opacity:.9}
+.cover .tag{position:absolute;top:0;right:9%;width:12%;height:11%;background:var(--red);display:grid;place-items:center;font:700 calc(var(--w)*.05)/1 var(--sans)}
+
+/* ---------- bottom bar: progress, counter, the book button ---------- */
+.dock{position:absolute;left:0;right:0;bottom:0;z-index:8;display:grid;grid-template-columns:1fr auto 1fr;align-items:end;
+  padding:0 7cqw clamp(16px,3.2cqh,40px)}
+.progress{display:flex;gap:10px;align-self:center;min-width:0}
+.progress button{flex:1;min-width:0;max-width:180px;text-align:left;padding-top:10px;position:relative;color:rgba(255,255,255,.55);
+  font-size:clamp(10px,.85cqw,13px);letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.progress button:before{content:"";position:absolute;top:0;left:0;right:0;height:3px;border-radius:3px;background:rgba(255,255,255,.18)}
+.progress button i{position:absolute;top:0;left:0;height:3px;width:0;border-radius:3px;background:linear-gradient(90deg,var(--amber),#fff)}
+.progress button.on{color:#fff}
+.progress button.done i{width:100%}
+.progress button.on i{animation:fill var(--dur,7s) linear forwards}
+.paused .progress button.on i{animation-play-state:paused}
+@keyframes fill{to{width:100%}}
+.counter{justify-self:end;align-self:center;font:500 clamp(12px,1cqw,15px)/1 var(--mono);color:rgba(255,255,255,.7);display:flex;gap:14px;align-items:center}
+.counter b{color:#fff;font-size:1.6em}
+.arrows button{width:42px;height:42px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);backdrop-filter:blur(6px)}
+/* below laptop width the titles under the bars go; bars stay as dots */
+@container screen (max-width: 1100px){ .progress button{font-size:0;padding-top:6px;max-width:64px} }
+@container screen (max-width: 700px){
+  .dock{grid-template-columns:1fr;justify-items:center;gap:14px}
+  .progress{order:2;width:60%;justify-content:center}
+  .counter{display:none}
+}
+
+/* THE ANIMATED BOOK BUTTON -> scrolls to the next section */
+.bookbtn{display:grid;justify-items:center;gap:8px;color:#fff}
+.bookbtn .orb{position:relative;width:clamp(58px,5.2cqw,86px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;
+  background:radial-gradient(circle at 30% 30%,rgba(255,255,255,.25),rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.35);
+  backdrop-filter:blur(10px);box-shadow:0 0 30px -4px var(--amber),inset 0 0 20px rgba(255,255,255,.08);transition:transform .25s}
+.bookbtn:hover .orb{transform:translateY(4px) scale(1.06)}
+.bookbtn .orb:before,.bookbtn .orb:after{content:"";position:absolute;inset:-8px;border-radius:50%;border:1px solid var(--amber);opacity:0;animation:halo 2.4s infinite}
+.bookbtn .orb:after{animation-delay:1.2s}
+@keyframes halo{0%{transform:scale(.85);opacity:.8}100%{transform:scale(1.5);opacity:0}}
+.bookbtn svg{width:58%;overflow:visible}
+.bookbtn .leaf{transform-origin:50% 50%;transform-box:fill-box;animation:flip 2.4s ease-in-out infinite}
+.bookbtn .leaf.l2{animation-delay:.25s} .bookbtn .leaf.l3{animation-delay:.5s}
+@keyframes flip{0%,15%{transform:scaleX(1)}45%{transform:scaleX(-1)}55%,100%{transform:scaleX(-1);opacity:0}}
+.bookbtn .label{font:600 10px/1 var(--mono);letter-spacing:.32em;text-transform:uppercase;opacity:.85}
+.bookbtn .chev{width:14px;height:14px;border-right:2px solid var(--amber);border-bottom:2px solid var(--amber);transform:rotate(45deg);animation:nudge 1.6s infinite}
+@keyframes nudge{50%{transform:translateY(5px) rotate(45deg)}}
+
+/* ---------- next section placeholder ---------- */
+.next{min-height:70cqh;padding:8cqh 7cqw;background:#fff;color:#0b1220;display:grid;grid-template-columns:1fr 1fr;gap:5cqw;align-items:center}
+.next h2{font-family:var(--serif);font-size:clamp(32px,4.5cqw,72px);font-weight:500;color:var(--navy);line-height:1.05}
+.next h2 em{color:var(--red)}
+.next p{color:#4b5563;margin-top:16px;max-width:52ch;line-height:1.6}
+.next .ph{aspect-ratio:4/3;background:linear-gradient(135deg,#e8edf5,#cfd8e6);border-radius:4px}
+@container screen (max-width: 700px){ .next{grid-template-columns:1fr} }
+
+@media (prefers-reduced-motion: reduce){
+  *,*:before,*:after{animation:none!important;transition:none!important}
+  h1 .w,.reveal{opacity:1!important;transform:none!important;filter:none!important}
+}
+</style>
+</head>
+<body>
+
+<div class="toolbar" id="toolbar">
+  <b>Preview on</b>
+  <button data-w="390" data-h="844">Phone</button>
+  <button data-w="820" data-h="1180">iPad portrait</button>
+  <button data-w="1180" data-h="820">iPad landscape</button>
+  <button data-w="1440" data-h="900">Laptop 14–15″</button>
+  <button data-w="1920" data-h="1080" class="on">21–24″ monitor</button>
+  <button data-w="2560" data-h="1440">27″ monitor</button>
+  <button data-w="3840" data-h="2160">32″ 4K</button>
+  <span class="size" id="size"></span>
+</div>
+
+<div class="stage" id="stage">
+  <div class="device" id="device">
+    <div class="page" id="page">
+      <header class="hdr">
+        <div class="logo">OakBridge</div>
+        <nav class="nav"><span>What We Do</span><span>Bookstore</span><span>eBook</span><span>Events</span><span>Academy</span><span>Authors</span><span>Gifting</span><span>About</span></nav>
+        <span class="burger" aria-hidden="true"></span>
+      </header>
+
+      <section class="hero" id="hero" aria-roledescription="carousel" aria-label="Latest from Oakbridge">
+        <canvas class="particles" id="particles" aria-hidden="true"></canvas>
+        <div class="aurora" aria-hidden="true"></div>
+        <div class="grid" aria-hidden="true"></div>
+        <div id="slides"></div>
+
+        <div class="dock">
+          <div class="progress" id="progress" role="tablist" aria-label="Highlights"></div>
+          <button class="bookbtn" id="bookbtn" aria-label="Scroll to the next section">
+            <span class="orb">
+              <svg viewBox="0 0 48 36" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                <path d="M24 6 C18 2 10 2 3 4 V32 C10 30 18 30 24 34 C30 30 38 30 45 32 V4 C38 2 30 2 24 6 Z" fill="rgba(255,255,255,.08)"/>
+                <path d="M24 6 V34"/>
+                <path class="leaf" d="M24 7 C28 4 34 4 40 5 V29 C34 28 28 29 24 32 Z" fill="rgba(245,158,11,.35)" stroke="#F59E0B"/>
+                <path class="leaf l2" d="M24 7 C28 4 34 4 40 5 V29 C34 28 28 29 24 32 Z" fill="rgba(255,255,255,.15)"/>
+                <path class="leaf l3" d="M24 7 C28 4 34 4 40 5 V29 C34 28 28 29 24 32 Z" fill="rgba(56,189,248,.25)" stroke="#38bdf8"/>
+              </svg>
+            </span>
+            <span class="label">Explore</span>
+            <span class="chev" aria-hidden="true"></span>
+          </button>
+          <div class="counter"><span><b id="cur">01</b> / <span id="tot">04</span></span>
+            <span class="arrows"><button id="prev" aria-label="Previous highlight">‹</button> <button id="next" aria-label="Next highlight">›</button></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="next" id="nextSection">
+        <div>
+          <div style="font:600 11px var(--mono);letter-spacing:.22em;color:#6b7280">EST. 2017 · A SCHOLARLY PRESS</div>
+          <h2>A library for<br>the <em>intellectually</em><br>restless.</h2>
+          <p>← The book button lands here: the next homepage section, exactly at the top of the screen, below the header.</p>
+        </div>
+        <div class="ph"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+/* The four highlights you would post in Admin. Background = your uploaded
+   photo (CSS art stands in here), focus = the point that must stay visible
+   when the photo is cropped to a phone or a 32" screen. */
+const SLIDES = [
+  { tag:"New release", accent:"#38bdf8", accent2:"#F59E0B", ax:"75%",
+    title:["Practical","Guide","to","the","DPDP","Act,"],"em":"2023",
+    sub:"Law and compliance for India's Digital Personal Data Protection Act — second edition, with forewords from the field.",
+    meta:["Puneet Bhasin","2nd edition","Hardback · eBook"], cta:"Order now", cta2:"Look inside",
+    bg:"radial-gradient(circle at 78% 40%,#0e3a6b 0%,#071a35 45%,#040c1c 100%),repeating-linear-gradient(90deg,rgba(56,189,248,.06) 0 1px,transparent 1px 42px)",
+    cover:{bg:"linear-gradient(160deg,#0b2447,#071226 60%,#0e3a6b)",small:"Practical Guide to",strong:"Digital Personal Data Protection Act, 2023",span:"Puneet Bhasin",tag:"2"} },
+  { tag:"New release", accent:"#f59e0b", accent2:"#34d399", ax:"65%",
+    title:["Gendering","Climate"],"em":"Futures",
+    sub:"Power, finance and justice in a warming world — a new collection on who pays, who decides and who adapts.",
+    meta:["Kalyani Shukla & Sandra V Kurian","Paperback"], cta:"Order now", cta2:"Read the preface",
+    bg:"radial-gradient(circle at 75% 45%,#7a4a0e 0%,#2b1a08 50%,#120a03 100%)",
+    cover:{bg:"linear-gradient(170deg,#c2562b,#e08a3c 55%,#f2c063)",small:"Power, Finance & Justice",strong:"Gendering Climate Futures",span:"Shukla · Kurian"} },
+  { tag:"Event · 28 Nov 2026", accent:"#22d3ee", accent2:"#a78bfa", ax:"70%", event:true,
+    title:["Law,","AI","&","Tech"],"em":"Summit 2026",
+    sub:"Where law meets innovation — judges, GCs and technologists on AI regulation, data and the future of practice.",
+    meta:["Shangri-La Eros, New Delhi","Saturday, 28 November"], cta:"Register now", cta2:"See speakers",
+    bg:"radial-gradient(circle at 70% 40%,#0a4a8a 0%,#061a3a 45%,#030814 100%)",
+    cover:null },
+  { tag:"Catalogue", accent:"#fb7185", accent2:"#F59E0B", ax:"72%",
+    title:["The","Spring","2026"],"em":"Catalogue",
+    sub:"Every new title in law, tax and the academy this season — in one place, with pre-order dates.",
+    meta:["42 new titles","Law · Tax · Academic"], cta:"Browse the catalogue", cta2:"Download PDF",
+    bg:"radial-gradient(circle at 72% 45%,#5a1024 0%,#250714 50%,#0d0308 100%)",
+    cover:{bg:"linear-gradient(160deg,#8f0d2c,#cc0033 60%,#ff5a6e)",small:"Oakbridge",strong:"Spring 2026 Catalogue",span:"Law · Tax · Academic"} },
+];
+
+const $ = (s, r=document) => r.querySelector(s);
+const slidesEl = $("#slides"), progressEl = $("#progress"), hero = $("#hero");
+const DUR = 7000;
+
+function words(arr, em, start){
+  let i = start || 0;
+  return arr.map(w => `<span class="w" style="--i:${i++}">${w}</span>`).join(" ") +
+         ` <span class="w" style="--i:${i}"><em>${em}</em></span>`;
+}
+SLIDES.forEach((s, k) => {
+  const el = document.createElement("article");
+  el.className = "slide"; el.setAttribute("aria-roledescription","slide"); el.setAttribute("aria-label", `${k+1} of ${SLIDES.length}`);
+  el.style.setProperty("--accent", s.accent); el.style.setProperty("--accent2", s.accent2);
+  const cover = s.cover ? `
+      <div class="book3d" data-tilt>
+        <div class="front" style="background:${s.cover.bg}"><div class="cover">
+          ${s.cover.tag?`<div class="tag">${s.cover.tag}</div>`:""}
+          <small>${s.cover.small}</small><strong>${s.cover.strong}</strong><span>${s.cover.span}</span></div></div>
+        <div class="spine" style="background:${s.cover.bg}"></div><div class="pages"></div>
+      </div>` : `
+      <div style="position:relative;width:calc(var(--w) * 1.05);aspect-ratio:1;display:grid;place-items:center" data-tilt>
+        <div style="position:absolute;inset:0;border-radius:28px;background:linear-gradient(145deg,rgba(34,211,238,.25),rgba(167,139,250,.18));border:1px solid rgba(255,255,255,.2);backdrop-filter:blur(12px);transform:rotate(-8deg)"></div>
+        <div style="position:relative;text-align:center;font-family:var(--mono)">
+          <div style="font-size:calc(var(--w) * .38);font-weight:700;line-height:1">28</div>
+          <div style="letter-spacing:.3em;font-size:calc(var(--w) * .07)">NOV 2026</div>
+        </div>
+      </div>`;
+  el.innerHTML = `
+    <div class="bg" style="background:${s.bg}"></div>
+    <div class="scrim"></div>
+    <div class="content">
+      <div class="text">
+        <span class="eyebrow reveal" style="--d:.1s"><i></i>${s.tag}</span>
+        <h1>${words(s.title, s.em)}</h1>
+        <p class="sub reveal" style="--d:.75s">${s.sub}</p>
+        <div class="meta reveal" style="--d:.9s">${s.meta.map(m=>`<span class="chip">${m}</span>`).join("")}</div>
+        ${s.event ? `<div class="count reveal" style="--d:1s" data-count="2026-11-28T09:30:00+05:30">
+            <div><b>--</b><span>days</span></div><div><b>--</b><span>hrs</span></div><div><b>--</b><span>min</span></div><div><b>--</b><span>sec</span></div></div>` : ""}
+        <div class="ctas reveal" style="--d:1.05s"><button class="btn primary">${s.cta} →</button><button class="btn ghost">${s.cta2}</button></div>
+      </div>
+      <div class="visual reveal" style="--d:.4s"><div class="ring"></div><div class="glow"></div>${cover}</div>
+    </div>`;
+  slidesEl.appendChild(el);
+  const b = document.createElement("button");
+  b.setAttribute("role","tab"); b.innerHTML = `<i></i>${s.tag} — ${s.title.join(" ")} ${s.em}`;
+  b.addEventListener("click", () => go(k, true));
+  progressEl.appendChild(b);
+});
+$("#tot").textContent = String(SLIDES.length).padStart(2,"0");
+
+let cur = -1, timer = null, paused = false;
+const slides = [...slidesEl.children], bars = [...progressEl.children];
+function go(k, user){
+  k = (k + SLIDES.length) % SLIDES.length;
+  slides.forEach((s,i)=>s.classList.toggle("on", i===k));
+  bars.forEach((b,i)=>{ b.classList.toggle("on", i===k); b.classList.toggle("done", i<k); const i2=b.querySelector("i"); i2.style.animation="none"; i2.offsetWidth; i2.style.animation=""; });
+  hero.style.setProperty("--dur", DUR+"ms");
+  $(".aurora").style.setProperty("--accent-a", SLIDES[k].accent + "55");
+  cur = k; $("#cur").textContent = String(k+1).padStart(2,"0");
+  clearTimeout(timer); if (!paused) timer = setTimeout(()=>go(cur+1), DUR);
+}
+$("#prev").onclick = () => go(cur-1, true);
+$("#next").onclick = () => go(cur+1, true);
+hero.addEventListener("mouseenter", ()=>{ paused=true; hero.classList.add("paused"); clearTimeout(timer); });
+hero.addEventListener("mouseleave", ()=>{ paused=false; hero.classList.remove("paused"); timer=setTimeout(()=>go(cur+1), 2500); });
+let tx=null; hero.addEventListener("touchstart",e=>tx=e.touches[0].clientX,{passive:true});
+hero.addEventListener("touchend",e=>{ if(tx==null)return; const dx=e.changedTouches[0].clientX-tx; if(Math.abs(dx)>45) go(cur+(dx<0?1:-1),true); tx=null; });
+document.addEventListener("keydown",e=>{ if(e.key==="ArrowRight")go(cur+1,true); if(e.key==="ArrowLeft")go(cur-1,true); });
+
+/* the book button: scroll to the next section, right below the sticky header */
+$("#bookbtn").onclick = () => {
+  const page = $("#page"), next = $("#nextSection"), hdr = $(".hdr").offsetHeight;
+  page.scrollTo({ top: next.offsetTop - hdr, behavior: "smooth" });
+};
+
+/* 3D tilt follows the pointer (desktop) */
+hero.addEventListener("pointermove", e => {
+  const r = hero.getBoundingClientRect(); const x=(e.clientX-r.left)/r.width-.5, y=(e.clientY-r.top)/r.height-.5;
+  hero.querySelectorAll(".slide.on [data-tilt]").forEach(t => t.style.transform = `rotateY(${-24 + x*22}deg) rotateX(${6 - y*14}deg)`);
+  hero.querySelectorAll(".slide.on .bg").forEach(b => b.style.translate = `${-x*14}px ${-y*10}px`);
+});
+
+/* event countdown */
+setInterval(()=>{ document.querySelectorAll("[data-count]").forEach(c=>{
+  let d=Math.max(0,(new Date(c.dataset.count)-Date.now())/1000); const v=[Math.floor(d/86400),Math.floor(d%86400/3600),Math.floor(d%3600/60),Math.floor(d%60)];
+  c.querySelectorAll("b").forEach((b,i)=>b.textContent=String(v[i]).padStart(2,"0")); }); },1000);
+
+/* particles: light, capped, paused when not visible */
+(function(){
+  const cv=$("#particles"), ctx=cv.getContext("2d"); let W,H,P=[];
+  function size(){ W=cv.width=hero.clientWidth; H=cv.height=hero.clientHeight; const n=Math.min(90,Math.round(W*H/22000));
+    P=Array.from({length:n},()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.6+.3,vx:(Math.random()-.5)*.25,vy:-Math.random()*.35-.05,a:Math.random()*.6+.2})); }
+  function tick(){ ctx.clearRect(0,0,W,H);
+    for(const p of P){ p.x+=p.vx; p.y+=p.vy; if(p.y<-5){p.y=H+5;p.x=Math.random()*W;}
+      ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,6.283); ctx.fillStyle=`rgba(180,225,255,${p.a})`; ctx.fill(); }
+    for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){ const a=P[i],b=P[j],d=Math.hypot(a.x-b.x,a.y-b.y);
+      if(d<110){ ctx.strokeStyle=`rgba(120,200,255,${.12*(1-d/110)})`; ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke(); } }
+    requestAnimationFrame(tick); }
+  new ResizeObserver(size).observe(hero); size();
+  if(!matchMedia("(prefers-reduced-motion: reduce)").matches) tick();
+})();
+
+/* ---------- preview chrome: fit the chosen device into the window ---------- */
+const device=$("#device"), stage=$("#stage");
+let dev={w:1920,h:1080};
+function fit(){ device.style.width=dev.w+"px"; device.style.height=dev.h+"px";
+  stage.style.setProperty("--tb", $("#toolbar").offsetHeight + "px");
+  const s=Math.min((stage.clientWidth-40)/dev.w,(stage.clientHeight-40)/dev.h,1);
+  device.style.transform=`translate(-50%,-50%) scale(${s})`; $("#size").textContent=`${dev.w}×${dev.h} · shown at ${Math.round(s*100)}%`; }
+$("#toolbar").addEventListener("click",e=>{ const b=e.target.closest("button[data-w]"); if(!b)return;
+  document.querySelectorAll("#toolbar button").forEach(x=>x.classList.remove("on")); b.classList.add("on");
+  dev={w:+b.dataset.w,h:+b.dataset.h}; fit(); $("#page").scrollTop=0; });
+addEventListener("resize",fit);
+/* open straight on a device: hero-fullscreen-mockup.html#phone (or #ipad…, #27) */
+const want = (location.hash || "").replace("#","").toLowerCase() || "phone";
+const pick = [...document.querySelectorAll("#toolbar button[data-w]")]
+  .find(b => b.textContent.toLowerCase().replace(/[^a-z0-9]/g,"").startsWith(want));
+if (pick) pick.click(); else fit();
+go(0);
+</script>
+</body>
+</html>

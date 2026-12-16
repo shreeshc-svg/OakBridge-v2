@@ -2256,6 +2256,9 @@ from admin_notifications import router as admin_notifications_router  # noqa: E4
 app.include_router(admin_notifications_router)
 from notify_config import router as notify_config_router  # noqa: E402  (Admin → Settings → Enquiry emails — super admins)
 app.include_router(notify_config_router)
+from workshops import public_router as workshops_public_router, admin_router as workshops_admin_router  # noqa: E402  (/academy workshop bookings — hidden until a super admin publishes)
+app.include_router(workshops_public_router)
+app.include_router(workshops_admin_router)
 from warehouse import wh_router, wh_admin_router  # noqa: E402
 app.include_router(inventory_router)
 app.include_router(wh_router)
