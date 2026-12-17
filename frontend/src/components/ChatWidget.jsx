@@ -412,6 +412,8 @@ export default function ChatWidget() {
                 .map((m) => ({ role: m.role, content: m.content }));
             const res = await sendChat(message, history, {
                 session_id: sessionId(), source: source || undefined,
+                // Which page the chat is open on — lets the server add the live workshop facts on /academy.
+                page: typeof window !== "undefined" ? window.location.pathname.slice(0, 120) : undefined,
                 order_ref: order?.ref || undefined, order_token: order?.token || undefined,
             });
             const { text: clean, go } = parseGo(res.reply);

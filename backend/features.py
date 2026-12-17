@@ -3806,6 +3806,9 @@ class ChatRequest(BaseModel):
     order_ref: Optional[str] = Field(default=None, max_length=40)
     order_token: Optional[str] = Field(default=None, max_length=64)
     source: Optional[str] = Field(default=None, max_length=40)
+    # The page the chat is open on (e.g. /academy) — only used to decide which
+    # live facts to hand the model (workshop_chat.py). Never trusted for access.
+    page: Optional[str] = Field(default=None, max_length=120)
 
 
 async def _relevant_books(message: str, limit: int = 5) -> str:
@@ -3855,7 +3858,7 @@ async def _relevant_books(message: str, limit: int = 5) -> str:
     return "\n".join(lines)
 
 
-async def _chat_system_prompt(orders_ctx: str = "", books_ctx: str = "") -> str:
+async def _chat_system_prompt(orders_ctx: str = "", books_ctx: str = "", ws_facts: str = "", ws_block: str = "") -> str:
     docs = await db.settings.find({}, {"_id": 0}).to_list(200)
     s = {**SETTINGS_DEFAULTS, **{d["key"]: d["value"] for d in docs}}
     try:
@@ -3937,7 +3940,9 @@ async def _chat_system_prompt(orders_ctx: str = "", books_ctx: str = "") -> str:
         "- Contact: info@oakbridge.in, phone +91 88003 37299, 934, Tower B3, Sohna–Gurgaon Rd, "
         "Sector 49, Spaze iTech Park, Gurugram, Haryana 122018.\n"
         f"- Category ids (for filter links): {cat_map}\n"
+        + ws_facts
         + books_block
+        + ws_block
         + order_block +
         "\nNAVIGATION & ACTIONS:\n"
         "- To take the user somewhere, reply with a SHORT confirmation, then on its own final line "
@@ -4182,7 +4187,16 @@ async def chat_endpoint(
         if g_ctx:
             orders_ctx = (orders_ctx + "\n" + g_ctx).strip()
     books_ctx = await _relevant_books(payload.message)
-    system = await _chat_system_prompt(orders_ctx, books_ctx)
+    # The live Academy workshop (and this person's own workshop booking) — read
+    # fresh every turn, so admin edits reach Asterisk immediately (workshop_chat.py).
+    ws_facts, ws_block = "", ""
+    try:
+        import workshop_chat
+        hist_text = "\n".join(t.content for t in payload.history[-6:] if t.role == "user")
+        ws_facts, ws_block = await workshop_chat.chat_context(payload.message, hist_text, user, payload.page or "")
+    except Exception:  # noqa: BLE001 — the workshop must never take the shop's chat down
+        log.exception("chat: workshop context failed")
+    system = await _chat_system_prompt(orders_ctx, books_ctx, ws_facts, ws_block)
     history = [{"role": t.role, "content": t.content} for t in payload.history][-6:]
     messages = history + [{"role": "user", "content": payload.message.strip()}]
     try:
