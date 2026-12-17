@@ -567,14 +567,14 @@ function StickyStrip({ ws, onRegister, hidden }) {
     const top = Math.max(0, ...(ws.ladder || []).map((x) => Number(x.price || 0)));
     return (
         <>
-            <div className="hidden md:flex fixed inset-x-0 bottom-0 z-30 items-center justify-center gap-4 pl-6 pr-28 py-2.5 text-white shadow-[0_-8px_24px_rgba(42,33,99,.25)]" style={{ background: C.ind }} data-testid="academy-strip">
-                <span className="text-[15px]" style={{ color: C.lav2 }}>🎓 <b className="text-white">Now enrolling</b> · {ws.title.split("—")[0].trim()} · {fmtDate(ws.date)} · {t.name}</span>
+            <div className="hidden md:flex fixed inset-x-0 bottom-0 z-30 items-center justify-center gap-4 pl-6 pr-28 py-2.5 border-t shadow-[0_-6px_20px_rgba(42,33,99,.12)]" style={{ background: C.lavbg, borderColor: C.lav2, color: C.ind }} data-testid="academy-strip">
+                <span className="text-[15px]" style={{ color: C.ind2 }}>🎓 <b style={{ color: C.ind }}>Now enrolling</b> · {ws.title.split("—")[0].trim()} · {fmtDate(ws.date)} · {t.name}</span>
                 <span className="bg-[#F59E0B] font-extrabold text-xl px-3 py-0.5 rounded" style={{ color: C.ind }}>{formatINR(t.price)}</span>
-                {top > t.price && <><span className="line-through" style={{ color: "#A9A3D9" }}>{formatINR(top)}</span><span className="bg-[#16A34A] text-[11px] font-bold px-2 py-1 rounded-full">SAVE {formatINR(top - t.price)}</span></>}
-                <button type="button" onClick={onRegister} className="bg-white font-bold px-4 py-2 text-sm" style={{ color: C.ind }}>Register →</button>
-                <button type="button" onClick={() => setClosed(true)} className="absolute right-[86px] text-lg" style={{ color: "#A9A3D9" }} aria-label="Hide">×</button>
+                {top > t.price && <><span className="line-through text-[#8B85C9]">{formatINR(top)}</span><span className="bg-[#16A34A] text-white text-[11px] font-bold px-2 py-1 rounded-full">SAVE {formatINR(top - t.price)}</span></>}
+                <button type="button" onClick={onRegister} className="font-bold px-4 py-2 text-sm text-white" style={{ background: C.ind }}>Register →</button>
+                <button type="button" onClick={() => setClosed(true)} className="absolute right-[86px] text-lg" style={{ color: C.ind2 }} aria-label="Hide">×</button>
             </div>
-            <div className="md:hidden fixed left-2 right-[84px] z-30 bg-white border shadow-lg flex items-center gap-2 px-3 py-2" style={{ bottom: "calc(var(--tray-h, 0px) + 0.5rem)", borderColor: C.ind }} data-testid="academy-mbar">
+            <div className="md:hidden fixed left-2 right-[84px] z-30 border shadow-lg flex items-center gap-2 px-3 py-2" style={{ bottom: "calc(var(--tray-h, 0px) + 0.5rem)", background: C.lavbg, borderColor: C.lav2 }} data-testid="academy-mbar">
                 <div className="flex-1 min-w-0 leading-tight"><b className="text-lg" style={{ color: C.ind }}>{formatINR(t.price)}</b>{top > t.price && <span className="text-xs line-through text-[#9CA3AF] ml-1.5">{formatINR(top)}</span>}<div className="text-[11px] text-[#6B7280]">{t.name} · {seatPrice(t, 3) < t.price ? `3+: ${formatINR(seatPrice(t, 3))} each` : "on now"}</div></div>
                 <button type="button" onClick={onRegister} className="bg-[#F59E0B] px-3.5 py-2 text-sm font-semibold" style={{ color: C.ind }}>Register</button>
             </div>
