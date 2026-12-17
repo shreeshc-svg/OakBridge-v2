@@ -208,7 +208,11 @@ async def _rzp_order(booking: dict) -> dict:
     except Exception as e:  # noqa: BLE001
         log.exception("workshop: Razorpay order failed for %s", booking["number"])
         raise HTTPException(status_code=502, detail="Payment gateway error — please try again.") from e
-    await db.workshop_bookings.update_one({"id": booking["id"]}, {"$set": {"rzp_order_id": o["id"]}})
+    # rzp_order_ids keeps EVERY order made for this booking: a buyer who closes the
+    # popup and presses Pay again gets a new order, but a UPI request on the first
+    # one can still be approved on their phone later — that payment must still
+    # find its booking (webhook / verify / admin check all look in this list).
+    await db.workshop_bookings.update_one({"id": booking["id"]}, {"$set": {"rzp_order_id": o["id"]}, "$addToSet": {"rzp_order_ids": o["id"]}})
     return {"rzp_order_id": o["id"], "key_id": pay.RAZORPAY_KEY_ID, "amount": int(round(booking["total"] * 100)), "currency": "INR"}
 
 
@@ -263,6 +267,8 @@ async def pay_again(bid: str, t: str = ""):
         raise HTTPException(status_code=404, detail="Booking not found.")
     if b["status"] == "paid":
         raise HTTPException(status_code=400, detail="This booking is already paid.")
+    if b["status"] == "cancelled":
+        raise HTTPException(status_code=400, detail="This booking was cancelled. Please start a new booking.")
     if b["status"] in ("expired", "failed"):
         if not await _take_seats(b["workshop_id"], int(b["seats"])):
             raise HTTPException(status_code=409, detail="Sorry — those seats have gone. Please start a new booking.")
@@ -273,6 +279,11 @@ async def pay_again(bid: str, t: str = ""):
             await db.workshops.update_one({"id": b["workshop_id"]}, {"$inc": {"seats_used": -int(b["seats"])}})
             raise HTTPException(status_code=409, detail="Please try again.")
         b["status"] = "pending"
+    else:
+        # Still held: restart the hold clock, so paying at minute 19 doesn't expire mid-payment.
+        ws = await db.workshops.find_one({"id": b["workshop_id"]}, {"_id": 0, "hold_minutes": 1})
+        await db.workshop_bookings.update_one({"id": bid, "status": "pending"}, {"$set": {
+            "hold_until": (_now() + timedelta(minutes=int((ws or {}).get("hold_minutes") or 20))).isoformat()}})
     pay = await _rzp_order(b)
     return {"booking_id": bid, "number": b["number"], "token": t, "total": b["total"], **pay,
             "prefill": {"name": b["billing"]["name"], "email": b["billing"]["email"], "contact": b["attendees"][0]["whatsapp"]}}
@@ -290,7 +301,7 @@ async def verify(body: VerifyIn):
     pay = _rzp()
     client = pay._require_client()
     b = await db.workshop_bookings.find_one({"id": body.booking_id}, {"_id": 0})
-    if not b or b.get("rzp_order_id") != body.razorpay_order_id:
+    if not b or body.razorpay_order_id not in (b.get("rzp_order_ids") or [b.get("rzp_order_id")]):
         raise HTTPException(status_code=404, detail="Booking not found.")
     try:
         client.utility.verify_payment_signature({"razorpay_order_id": body.razorpay_order_id, "razorpay_payment_id": body.razorpay_payment_id,
@@ -306,7 +317,10 @@ async def verify(body: VerifyIn):
 async def handle_webhook(event_type: str, payment: dict) -> Optional[dict]:
     """Called by payments.razorpay_webhook (signature already verified) for any
     Razorpay order. None if it isn't a workshop booking."""
-    b = await db.workshop_bookings.find_one({"rzp_order_id": payment.get("order_id")}, {"_id": 0})
+    oid = payment.get("order_id")
+    if not oid:
+        return None
+    b = await db.workshop_bookings.find_one({"$or": [{"rzp_order_id": oid}, {"rzp_order_ids": oid}]}, {"_id": 0})
     if not b:
         return None
     if event_type == "payment.captured":
@@ -330,7 +344,23 @@ async def settle(b: dict, payment_id: Optional[str], amount_paise, source: str, 
         {"$set": {"status": "paid", "paid_at": _now().isoformat(), "rzp_payment_id": payment_id, "paid_via": source,
                   "amount_paid_paise": amount_paise, "amount_mismatch": bool(amount_paise and int(amount_paise) != expected)}})
     if not r.modified_count:
-        return False   # already paid (browser and webhook both arrive)
+        # Already paid — normally the browser and the webhook both arriving. But a
+        # DIFFERENT payment id means the buyer paid twice (e.g. two orders, both
+        # approved): the money is taken, so the team must refund one by hand.
+        cur = await db.workshop_bookings.find_one({"id": b["id"]}, {"_id": 0, "status": 1, "rzp_payment_id": 1, "extra_payments": 1})
+        if payment_id and cur and cur.get("rzp_payment_id") and payment_id != cur["rzp_payment_id"] and payment_id not in (cur.get("extra_payments") or []):
+            await db.workshop_bookings.update_one({"id": b["id"]}, {"$addToSet": {"extra_payments": payment_id}})
+            log.warning("workshop: second payment %s on %s (%s)", payment_id, b["number"], cur.get("status"))
+            try:
+                from emailer import ADMIN_NOTIFY_EMAIL, send_email
+                if ADMIN_NOTIFY_EMAIL:
+                    await send_email(to=ADMIN_NOTIFY_EMAIL, subject=f"⚠ Workshop booking {b['number']} paid twice — refund one",
+                                     html=f"<p>Razorpay captured a second payment <b>{_esc(payment_id)}</b> (₹{int(amount_paise or 0) / 100:,.2f}) "
+                                          f"for booking <b>{_esc(b['number'])}</b>, which is already {_esc(cur.get('status'))} with payment "
+                                          f"{_esc(cur.get('rzp_payment_id'))}. Refund the duplicate in the Razorpay dashboard.</p>")
+            except Exception:  # noqa: BLE001
+                log.exception("workshop: duplicate-payment alert failed for %s", b["number"])
+        return False
     alerts = []
     if prev in ("expired", "failed"):
         # Their hold had lapsed and the seats were given back: honour the booking anyway.
@@ -616,6 +646,8 @@ def clean_update(body: dict, cur: dict) -> dict:
             p2, p3 = int(t.get("price2") or 0), int(t.get("price3") or 0)
             if min(price, p2, p3) < 0:
                 raise HTTPException(status_code=400, detail="Prices can't be negative.")
+            if price < 1:
+                raise HTTPException(status_code=400, detail=f"{t.get('name') or 'Each seat type'} needs a price (Razorpay can't take ₹0).")
             # Group prices (per seat, every seat in the booking): 2 attendees -> price2,
             # 3 or more -> price3. 0 = none. Never above the single-seat price.
             if (p2 and p2 > price) or (p3 and p3 > (p2 or price)):
@@ -897,9 +929,12 @@ async def adm_check_payment(wid: str, bid: str, user: dict = Depends(require_adm
     b = await db.workshop_bookings.find_one({"id": bid, "workshop_id": wid}, {"_id": 0})
     if not b or not b.get("rzp_order_id"):
         raise HTTPException(status_code=404, detail="No payment started for this booking.")
-    items = await _rzp()._fetch_order_payments(b["rzp_order_id"])
-    if items is None:
-        raise HTTPException(status_code=502, detail="Couldn't reach Razorpay — try again.")
+    items = []
+    for oid in b.get("rzp_order_ids") or [b["rzp_order_id"]]:
+        got = await _rzp()._fetch_order_payments(oid)
+        if got is None:
+            raise HTTPException(status_code=502, detail="Couldn't reach Razorpay — try again.")
+        items += got
     cap = next((p for p in items if p.get("status") == "captured"), None)
     if not cap:
         return {"paid": False, "attempts": len(items)}

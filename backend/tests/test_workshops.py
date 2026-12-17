@@ -324,6 +324,28 @@ async def main():
     r = await ws_mod.settle(b3doc, "pay_x", 1, "webhook", "failed")
     check(r is False, "a non-captured payment never settles")
 
+    print("-- two orders, both paid --")
+    await db.workshops.update_one({"id": wid}, {"$set": {"capacity": 30}})
+    b5 = await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(name="Two Orders", email="two@x.in", whatsapp="9876500005")], consent=True))
+    b5b = await ws_mod.pay_again(b5["booking_id"], t=b5["token"])      # closed the popup, pressed Pay again
+    check(b5b["rzp_order_id"] != b5["rzp_order_id"], "Pay again makes a new Razorpay order")
+    bk5 = await db.workshop_bookings.find_one({"id": b5["booking_id"]}, {"_id": 0})
+    check(set(bk5["rzp_order_ids"]) == {b5["rzp_order_id"], b5b["rzp_order_id"]}, "booking remembers every order")
+    n_team = len([m for m in MAILS if m["to"] == "team@oakbridge.in"])
+    res = await ws_mod.handle_webhook("payment.captured", {"order_id": b5["rzp_order_id"], "id": "pay_5a", "amount": b5["amount"]})
+    check(res and res["workshop_booking"] == bk5["number"] and (await db.workshop_bookings.find_one({"id": b5["booking_id"]}, {"_id": 0}))["status"] == "paid",
+          "payment on the FIRST order still confirms the booking")
+    await ws_mod.handle_webhook("payment.captured", {"order_id": b5b["rzp_order_id"], "id": "pay_5b", "amount": b5["amount"]})
+    team = [m for m in MAILS if m["to"] == "team@oakbridge.in"]
+    check(len(team) == n_team + 2 and "paid twice" in team[-1]["subject"], "second capture -> team told to refund one")
+    await ws_mod.handle_webhook("payment.captured", {"order_id": b5b["rzp_order_id"], "id": "pay_5b", "amount": b5["amount"]})
+    check(len([m for m in MAILS if m["to"] == "team@oakbridge.in"]) == n_team + 2, "...once (webhook retries don't re-alert)")
+    try:
+        ws_mod.clean_update({"tiers": [{"key": "a", "name": "A", "price": 0}]}, w)
+        check(False, "₹0 seat price refused")
+    except HTTPException:
+        check(True, "₹0 seat price refused")
+
     print("-- amount mismatch --")
     await db.workshops.update_one({"id": wid}, {"$set": {"capacity": 20}})
     b4 = await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(name="Odd Amount", email="odd@x.in", whatsapp="9876500004")], consent=True))
@@ -349,12 +371,17 @@ async def main():
     csv = await ws_mod.adm_export(wid, "whatsapp", user=SA)
     check(["Vik Dhyani", "+919999988888"] in csv["rows"], "WhatsApp export")
     csv = await ws_mod.adm_export(wid, "attendees", user=SA)
-    check(len(csv["rows"]) == 5 and csv["headers"][0] == "Booking", "attendee export: every paid attendee")
+    check(len(csv["rows"]) == 6 and csv["headers"][0] == "Booking", "attendee export: every paid attendee")
     pdf = await ws_mod.adm_invoice(wid, b1["booking_id"])
     check(pdf["content"][:4] == b"%PDF", "invoice download")
     used = (await db.workshops.find_one({"id": wid}, {"_id": 0}))["seats_used"]
     await ws_mod.adm_cancel(wid, b4["booking_id"], ws_mod.CancelIn(reason="duplicate"), user=SA)
     check((await db.workshops.find_one({"id": wid}, {"_id": 0}))["seats_used"] == used - 1, "cancel frees the seat")
+    try:
+        await ws_mod.pay_again(b4["booking_id"], t=b4["token"])
+        check(False, "a cancelled booking can't be paid again")
+    except HTTPException:
+        check(True, "a cancelled booking can't be paid again")
     try:
         await ws_mod.adm_delete(wid, user=SA)
         check(False, "can't delete with paid bookings")
@@ -363,7 +390,7 @@ async def main():
 
     lst = (await ws_mod.adm_list())["rows"]
     mine = next(x for x in lst if x["id"] == wid)
-    check(mine["paid_bookings"] == 3 and mine["seats_paid"] == 4, "admin list: paid bookings + paid seats (the screen's first call)")
+    check(mine["paid_bookings"] == 4 and mine["seats_paid"] == 5, "admin list: paid bookings + paid seats (the screen's first call)")
 
     t = await ws_mod.adm_template()
     t["benefits"].append({"title": "x"})
