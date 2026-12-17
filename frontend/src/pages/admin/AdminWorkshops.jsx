@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, ExternalLink, Eye, EyeOff, GripVertical, Lock, Plus
 import { adminUploadMedia, api, downloadBlob, formatApiError, formatINR } from "../../lib/api";
 import { isSuperadmin } from "../../lib/rbac";
 import { useAuth } from "../../context/AuthContext";
+import AcademyPageEditor from "../../components/admin/AcademyPageEditor";
 
 /*
  * Admin → Academy workshops (Dec 2026; backend/workshops.py).
@@ -29,6 +30,8 @@ export default function AdminWorkshops() {
     const [rows, setRows] = useState(null);
     const [sel, setSel] = useState("");
     const [tab, setTab] = useState("details");
+    // "Workshops" (bookings, prices, codes) or the whole "Academy page" (sections, order, banner) — Dec 2026.
+    const [area, setArea] = useState(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("area") === "page" ? "page" : "workshops"));
 
     const loadList = useCallback(() => api.get("/admin/workshops").then((r) => {
         setRows(r.data.rows);
@@ -62,7 +65,12 @@ export default function AdminWorkshops() {
                 )}
                 <button type="button" className={BTN} onClick={create} data-testid="ws-create"><Plus className="w-4 h-4" />New workshop</button>
             </div>
-            {rows === null ? <p className="text-sm text-[#4B5563]">Loading…</p> : !cur ? (
+            <div className="flex gap-1 mb-5 border border-[#E5E7EB] bg-white p-1 w-fit" role="tablist">
+                {[["workshops", "Workshops"], ["page", "Academy page"]].map(([k, l]) => (
+                    <button key={k} type="button" role="tab" aria-selected={area === k} onClick={() => setArea(k)} className={`px-4 py-2 text-sm ${area === k ? "bg-[#002B5C] text-white" : "text-[#4B5563]"}`} data-testid={`ws-area-${k}`}>{l}</button>
+                ))}
+            </div>
+            {area === "page" ? <AcademyPageEditor sa={sa} /> : rows === null ? <p className="text-sm text-[#4B5563]">Loading…</p> : !cur ? (
                 <p className="text-sm text-[#4B5563]">No workshops yet. “New workshop” starts one from the DPDP template, hidden from customers.</p>
             ) : (
                 <>

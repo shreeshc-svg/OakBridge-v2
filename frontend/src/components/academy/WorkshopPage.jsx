@@ -503,7 +503,7 @@ function addonBundle(items, price, two, many) {
 }
 
 // The struck original price (MRP) — only when it's really higher than ours.
-const Was = ({ list, price, className = "" }) =>
+export const Was = ({ list, price, className = "" }) =>
     Number(list) > Number(price) ? <span className={`text-[#9CA3AF] line-through font-normal mr-1.5 ${className}`}>{formatINR(list)}</span> : null;
 
 function AddonTable({ head, rows, bundle }) {
@@ -531,7 +531,7 @@ function AddonTable({ head, rows, bundle }) {
  * the attendees filled in above, or one sample attendee if the form is empty.
  * Takes no seats or codes and makes no booking (backend/workshops.py).
  */
-function PreviewTools({ wid, people, billing }) {
+export function PreviewTools({ wid, people, billing }) {
     const [to, setTo] = useState("");
     const [busy, setBusy] = useState("");
     const filled = people.some((a) => a.name.trim() || a.email.trim());
@@ -566,7 +566,7 @@ function PreviewTools({ wid, people, billing }) {
     );
 }
 
-function Field({ label, value, onChange, err, hint, type = "text", autoComplete }) {
+export function Field({ label, value, onChange, err, hint, type = "text", autoComplete }) {
     return (
         <label className="block text-xs text-[#4B5563]">{label}
             <input type={type} value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete}
@@ -576,7 +576,7 @@ function Field({ label, value, onChange, err, hint, type = "text", autoComplete 
     );
 }
 
-function Opt({ checked, onChange, title, sub, price, list, disabled, indent, plain }) {
+export function Opt({ checked, onChange, title, sub, price, list, disabled, indent, plain }) {
     return (
         <label className={`flex items-start gap-2.5 px-2.5 py-2 border border-[#E5E7EB] mt-2 bg-[#FCFCFD] ${indent ? "ml-6" : ""} ${disabled ? "opacity-45 cursor-not-allowed" : "cursor-pointer"}`}>
             <input type="checkbox" checked={checked} disabled={disabled} onChange={onChange} className="mt-1" />

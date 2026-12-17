@@ -475,8 +475,9 @@ def _attendee_html(ws: dict, b: dict, a: dict, idx: int) -> str:
 <!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="margin:0;padding:24px;background:#FFFFFF;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#002B5C;">
 <table cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:600px;border:1px solid #E5E7EB;">
-  <tr><td style="background:#002B5C;color:#FFFFFF;padding:20px 24px;">
-    <div style="font-family:monospace;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#F5B841;">You're booked · {_esc(b['number'])}</div>
+  <tr><td style="background:#2A2163;color:#FFFFFF;padding:20px 24px;">
+    <img src="{_site()}/academy-logo.png" width="64" height="64" alt="Oakbridge Academy" style="display:block;background:#FFFFFF;border-radius:4px;padding:3px;margin-bottom:12px;">
+    <div style="font-family:monospace;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#D9D5F8;">You're booked · {_esc(b['number'])}</div>
     <div style="font-family:Georgia,serif;font-size:22px;margin-top:6px;">{_esc(ws.get('title'))}</div>
     <div style="margin-top:6px;font-size:14px;">{_esc(core._d(ws.get('date')).strftime('%a, %d %B %Y') if core._d(ws.get('date')) else '')} · {_esc(ws.get('time_text'))}</div>
     <div style="font-size:14px;">{_esc(ws.get('venue'))}</div>
@@ -560,7 +561,13 @@ def build_invoice_pdf(ws: dict, b: dict) -> bytes:
                             title=f"Invoice {b.get('invoice_no') or b['number']}")
     s = inv.SELLER
     addr = (b["attendees"][0].get("address") or {}) if b.get("attendees") else {}
-    story = [Paragraph("TAX INVOICE" if not b.get("test") else "TAX INVOICE — TEST (not a real invoice)", title), Spacer(1, 6)]
+    story = []
+    # The Academy logo (backend/academy-logo.png — a PNG of frontend/public/academy-logo.svg).
+    logo = os.path.join(os.path.dirname(os.path.abspath(__file__)), "academy-logo.png")
+    if os.path.exists(logo):
+        from reportlab.platypus import Image as RLImage
+        story.append(RLImage(logo, width=22 * mm, height=22 * mm))
+    story += [Paragraph("TAX INVOICE" if not b.get("test") else "TAX INVOICE — TEST (not a real invoice)", title), Spacer(1, 6)]
     head = Table([[
         [Paragraph(s["name"], pb)] + [Paragraph(x, p) for x in s["address"]] + [Paragraph(f"GSTIN: {s['gstin']}", p)],
         [Paragraph(f"Invoice no: <b>{_esc(b.get('invoice_no') or '—')}</b>", p), Paragraph(f"Booking: {_esc(b['number'])}", p),

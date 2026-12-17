@@ -53,8 +53,9 @@ export default function WorkshopBooking() {
                     </p>
                 )}
                 <div className="grid md:grid-cols-[1fr_1.2fr] bg-white border border-[#E5E7EB]">
-                    <div className="bg-[#002B5C] text-white p-6">
-                        <div className="text-[11px] tracking-[0.2em] uppercase text-[#F5B841]">Booking {b.number}</div>
+                    <div className="bg-[#2A2163] text-white p-6">
+                        <img src="/academy-logo.svg" alt="Oakbridge Academy" className="h-14 w-14 bg-white rounded p-1 mb-3" />
+                        <div className="text-[11px] tracking-[0.2em] uppercase text-[#D9D5F8]">Booking {b.number}</div>
                         <div className="font-serif text-2xl my-2.5">{w.title}</div>
                         <div>{fmtDate(w.date)}{w.time_text ? ` · ${w.time_text}` : ""}</div>
                         {w.venue && <div className="mt-1">{w.venue}</div>}

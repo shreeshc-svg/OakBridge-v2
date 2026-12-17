@@ -125,6 +125,16 @@ def format_workshop(pv: dict) -> str:
     return "\n".join(x for x in L if x)
 
 
+async def _academy_page_text() -> str:
+    """The published Academy page (academy_page.py), flattened — every section's
+    words, including ones added later. Empty while the page is hidden."""
+    d = await db.academy_page.find_one({"id": "main", "published": True}, {"_id": 0, "blocks": 1})
+    if not d:
+        return ""
+    import academy_page_core
+    return academy_page_core.page_text(d.get("blocks") or [])
+
+
 async def _published() -> Optional[dict]:
     import workshops
     ws = await db.workshops.find_one({"published": True}, {"_id": 0}, sort=[("date", 1)])
@@ -193,13 +203,17 @@ async def chat_context(message: str, history_text: str = "", user: Optional[dict
     pv = await _published()
     text = f"{history_text}\n{message}"
     lines, note = await _bookings_for(user, text) if (_WS_NO_RE.search(text) or (user and _TOPIC_RE.search(text))) else ([], "")
-    if not pv and not lines and not note:
+    page_txt = await _academy_page_text()
+    if not pv and not lines and not note and not page_txt:
         return "", ""
     facts = f"- Oakbridge Academy is running a workshop: \"{pv['title']}\" on {pv['date']} — details and booking on /academy.\n" if pv else ""
     about = bool(_TOPIC_RE.search(text)) or (page or "").startswith("/academy") or bool(lines) or bool(note)
     if not about:
         return facts, ""
     block = ""
+    if page_txt:
+        block += ("\n\nACADEMY PAGE (live wording of /academy — use it for questions about the Academy, its mission and programmes; "
+                  "anything marked coming soon is not open yet):\n" + page_txt + "\n")
     if pv:
         block += ("\n\nACADEMY WORKSHOP (live from the /academy page — the ONLY source for workshop answers):\n" + format_workshop(pv) + "\n"
                   "WORKSHOP RULES:\n"

@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { GraduationCap, BookOpen, Award, MonitorPlay } from "lucide-react";
 import ComingSoon from "./ComingSoon";
 import WorkshopPage from "../components/academy/WorkshopPage";
+import AcademyPage from "../components/academy/AcademyPage";
 import { api, fetchSiteContent, fetchCollection, resolveCollection } from "../lib/api";
 import { useBootState } from "../lib/boot";
 import { useAuth } from "../context/AuthContext";
@@ -43,17 +44,29 @@ export default function Academy() {
     const previewId = sp.get("preview") || "";
     const { isAdmin } = useAuth();
     const [workshop, setWorkshop] = useBootState("academyWorkshop", null);
+    // Academy page v2 (academy_page.py): { page, workshop } once a super admin publishes it.
+    const [academy, setAcademy] = useBootState("academyPage", null);
     const [preview, setPreview] = useState(null);
+    const [pagePreview, setPagePreview] = useState(null);
 
     useEffect(() => {
         api.get("/workshops/current").then((r) => setWorkshop(r.data?.workshop || null)).catch(() => {});
-    }, [setWorkshop]);
+        api.get("/academy/page").then((r) => setAcademy(r.data?.page ? r.data : null)).catch(() => {});
+    }, [setWorkshop, setAcademy]);
     useEffect(() => {
         if (!previewId || !isAdmin) return;
+        if (previewId === "page") {
+            api.get("/admin/academy-page/preview").then((r) => setPagePreview(r.data || null)).catch(() => {});
+            return;
+        }
         api.get(`/admin/workshops/${previewId}/preview`).then((r) => setPreview(r.data?.workshop || null)).catch(() => {});
     }, [previewId, isAdmin]);
 
+    // ?preview=page (staff): the Academy page draft, with the workshop even if it's hidden.
+    if (pagePreview?.page) return <AcademyPage page={pagePreview.page} ws={pagePreview.workshop} preview />;
     if (preview) return <WorkshopPage ws={preview} preview />;
+    // Published Academy page takes over /academy; until then, today's page stays.
+    if (academy?.page) return <AcademyPage page={academy.page} ws={academy.workshop} />;
     if (workshop) return <WorkshopPage ws={workshop} />;
     return <AcademyComingSoon />;
 }

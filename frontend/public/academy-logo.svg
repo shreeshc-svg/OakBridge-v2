@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 460" role="img" aria-labelledby="t">
+  <title id="t">Oakbridge Academy</title>
+  <!-- Redrawn from the logo shared in chat (Dec 2026) — replace with the designer's original vector when available. -->
+  <defs>
+    <path id="spark" d="M0 -1 C0.12 -0.12 0.12 -0.12 1 0 C0.12 0.12 0.12 0.12 0 1 C-0.12 0.12 -0.12 0.12 -1 0 C-0.12 -0.12 -0.12 -0.12 0 -1 Z"/>
+  </defs>
+  <!-- sparkles -->
+  <use href="#spark" transform="translate(183 84) scale(17)" fill="#2B2464"/>
+  <use href="#spark" transform="translate(233 52) scale(15)" fill="#6F67C9"/>
+  <use href="#spark" transform="translate(222 102) scale(9)" fill="#2B2464"/>
+  <!-- head -->
+  <circle cx="270" cy="92" r="19" fill="#2B2464"/>
+  <!-- lavender arc (outer crescent) -->
+  <path d="M144 214 C146 152 196 116 258 126 C210 134 172 164 168 216 C160 216 152 215 144 214 Z" fill="#6F67C9"/>
+  <!-- indigo arc (inner crescent) -->
+  <path d="M168 240 C170 202 196 180 230 182 C204 192 190 212 188 242 C181 241 174 241 168 240 Z" fill="#2B2464"/>
+  <!-- leaping figure -->
+  <path d="M252 120 C286 116 304 150 290 186 C278 216 246 248 196 282 C226 248 246 220 250 192 C254 168 246 146 226 132 C234 124 243 121 252 120 Z" fill="#2B2464"/>
+  <!-- wordmark -->
+  <text x="230" y="362" text-anchor="middle" font-family="Montserrat, 'Arial Black', 'Segoe UI', Arial, sans-serif" font-weight="800" font-size="60" letter-spacing="3" fill="#2B2464">OAKBRIDGE</text>
+  <text x="230" y="424" text-anchor="middle" font-family="Montserrat, 'Segoe UI', Arial, sans-serif" font-weight="500" font-size="40" letter-spacing="15" fill="#6F67C9">ACADEMY</text>
+</svg>
