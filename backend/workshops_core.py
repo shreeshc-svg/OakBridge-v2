@@ -164,6 +164,49 @@ def attendee_lines(ws: dict, tier: dict, picks: dict, n: int = 1) -> list:
     return lines
 
 
+# Every attendee's address is required (Dec 2026: certificates, delegate kit, records).
+# State is a fixed list so it's clean in exports and can set the invoice's GST split.
+INDIAN_STATES = (
+    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh",
+    "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha",
+    "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal",
+    "Andaman and Nicobar Islands", "Chandigarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir",
+    "Ladakh", "Lakshadweep", "Puducherry",
+)
+OUTSIDE_INDIA = "Outside India"
+SELLER_STATE = "Haryana"   # invoice.SELLER — same state -> CGST + SGST, otherwise IGST
+
+
+def clean_address(a, name: str) -> tuple[Optional[dict], Optional[str]]:
+    a = a if isinstance(a, dict) else {}
+    line = " ".join(str(a.get("line") or "").split())[:300]
+    city = " ".join(str(a.get("city") or "").split())[:80]
+    state = str(a.get("state") or "").strip()
+    pin = re.sub(r"\s", "", str(a.get("pin") or ""))[:10]
+    if len(line) < 5:
+        return None, f"Enter the address for {name} (house / street / area)."
+    if len(city) < 2:
+        return None, f"Enter the city for {name}."
+    if state not in INDIAN_STATES and state != OUTSIDE_INDIA:
+        return None, f"Choose the state for {name}."
+    if state == OUTSIDE_INDIA:
+        if not re.fullmatch(r"[A-Za-z0-9-]{3,10}", pin):
+            return None, f"Enter the postal code for {name}."
+    elif not re.fullmatch(r"[1-9]\d{5}", pin):
+        return None, f"Enter a 6-digit PIN code for {name}."
+    return {"line": line, "city": city, "state": state, "pin": pin.upper()}, None
+
+
+def tax_split_for(ws: dict, state: str) -> str:
+    """igst | cgst_sgst. Setting "auto" (default): the buyer's (attendee 1's) state —
+    Haryana, where Oakbridge is registered, is CGST + SGST; anywhere else IGST.
+    The admin can force either. Confirm the place-of-supply rule with the accountant."""
+    s = ws.get("tax_split") or "auto"
+    if s in ("igst", "cgst_sgst"):
+        return s
+    return "cgst_sgst" if state == SELLER_STATE else "igst"
+
+
 def clean_attendee(a: dict) -> tuple[Optional[dict], Optional[str]]:
     name = " ".join(str(a.get("name") or "").split())[:NAME_MAX]
     email = str(a.get("email") or "").strip()[:EMAIL_MAX]
@@ -175,7 +218,10 @@ def clean_attendee(a: dict) -> tuple[Optional[dict], Optional[str]]:
     wa = whatsapp(a.get("whatsapp"))
     if not wa:
         return None, f"Enter a WhatsApp number for {name} (10-digit Indian mobile, or with + country code)."
-    return {"name": name, "email": email, "whatsapp": wa, "org": org,
+    addr, why = clean_address(a.get("address"), name)
+    if why:
+        return None, why
+    return {"name": name, "email": email, "whatsapp": wa, "org": org, "address": addr,
             "books": [str(k) for k in (a.get("books") or [])][:10], "ebooks": [str(k) for k in (a.get("ebooks") or [])][:10]}, None
 
 
@@ -227,8 +273,9 @@ def quote(ws: dict, on: date, attendees: list, billing: Optional[dict] = None) -
     gst = round(sum(ln["gst"] for a in clean for ln in a["lines"]), 2)
     return {"tier": {"key": tier.get("key"), "name": tier.get("name"), "price": tier.get("price"), "seat_price": seat_price(tier, n)},
             "attendees": clean, "seats": n, "total": total, "gst_included": gst,
+            "tax_split": tax_split_for(ws, clean[0]["address"]["state"]),
             "billing": {"name": " ".join(str(b.get("name") or clean[0]["name"]).split())[:NAME_MAX], "gstin": gstin,
-                        "email": clean[0]["email"]}}, None
+                        "email": clean[0]["email"], "state": clean[0]["address"]["state"]}}, None
 
 
 # ------------------------------------------------------------------ codes ---
@@ -323,7 +370,7 @@ DEFAULT_WORKSHOP = {
     "hold_minutes": 20,
     "seat_gst_rate": 18,
     "ebook_gst_rate": 18,
-    "tax_split": "igst",
+    "tax_split": "auto",
     "tiers": [
         {"key": "hot", "name": "Hot Seat", "price": 3500, "price2": 3200, "price3": 3000, "start": None, "end": "2026-12-25", "blurb": "Our lowest price — for the first to book"},
         {"key": "early", "name": "Early Bird", "price": 4500, "price2": 4200, "price3": 4000, "start": "2026-12-26", "end": "2027-01-10", "blurb": "Coming up"},

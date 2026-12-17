@@ -57,6 +57,13 @@ check(/<Was list=\{list\} price=\{p\}/.test(page) && /Number\(list\) > Number\(p
 check(/x\.list_price\) > Number\(x\.price\)/.test(page), "bundle strikes the sum of originals only when every item has one");
 check(/data-testid="workshop-booking-seat"/.test(page) && /\{tier\.name\} seat · \{formatINR\(seatPrice\(tier, people\.length\)\)\}/.test(page), "the form says which seat type is being booked, at what price");
 check(/x\.key === "agenda" && x\.on === false \? \{ key: "agenda_soon"/.test(page) && /agenda_soon: \(bg\) =>/.test(page), "hidden Agenda -> 'Agenda coming soon' in its place");
+// Address (mandatory, Dec 2026) — same states and PIN rule as the server
+const py = readFileSync(join(SRC, "..", "..", "backend", "workshops_core.py"), "utf8");
+const pyStates = [...py.slice(py.indexOf("INDIAN_STATES = ("), py.indexOf(")\n", py.indexOf("INDIAN_STATES = ("))).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+check(JSON.stringify(pyStates) === JSON.stringify(P.INDIAN_STATES) && P.INDIAN_STATES.length === 36, "state list matches the server (36)");
+check(P.PIN_RE.test("122001") && !P.PIN_RE.test("022001") && !P.PIN_RE.test("12345"), "PIN: 6 digits, not starting 0");
+check(/Active email ID \*/.test(page) && /WhatsApp number \*/.test(page) && /City \*/.test(page) && /data-testid=\{`workshop-address-\$\{i\}`\}/.test(page), "email, WhatsApp and address marked required on every attendee");
+check(/\{preview && <PreviewTools/.test(page) && /\/test-email`/.test(page), "preview page has the test-email tools (staff only)");
 // Page layout (drag-and-drop order, Dec 2026)
 check(/sections\.map\(\(key, i\) => <React\.Fragment key=\{key\}>\{BLOCKS\[key\]/.test(page) && /\.filter\(\(x\) => x\.on !== false && \(x\.key === "agenda_soon" \|\| has\[x\.key\]\)\)/.test(page),
     "the page renders sections in the saved order, skipping hidden / empty ones");

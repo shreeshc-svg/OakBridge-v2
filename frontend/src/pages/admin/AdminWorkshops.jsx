@@ -199,8 +199,8 @@ function Details({ wid, onSaved }) {
                         {T("seat_gst_rate", "Seat GST %", { type: "number" })}
                         {T("ebook_gst_rate", "eBook GST %", { type: "number" })}
                         <label className="block text-xs text-[#4B5563]">Invoice shows
-                            <select className={`${IN} mt-1`} value={f.tax_split || "igst"} onChange={(e) => set("tax_split", e.target.value)}>
-                                <option value="igst">IGST</option><option value="cgst_sgst">CGST + SGST</option>
+                            <select className={`${IN} mt-1`} value={f.tax_split || "auto"} onChange={(e) => set("tax_split", e.target.value)}>
+                                <option value="auto">Automatic — Haryana buyer: CGST + SGST, elsewhere IGST</option><option value="igst">Always IGST</option><option value="cgst_sgst">Always CGST + SGST</option>
                             </select>
                         </label>
                     </div>
@@ -467,7 +467,8 @@ function Bookings({ w, sa }) {
                                         <tbody>
                                             {b.attendees.map((a, i) => (
                                                 <tr key={i} className="border-t border-[#F1F5F9] align-top">
-                                                    <td className="py-1.5">{a.name}<div className="text-xs text-[#6B7280]">{a.email}{a.org ? ` · ${a.org}` : ""}</div></td>
+                                                    <td className="py-1.5">{a.name}<div className="text-xs text-[#6B7280]">{a.email}{a.org ? ` · ${a.org}` : ""}</div>
+                                                        {a.address && <div className="text-xs text-[#6B7280]">{[a.address.line, a.address.city, a.address.state, a.address.pin].filter(Boolean).join(", ")}</div>}</td>
                                                     <td className="font-mono text-xs">{a.whatsapp}</td>
                                                     <td className="text-xs">{(a.books || []).map((k) => bookTitle[k] || k).join("; ") || "—"}</td>
                                                     <td className="text-xs font-mono">{Object.entries(a.codes || {}).map(([k, c]) => <div key={k}>{k}: {c || <span className="text-[#CC0033]">waiting</span>}</div>)}</td>

@@ -106,12 +106,23 @@ _mod("extensions", db=db, require_admin=None, require_superadmin=None)
 _mod("payments", _require_client=lambda: _Client(), RAZORPAY_KEY_ID="rzp_test_x", _fetch_payment=_fetch_payment,
      _fetch_order_payments=_fetch_order_payments)
 _mod("emailer", send_email=_send_email, ADMIN_NOTIFY_EMAIL="team@oakbridge.in")
+MX = {"gmial.com": False, "nowhere.invalid": False}
+
+
+async def _domains_mx(domains):
+    return {d: MX.get(d, True) for d in domains}
+
+
+_mod("marketing", domains_mx=_domains_mx)
+_mod("marketing_core", suggest_domain=lambda d: "gmail.com" if d == "gmial.com" else None)
 _mod("csv_export", csv_response=lambda f, h, r: {"file": f, "headers": h, "rows": list(r)})
 os.environ["JWT_SECRET"] = "test-secret"
 import workshops_core as core  # noqa: E402
 import workshops as ws_mod  # noqa: E402
 
 W = copy.deepcopy(core.DEFAULT_WORKSHOP)
+ADDR = {"line": "12 MG Road, Sector 14", "city": "Gurugram", "state": "Haryana", "pin": "122001"}
+ws_mod.AttendeeIn.address = ADDR   # the existing booking tests: every attendee has a (valid) address
 D = date.fromisoformat
 
 print("-- tiers --")
@@ -146,7 +157,7 @@ check(core.sales_state({**W, "published": False}, D("2026-12-16"), 60) == "not_p
 check(core.sales_state({**W, "published": True}, D("2026-12-16"), 0) == "sold_out" and core.sales_state({**W, "published": True}, D("2027-02-06"), 5) == "closed", "sold out / closed")
 
 print("-- pricing --")
-A = {"name": "Asha Rao", "email": "asha@x.in", "whatsapp": "98765 43210"}
+A = {"name": "Asha Rao", "email": "asha@x.in", "whatsapp": "98765 43210", "address": ADDR}
 q, why = core.quote(W, D("2026-12-16"), [{**A, "books": ["b1", "b2"], "ebooks": ["e1", "e2"]}])
 lines = {ln["kind"]: ln for ln in q["attendees"][0]["lines"]}
 check(why is None and q["total"] == 3500 + 1400 + 600, "Hot Seat + both books (1400) + both eBooks (600) = 5500")
@@ -163,6 +174,20 @@ check(q["total"] == 7500 and q["tier"]["key"] == "standard", "price follows toda
 check(q["attendees"][0]["whatsapp"] == "+919876543210", "WhatsApp normalised to +91")
 _, why = core.quote(W, D("2026-12-16"), [{**A, "email": f"a{i}@x.in"} for i in range(11)])
 check(why and "Up to 10" in why, "max 10 attendees per booking")
+
+print("-- address (mandatory) + GST split --")
+for bad, label in (({}, "missing"), ({**ADDR, "line": "x"}, "no street"), ({**ADDR, "city": ""}, "no city"), ({**ADDR, "state": "Gotham"}, "unknown state"),
+                   ({**ADDR, "pin": "12345"}, "5-digit PIN"), ({**ADDR, "pin": "022001"}, "PIN starting 0")):
+    _, why = core.quote(W, D("2026-12-16"), [{**A, "address": bad}])
+    check(bool(why), f"address refused: {label}")
+q, _ = core.quote(W, D("2026-12-16"), [{**A, "address": {**ADDR, "pin": " 122 001 "}}])
+check(q["attendees"][0]["address"]["pin"] == "122001", "PIN spaces removed")
+q, why = core.quote(W, D("2026-12-16"), [{**A, "address": {"line": "1 Baker Street", "city": "London", "state": "Outside India", "pin": "nw16xe"}}])
+check(why is None and q["attendees"][0]["address"]["pin"] == "NW16XE" and q["tax_split"] == "igst", "outside India: postal code, IGST")
+check(q["tax_split"] == "igst" and core.quote(W, D("2026-12-16"), [A])[0]["tax_split"] == "cgst_sgst", "auto: Haryana buyer -> CGST+SGST, elsewhere IGST")
+check(core.quote({**W, "tax_split": "igst"}, D("2026-12-16"), [A])[0]["tax_split"] == "igst", "admin can force IGST")
+check(core.quote(W, D("2026-12-16"), [A, {**A, "email": "z@x.in", "address": {**ADDR, "state": "Delhi"}}])[0]["billing"]["state"] == "Haryana", "place of supply = attendee 1's state")
+check(len(core.INDIAN_STATES) == 36, "28 states + 8 union territories")
 
 print("-- group seat prices (every seat in the booking) --")
 grp = lambda d, n: core.quote(W, D(d), [{**A, "email": f"g{i}@x.in"} for i in range(n)])[0]
@@ -421,6 +446,41 @@ async def main():
     check(len(core.DEFAULT_WORKSHOP["benefits"]) == 7 and len((await ws_mod.adm_template())["benefits"]) == 7, "template endpoint: 7 benefits, a copy (the template itself can't be changed)")
     src_w = open(os.path.join(os.path.dirname(HERE), "workshops.py")).read()
     check(src_w.index('"/template/defaults"') < src_w.index('@admin_router.get("/{wid}")'), "template route declared before /{wid}")
+
+    print("-- active email (domain check) --")
+    try:
+        await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(name="Typo Person", email="t@gmial.com", whatsapp="9876500009")], consent=True))
+        check(False, "email domain that can't receive mail refused")
+    except HTTPException as e:
+        check(e.status_code == 400 and "did you mean @gmail.com" in str(e.detail), "email domain that can't receive mail refused, with a 'did you mean'")
+    check(await ws_mod.email_problem(["a@ok.in"]) is None, "a domain that receives mail passes")
+    sys.modules["marketing"].domains_mx = None   # lookup breaks
+    check(await ws_mod.email_problem(["a@nowhere.invalid"]) is None, "DNS lookup failing never blocks a booking")
+    sys.modules["marketing"].domains_mx = _domains_mx
+
+    print("-- preview: test emails --")
+    used_before = (await db.workshops.find_one({"id": wid}, {"_id": 0}))["seats_used"]
+    nb, nc = await db.workshop_bookings.count_documents({}), await db.workshop_codes.count_documents({"booking_id": {"$ne": None}})
+    m0 = len(MAILS)
+    r = await ws_mod.adm_test_email(wid, ws_mod.TestIn(to="me@oakbridge.in"), user=SA)
+    new = MAILS[m0:]
+    check(r["used"] == "sample" and r["sent"] == r["expected"] == 2 and all(m["to"] == "me@oakbridge.in" for m in new), "empty form -> sample attendee; attendee email + team alert, ONLY to the typed address")
+    check(new[0]["subject"].startswith("[TEST") and new[0]["att"][0][1][:4] == b"%PDF" and "TEST-E1-CODE" in new[0]["html"], "marked TEST, invoice attached, sample codes")
+    check("[TEST — team alert]" in new[1]["subject"] and "Gurugram" in new[1]["html"], "team alert shows the address")
+    r = await ws_mod.adm_test_email(wid, ws_mod.TestIn(to="me@oakbridge.in", attendees=[ws_mod.AttendeeIn(**{**A, "books": ["b2"]}),
+                                                                                     ws_mod.AttendeeIn(**{**A, "email": "b@x.in", "name": "Bo"})]), user=SA)
+    check(r["used"] == "form" and r["expected"] == 3 and r["total"] == core.seat_price(core.current_tier(W["tiers"], core.today_ist()), 2) * 2 + 1000, "filled form -> its attendees and price")
+    check((await db.workshops.find_one({"id": wid}, {"_id": 0}))["seats_used"] == used_before and await db.workshop_bookings.count_documents({}) == nb
+          and await db.workshop_codes.count_documents({"booking_id": {"$ne": None}}) == nc, "tests take no seats, no codes, no booking")
+    try:
+        await ws_mod.adm_test_email(wid, ws_mod.TestIn(to="nope"), user=SA)
+        check(False, "test needs a valid address")
+    except HTTPException:
+        check(True, "test needs a valid address")
+    pdf = await ws_mod.adm_test_invoice(wid, ws_mod.TestIn())
+    check(pdf["content"][:4] == b"%PDF", "test invoice download")
+    csv = await ws_mod.adm_export(wid, "attendees", user=SA)
+    check(csv["headers"][7:11] == ["Address", "City", "State", "PIN"] and csv["rows"][0][9] == "Haryana", "attendee export has the address")
 
     print("-- RBAC + wiring --")
     src = open(os.path.join(os.path.dirname(HERE), "workshops.py")).read()

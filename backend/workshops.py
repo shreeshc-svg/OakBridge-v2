@@ -157,6 +157,7 @@ class AttendeeIn(BaseModel):
     org: str = ""
     books: List[str] = []
     ebooks: List[str] = []
+    address: dict = {}   # {line, city, state, pin} — required (workshops_core.clean_address)
 
 
 class BillingIn(BaseModel):
@@ -219,6 +220,27 @@ async def _rzp_order(booking: dict) -> dict:
     return {"rzp_order_id": o["id"], "key_id": pay.RAZORPAY_KEY_ID, "amount": int(round(booking["total"] * 100)), "currency": "INR"}
 
 
+async def email_problem(emails: list) -> Optional[str]:
+    """"Active email ID": the domain must be able to receive mail (MX lookup, the
+    marketing module's cached DNS-over-HTTPS check), with a "did you mean" for
+    typos like gmial.com. A lookup that can't be done (None) lets the booking
+    through — a DNS hiccup must never block a sale."""
+    try:
+        import marketing
+        import marketing_core
+        domains = {e.rsplit("@", 1)[-1].lower() for e in emails}
+        mx = await marketing.domains_mx(domains)
+    except Exception:  # noqa: BLE001
+        log.exception("workshop: email domain check failed — allowing")
+        return None
+    for e in emails:
+        d = e.rsplit("@", 1)[-1].lower()
+        if mx.get(d) is False:
+            tip = marketing_core.suggest_domain(d)
+            return f"{e} can't receive email" + (f" — did you mean @{tip}?" if tip else " — please check the address.")
+    return None
+
+
 @public_router.post("/book")
 async def book(body: BookIn):
     ws = await _workshop_for(body.slug)
@@ -235,6 +257,9 @@ async def book(body: BookIn):
     q, why = core.quote(ws, core.today_ist(), _attendees(body), body.billing.model_dump())
     if why:
         raise HTTPException(status_code=400, detail=why)
+    why = await email_problem([a["email"] for a in q["attendees"]])
+    if why:
+        raise HTTPException(status_code=400, detail=why)
     n = q["seats"]
     if not await _take_seats(ws["id"], n):
         left = core.seats_left(await db.workshops.find_one({"id": ws["id"]}, {"_id": 0}))
@@ -244,7 +269,7 @@ async def book(body: BookIn):
     bid = uuid.uuid4().hex
     booking = {"id": bid, "number": core.booking_number(now, uuid.uuid4().hex), "workshop_id": ws["id"], "status": "pending",
                "seats": n, "tier": q["tier"], "attendees": q["attendees"], "billing": q["billing"], "total": q["total"],
-               "gst_included": q["gst_included"], "consent": {"text": ws.get("consent_text", ""), "at": now.isoformat()},
+               "gst_included": q["gst_included"], "tax_split": q["tax_split"], "consent": {"text": ws.get("consent_text", ""), "at": now.isoformat()},
                "created_at": now.isoformat(), "hold_until": (now + timedelta(minutes=int(ws.get("hold_minutes") or 20))).isoformat()}
     await db.workshop_bookings.insert_one(dict(booking))
     try:
@@ -493,14 +518,24 @@ async def _notify_team(bid: str, alerts: list) -> None:
     if not ADMIN_NOTIFY_EMAIL:
         return
     b = await db.workshop_bookings.find_one({"id": bid}, {"_id": 0})
-    rows = "".join(f"<li>{_esc(a['name'])} — {_esc(a['email'])} — {_esc(a['whatsapp'])}</li>" for a in b["attendees"])
+    subject, html = _team_email(b, alerts)
+    await send_email(to=ADMIN_NOTIFY_EMAIL, subject=subject, html=html)
+
+
+def _addr_text(a: dict) -> str:
+    ad = a.get("address") or {}
+    return ", ".join(x for x in (ad.get("line"), ad.get("city"), ad.get("state"), ad.get("pin")) if x)
+
+
+def _team_email(b: dict, alerts: list) -> tuple:
+    rows = "".join(f"<li>{_esc(a['name'])} — {_esc(a['email'])} — {_esc(a['whatsapp'])}<br><small>{_esc(_addr_text(a))}</small></li>" for a in b["attendees"])
     warn = "".join(f'<p style="color:#CC0033;"><b>⚠ {_esc(x)}</b></p>' for x in alerts)
     missing = [a["name"] for a in b["attendees"] if any(v is None for v in (a.get("codes") or {}).values())]
     if missing:
         warn += f'<p style="color:#CC0033;"><b>⚠ eBook codes ran out for: {_esc(", ".join(missing))}. Upload more in Admin → Academy workshops → eBook codes, then "Send pending codes".</b></p>'
-    await send_email(to=ADMIN_NOTIFY_EMAIL, subject=f"Workshop booking {b['number']} — {b['seats']} seat(s), ₹{b['total']:,.0f}",
-                     html=f"<div style='font-family:sans-serif;color:#002B5C;'>{warn}<p><b>{b['number']}</b> · {_esc(b['tier']['name'])} · "
-                          f"₹{b['total']:,.2f}</p><ul>{rows}</ul><p><a href='{_site()}/admin/workshops'>Open in Admin</a></p></div>")
+    return (f"Workshop booking {b['number']} — {b['seats']} seat(s), ₹{b['total']:,.0f}",
+            f"<div style='font-family:sans-serif;color:#002B5C;'>{warn}<p><b>{b['number']}</b> · {_esc(b['tier']['name'])} · "
+            f"₹{b['total']:,.2f}</p><ul>{rows}</ul><p><a href='{_site()}/admin/workshops'>Open in Admin</a></p></div>")
 
 
 # -------------------------------------------------------------- invoice ---
@@ -524,18 +559,23 @@ def build_invoice_pdf(ws: dict, b: dict) -> bytes:
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=12 * mm, rightMargin=12 * mm, topMargin=12 * mm, bottomMargin=12 * mm,
                             title=f"Invoice {b.get('invoice_no') or b['number']}")
     s = inv.SELLER
-    story = [Paragraph("TAX INVOICE", title), Spacer(1, 6)]
+    addr = (b["attendees"][0].get("address") or {}) if b.get("attendees") else {}
+    story = [Paragraph("TAX INVOICE" if not b.get("test") else "TAX INVOICE — TEST (not a real invoice)", title), Spacer(1, 6)]
     head = Table([[
         [Paragraph(s["name"], pb)] + [Paragraph(x, p) for x in s["address"]] + [Paragraph(f"GSTIN: {s['gstin']}", p)],
         [Paragraph(f"Invoice no: <b>{_esc(b.get('invoice_no') or '—')}</b>", p), Paragraph(f"Booking: {_esc(b['number'])}", p),
          Paragraph(f"Date: {_esc(str(b.get('paid_at') or '')[:10])}", p),
          Paragraph(f"Bill to: <b>{_esc(b['billing']['name'])}</b>", p),
-         Paragraph(f"GSTIN: {_esc(b['billing'].get('gstin') or '—')}", p), Paragraph(_esc(b['billing']['email']), p)],
+         Paragraph(f"GSTIN: {_esc(b['billing'].get('gstin') or '—')}", p), Paragraph(_esc(b['billing']['email']), p),
+         *([Paragraph(_esc(", ".join(x for x in (addr.get("line"), addr.get("city"), addr.get("state"), addr.get("pin")) if x)), p)] if addr else []),
+         Paragraph(f"Place of supply: {_esc(b['billing'].get('state') or '—')}", p)],
     ]], colWidths=[doc.width * 0.55, doc.width * 0.45])
     head.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#C9CFD8")),
                               ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#C9CFD8"))]))
     story += [head, Spacer(1, 8), Paragraph(f"{_esc(ws.get('title'))} · {_esc(ws.get('date'))} · {_esc(ws.get('venue'))}", p), Spacer(1, 6)]
-    split = ws.get("tax_split") or "igst"
+    # Fixed when the booking was made (from attendee 1's state, or the admin's forced
+    # setting); bookings from before Dec 2026 fall back to the workshop setting.
+    split = b.get("tax_split") or core.tax_split_for(ws, (b["billing"] or {}).get("state", ""))
     rows = [[Paragraph(x, pb) for x in ("Description", "Rate", "Taxable value", "GST" if split == "igst" else "CGST + SGST", "Amount")]]
     taxable = gst = 0.0
     for a in b["attendees"]:
@@ -635,8 +675,8 @@ def clean_update(body: dict, cur: dict) -> dict:
         if body.get(k) is not None:
             out[k] = max(0.0, min(float(body[k]), 28.0))
     if body.get("tax_split") is not None:
-        if body["tax_split"] not in ("igst", "cgst_sgst"):
-            raise HTTPException(status_code=400, detail="Tax split: igst or cgst_sgst.")
+        if body["tax_split"] not in ("auto", "igst", "cgst_sgst"):
+            raise HTTPException(status_code=400, detail="Tax split: auto, igst or cgst_sgst.")
         out["tax_split"] = body["tax_split"]
     if body.get("tiers") is not None:
         tiers, keys = [], set()
@@ -798,6 +838,70 @@ async def adm_quote(wid: str, body: BookIn):
     if why:
         raise HTTPException(status_code=400, detail=why)
     return q
+
+
+# ------------------------------------------------------- preview test tools ---
+# From the preview page (/academy?preview=<id>): see exactly what a booking sends,
+# without a payment and without touching seats, codes, invoice numbers or the
+# bookings list. Everything goes ONLY to the address the admin types, marked TEST.
+class TestIn(BaseModel):
+    to: str = ""
+    attendees: List[AttendeeIn] = []
+    billing: BillingIn = BillingIn()
+
+
+def _test_booking(ws: dict, body) -> tuple:
+    """A paid-looking booking built from the preview form — or, if the form isn't
+    filled in, one sample attendee with every book and eBook ticked."""
+    q, why = core.quote(ws, core.today_ist(), _attendees(body), body.billing.model_dump()) if body.attendees else (None, "empty")
+    used = "form"
+    if why:
+        addons = ws.get("addons") or {}
+        sample = {"name": "Test Attendee", "email": body.to, "whatsapp": "+919999999999", "org": "Oakbridge (test)",
+                  "address": {"line": "934, Tower B3, Spaze iTech Park, Sector 49", "city": "Gurugram", "state": "Haryana", "pin": "122018"},
+                  "books": [x["key"] for x in addons.get("books") or []], "ebooks": [x["key"] for x in addons.get("ebooks") or []]}
+        q, why2 = core.quote(ws, core.today_ist(), [sample], {})
+        if why2:
+            raise HTTPException(status_code=400, detail=why2)
+        used = "sample"
+    free = (ws.get("free_ebook") or {}).get("title")
+    for a in q["attendees"]:
+        a["codes"] = {**({"free": "TEST-FREE-CODE"} if free else {}), **{k: f"TEST-{k.upper()}-CODE" for k in a.get("ebooks") or []}}
+    now = _now()
+    b = {"id": "test", "number": f"TEST-{core.booking_number(now, uuid.uuid4().hex)}", "status": "paid", "test": True, "seats": q["seats"],
+         "tier": q["tier"], "attendees": q["attendees"], "billing": q["billing"], "total": q["total"], "tax_split": q["tax_split"],
+         "invoice_no": "TEST", "paid_at": now.isoformat()}
+    return b, used
+
+
+@admin_router.post("/{wid}/test-email")
+async def adm_test_email(wid: str, body: TestIn, user: dict = Depends(require_admin)):
+    from emailer import send_email
+    to = body.to.strip()
+    if not core.EMAIL_RE.match(to):
+        raise HTTPException(status_code=400, detail="Enter the email address to send the test to.")
+    ws = await _get(wid)
+    b, used = _test_booking(ws, body)
+    pdf = build_invoice_pdf(ws, b)
+    sent = 0
+    for i, a in enumerate(b["attendees"]):
+        att = [("Invoice-TEST.pdf", pdf)] if i == 0 else None
+        sent += bool(await send_email(to=to, subject=f"[TEST — attendee {i + 1}: {a['name']}] You're booked: {ws.get('title')}",
+                                      html=_attendee_html(ws, b, a, i), attachments=att))
+    subject, html = _team_email(b, [])
+    sent += bool(await send_email(to=to, subject=f"[TEST — team alert] {subject}", html=html))
+    await audit_log(db, "WORKSHOP_TEST_EMAIL", email=user.get("email", ""), role=user.get("role", ""), meta={"id": wid, "to": to, "used": used})
+    return {"sent": sent, "expected": len(b["attendees"]) + 1, "used": used, "total": b["total"], "tax_split": b["tax_split"]}
+
+
+@admin_router.post("/{wid}/test-invoice")
+async def adm_test_invoice(wid: str, body: TestIn):
+    ws = await _get(wid)
+    if not body.to:
+        body.to = "test@oakbridge.in"
+    b, _ = _test_booking(ws, body)
+    return Response(content=build_invoice_pdf(ws, b), media_type="application/pdf",
+                    headers={"Content-Disposition": 'inline; filename="Invoice-TEST.pdf"'})
 
 
 # ------------------------------------------------------------- codes (admin) ---
@@ -981,12 +1085,14 @@ async def adm_export(wid: str, kind: str, user: dict = Depends(require_admin)):
                 if a.get("books"):
                     rows.append([b["number"], a["name"], "; ".join(books.get(k, k) for k in a["books"]), "yes" if a.get("checked_in_at") else ""])
             else:
+                ad = a.get("address") or {}
                 rows.append([b["number"], b.get("invoice_no") or "", b["tier"]["name"], a["name"], a["email"], a["whatsapp"], a.get("org") or "",
+                             ad.get("line", ""), ad.get("city", ""), ad.get("state", ""), ad.get("pin", ""),
                              "; ".join(books.get(k, k) for k in a.get("books") or []), "; ".join(ebooks.get(k, k) for k in a.get("ebooks") or []),
                              "; ".join(f"{k}={v}" for k, v in (a.get("codes") or {}).items() if v), b["billing"]["name"], b["billing"].get("gstin") or "",
                              str(b.get("paid_at") or "")[:16], "yes" if a.get("checked_in_at") else ""])
     heads = {"whatsapp": ["Name", "WhatsApp"], "handover": ["Booking", "Attendee", "Books to hand over", "Checked in"]}.get(
-        kind, ["Booking", "Invoice", "Seat type", "Name", "Email", "WhatsApp", "Organisation", "Books", "eBooks", "Codes", "Billed to", "GSTIN",
+        kind, ["Booking", "Invoice", "Seat type", "Name", "Email", "WhatsApp", "Organisation", "Address", "City", "State", "PIN", "Books", "eBooks", "Codes", "Billed to", "GSTIN",
                "Paid at", "Checked in"])
     await audit_log(db, "WORKSHOP_EXPORT", email=user.get("email", ""), role=user.get("role", ""), meta={"id": wid, "kind": kind, "rows": len(rows)})
     return csv_response(f"workshop-{ws.get('slug')}-{kind}.csv", heads, rows)

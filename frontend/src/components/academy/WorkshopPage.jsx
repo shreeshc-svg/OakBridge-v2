@@ -5,7 +5,7 @@ import { ArrowRight, Check, Lock, Plus, X } from "lucide-react";
 import Seo from "../Seo";
 import { api, formatApiError, formatINR, mediaUrl } from "../../lib/api";
 import { loadRazorpay } from "../../lib/razorpay";
-import { attendeeLines, bookingTotal, fillCard, seatPrice, EMAIL_RE, GSTIN_RE, WA_RE } from "../../lib/workshopPrice";
+import { attendeeLines, bookingTotal, fillCard, seatPrice, EMAIL_RE, GSTIN_RE, WA_RE, INDIAN_STATES, OUTSIDE_INDIA, PIN_RE, POSTAL_RE } from "../../lib/workshopPrice";
 
 /*
  * The Academy workshop page (Dec 2026; backend/workshops.py) — the design
@@ -20,7 +20,7 @@ import { attendeeLines, bookingTotal, fillCard, seatPrice, EMAIL_RE, GSTIN_RE, W
  * `preview`: an admin looking at a hidden workshop — the price breakup comes
  * from the admin quote endpoint and Pay is switched off.
  */
-const EMPTY = () => ({ name: "", email: "", whatsapp: "", org: "", books: [], ebooks: [] });
+const EMPTY = () => ({ name: "", email: "", whatsapp: "", org: "", address: { line: "", city: "", state: "", pin: "" }, books: [], ebooks: [] });
 const initials = (n) => String(n || "").split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && !/^(dr|mr|ms|mrs|prof)\.?$/i.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "+";
 const fmtDate = (d) => { try { return new Date(`${d}T00:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }); } catch { return d; } };
 
@@ -45,6 +45,7 @@ export default function WorkshopPage({ ws, preview = false }) {
 
     const total = useMemo(() => (tier ? bookingTotal(ws, tier, people) : 0), [ws, tier, people]);
     const set = (i, patch) => setPeople((p) => p.map((a, j) => (j === i ? { ...a, ...patch } : a)));
+    const setAddr = (i, patch) => setPeople((p) => p.map((a, j) => (j === i ? { ...a, address: { ...a.address, ...patch } } : a)));
     const toggle = (i, key, kind) => setPeople((p) => p.map((a, j) => {
         if (j !== i) return a;
         const has = a[kind].includes(key);
@@ -63,6 +64,12 @@ export default function WorkshopPage({ ws, preview = false }) {
             else if (seen.has(a.email.trim().toLowerCase())) e[`${i}.email`] = "Each attendee needs their own email";
             seen.add(a.email.trim().toLowerCase());
             if (!WA_RE.test(a.whatsapp.trim())) e[`${i}.whatsapp`] = "A WhatsApp number (10-digit mobile, or + country code)";
+            const ad = a.address || {};
+            if ((ad.line || "").trim().length < 5) e[`${i}.line`] = "House / flat, street and area";
+            if ((ad.city || "").trim().length < 2) e[`${i}.city`] = "City";
+            if (!ad.state) e[`${i}.state`] = "Choose the state";
+            const pin = (ad.pin || "").replace(/\s/g, "");
+            if (ad.state === OUTSIDE_INDIA ? !POSTAL_RE.test(pin) : !PIN_RE.test(pin)) e[`${i}.pin`] = ad.state === OUTSIDE_INDIA ? "Postal code" : "6-digit PIN code";
         });
         if (billing.gstin.trim() && !GSTIN_RE.test(billing.gstin.trim().toUpperCase())) e.gstin = "15 characters, e.g. 07ABCDE1234F1Z5";
         if (!consent) e.consent = "Please accept the Terms & Conditions";
@@ -96,7 +103,7 @@ export default function WorkshopPage({ ws, preview = false }) {
 
     const pay = async () => {
         if (!validate()) { toast.error("Please check the highlighted details."); return; }
-        if (preview) { toast("Preview — payment is switched off until the workshop is published."); return; }
+        if (preview) { toast("Preview — payment is switched off. Use the test tools below the Pay button."); return; }
         setPaying(true);
         const body = { slug: ws.slug, attendees: people, billing, consent: true };
         const sig = JSON.stringify(body);
@@ -283,11 +290,26 @@ export default function WorkshopPage({ ws, preview = false }) {
                                                 {i > 0 && <button type="button" onClick={() => setPeople((p) => p.filter((_, j) => j !== i))} className="text-xs text-[#CC0033] font-normal inline-flex items-center gap-1"><X className="w-3 h-3" />Remove</button>}
                                             </h4>
                                             <div className="grid md:grid-cols-2 gap-3">
-                                                <Field label="Full name" err={errors[`${i}.name`]} value={a.name} onChange={(v) => set(i, { name: v })} autoComplete={i ? "off" : "name"} />
-                                                <Field label="Email" type="email" err={errors[`${i}.email`]} value={a.email} onChange={(v) => set(i, { email: v })} autoComplete={i ? "off" : "email"} />
-                                                <Field label="WhatsApp number" type="tel" err={errors[`${i}.whatsapp`]} value={a.whatsapp} onChange={(v) => set(i, { whatsapp: v })} autoComplete={i ? "off" : "tel"}
+                                                <Field label="Full name *" err={errors[`${i}.name`]} value={a.name} onChange={(v) => set(i, { name: v })} autoComplete={i ? "off" : "name"} />
+                                                <Field label="Active email ID *" type="email" err={errors[`${i}.email`]} value={a.email} onChange={(v) => set(i, { email: v })} autoComplete={i ? "off" : "email"} />
+                                                <Field label="WhatsApp number *" type="tel" err={errors[`${i}.whatsapp`]} value={a.whatsapp} onChange={(v) => set(i, { whatsapp: v })} autoComplete={i ? "off" : "tel"}
                                                     hint="Must be active on WhatsApp — we'll add this number to the 30-day expert support group" />
                                                 <Field label="Organisation / designation (optional)" value={a.org} onChange={(v) => set(i, { org: v })} />
+                                            </div>
+                                            {/* Address — required for every attendee (certificates, delegate kit). */}
+                                            <div className="grid md:grid-cols-6 gap-3 mt-3" data-testid={`workshop-address-${i}`}>
+                                                <div className="md:col-span-6"><Field label="Address — house / flat, street, area *" err={errors[`${i}.line`]} value={a.address.line} onChange={(v) => setAddr(i, { line: v })} autoComplete={i ? "off" : "street-address"} /></div>
+                                                <div className="md:col-span-2"><Field label="City *" err={errors[`${i}.city`]} value={a.address.city} onChange={(v) => setAddr(i, { city: v })} autoComplete={i ? "off" : "address-level2"} /></div>
+                                                <label className="block text-xs text-[#4B5563] md:col-span-2">State *
+                                                    <select value={a.address.state} onChange={(e) => setAddr(i, { state: e.target.value })}
+                                                        className={`w-full mt-1 px-3 py-2.5 border text-sm bg-white text-[#1F2937] ${errors[`${i}.state`] ? "border-[#CC0033]" : "border-[#D1D5DB]"}`}>
+                                                        <option value="">Select…</option>
+                                                        {INDIAN_STATES.map((st) => <option key={st} value={st}>{st}</option>)}
+                                                        <option value={OUTSIDE_INDIA}>{OUTSIDE_INDIA}</option>
+                                                    </select>
+                                                    {errors[`${i}.state`] && <div className="text-[11px] text-[#CC0033] mt-1">{errors[`${i}.state`]}</div>}
+                                                </label>
+                                                <div className="md:col-span-2"><Field label={a.address.state === OUTSIDE_INDIA ? "Postal code *" : "PIN code *"} type="text" err={errors[`${i}.pin`]} value={a.address.pin} onChange={(v) => setAddr(i, { pin: v })} autoComplete={i ? "off" : "postal-code"} /></div>
                                             </div>
                                             {books.length > 0 && (
                                                 <div className="mt-3.5 border-t border-dashed border-[#E5E7EB] pt-3">
@@ -357,6 +379,7 @@ export default function WorkshopPage({ ws, preview = false }) {
                                         </button>
                                         <div className="text-[11px] text-[#4B5563] text-center mt-2">Razorpay · UPI, cards, net banking · seats held for 20 minutes while you pay</div>
                                     </div>
+                                    {preview && <PreviewTools wid={ws.id} people={people} billing={billing} />}
                                 </div>
                             </div>
                         </>
@@ -498,6 +521,48 @@ function AddonTable({ head, rows, bundle }) {
                 )}
             </tbody>
         </table>
+    );
+}
+
+/*
+ * Admin-only test tools on the preview page: send what a real booking sends —
+ * each attendee's confirmation (codes, books, WhatsApp note), the GST invoice
+ * PDF and the team alert — ONLY to the address typed here, marked TEST. Uses
+ * the attendees filled in above, or one sample attendee if the form is empty.
+ * Takes no seats or codes and makes no booking (backend/workshops.py).
+ */
+function PreviewTools({ wid, people, billing }) {
+    const [to, setTo] = useState("");
+    const [busy, setBusy] = useState("");
+    const filled = people.some((a) => a.name.trim() || a.email.trim());
+    const body = () => ({ to: to.trim(), attendees: filled ? people : [], billing });
+    const send = async () => {
+        if (!EMAIL_RE.test(to.trim())) { toast.error("Type the email address to send the test to."); return; }
+        setBusy("mail");
+        try {
+            const r = await api.post(`/admin/workshops/${wid}/test-email`, body()).then((x) => x.data);
+            toast.success(`Sent ${r.sent} of ${r.expected} test emails to ${to.trim()} (${r.used === "form" ? "your form" : "a sample attendee"}, ₹${Number(r.total).toLocaleString("en-IN")}, ${r.tax_split === "igst" ? "IGST" : "CGST + SGST"}).`);
+        } catch (e) { toast.error(formatApiError(e)); }
+        setBusy("");
+    };
+    const invoice = async () => {
+        setBusy("pdf");
+        try {
+            const r = await api.post(`/admin/workshops/${wid}/test-invoice`, body(), { responseType: "blob" });
+            window.open(URL.createObjectURL(r.data), "_blank", "noopener");
+        } catch (e) { toast.error(formatApiError(e)); }
+        setBusy("");
+    };
+    return (
+        <div className="border-t border-dashed border-[#F59E0B] bg-[#FFFBEB] px-4 py-4" data-testid="workshop-preview-tools">
+            <div className="text-[11px] font-bold tracking-wider uppercase text-[#92400E]">Preview test tools · staff only</div>
+            <p className="text-xs text-[#7A4B00] mt-1">Sends the attendee confirmation{people.length > 1 ? "s" : ""}, the invoice and the team alert {filled ? "for the attendees above" : "for a sample attendee (the form is empty)"} — only to this address, marked TEST. No seats, codes or bookings are used.</p>
+            <div className="flex gap-2 mt-2">
+                <input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="you@oakbridge.in" className="flex-1 min-w-0 px-3 py-2 border border-[#D1D5DB] text-sm bg-white" data-testid="workshop-test-to" />
+                <button type="button" onClick={send} disabled={!!busy} className="bg-[#002B5C] text-white px-3 py-2 text-sm disabled:opacity-60" data-testid="workshop-test-send">{busy === "mail" ? "Sending…" : "Send test emails"}</button>
+            </div>
+            <button type="button" onClick={invoice} disabled={!!busy} className="mt-2 text-sm text-[#002B5C] underline disabled:opacity-60" data-testid="workshop-test-invoice">{busy === "pdf" ? "Making invoice…" : "Open test invoice (PDF)"}</button>
+        </div>
     );
 }
 
