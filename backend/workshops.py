@@ -118,9 +118,9 @@ def public_view(ws: dict, preview: bool = False) -> dict:
                  "price2": tier.get("price2") or None, "price3": tier.get("price3") or None} if tier else None,
         "next_tier": {"name": nxt.get("name"), "price": nxt.get("price")} if nxt else None,
         "ladder": core.public_ladder(ws.get("tiers") or [], on),
-        "addons": {"books": [{k: b.get(k) for k in ("key", "title", "author", "price", "book_id")} for b in addons.get("books") or []],
+        "addons": {"books": [{k: b.get(k) for k in ("key", "title", "author", "price", "list_price", "book_id")} for b in addons.get("books") or []],
                    "books_bundle_price": addons.get("books_bundle_price"),
-                   "ebooks": [{k: e.get(k) for k in ("key", "for", "title", "price")} for e in addons.get("ebooks") or []],
+                   "ebooks": [{k: e.get(k) for k in ("key", "for", "title", "price", "list_price")} for e in addons.get("ebooks") or []],
                    "ebooks_bundle_price": addons.get("ebooks_bundle_price")},
         "free_ebook": {"title": (ws.get("free_ebook") or {}).get("title")},
         "benefits": ws.get("benefits") or [], "agenda": ws.get("agenda") or [], "trainers": ws.get("trainers") or [],
@@ -662,10 +662,12 @@ def clean_update(body: dict, cur: dict) -> dict:
     if body.get("addons") is not None:
         a = body["addons"]
         books = [{"key": _txt(x.get("key"), 10) or f"b{i + 1}", "book_id": _txt(x.get("book_id"), 64), "title": _txt(x.get("title"), 200),
-                  "author": _txt(x.get("author"), 160), "price": max(0, int(x.get("price") or 0))} for i, x in enumerate((a.get("books") or [])[:6])]
+                  "author": _txt(x.get("author"), 160), "price": max(0, int(x.get("price") or 0)),
+                  # The struck "original" price (MRP). Display only — never charged; 0 = no strike.
+                  "list_price": max(0, int(x.get("list_price") or 0))} for i, x in enumerate((a.get("books") or [])[:6])]
         bkeys = {x["key"] for x in books}
         ebooks = [{"key": _txt(x.get("key"), 10) or f"e{i + 1}", "for": _txt(x.get("for"), 10), "title": _txt(x.get("title"), 200),
-                   "price": max(0, int(x.get("price") or 0))} for i, x in enumerate((a.get("ebooks") or [])[:6])]
+                   "price": max(0, int(x.get("price") or 0)), "list_price": max(0, int(x.get("list_price") or 0))} for i, x in enumerate((a.get("ebooks") or [])[:6])]
         if any(e["for"] not in bkeys for e in ebooks):
             raise HTTPException(status_code=400, detail="Each eBook must belong to one of the print books.")
         out["addons"] = {"books": books, "ebooks": ebooks,

@@ -200,10 +200,10 @@ export default function WorkshopPage({ ws, preview = false }) {
                     <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2 mb-1.5">Take the books home.</h2>
                     <p className="text-[#4B5563] mb-6">Handed to you at the workshop — at workshop-only prices.{ebooks.length ? " Add the eBook too, for reading anywhere." : ""}</p>
                     <div className="grid md:grid-cols-2 gap-5">
-                        <AddonTable head="Print book (collect at the workshop)" rows={books.map((b) => [b.title, b.author, b.price])}
+                        <AddonTable head="Print book (collect at the workshop)" rows={books.map((b) => [b.title, b.author, b.price, b.list_price])}
                             bundle={addonBundle(books, ws.addons?.books_bundle_price, "Both books together", "All books together")} />
                         {ebooks.length > 0 && (
-                            <AddonTable head="eBook add-on (Oakbridge eReader)" rows={ebooks.map((e) => [e.title, "with the print book", e.price])}
+                            <AddonTable head="eBook add-on (Oakbridge eReader)" rows={ebooks.map((e) => [e.title, "with the print book", e.price, e.list_price])}
                                 bundle={addonBundle(ebooks, ws.addons?.ebooks_bundle_price, "Both eBooks together", "All eBooks together")} />
                         )}
                     </div>
@@ -282,10 +282,10 @@ export default function WorkshopPage({ ws, preview = false }) {
                                                         const hasB = a.books.includes(b.key);
                                                         return (
                                                             <React.Fragment key={b.key}>
-                                                                <Opt checked={hasB} onChange={() => toggle(i, b.key, "books")} title={b.title} sub={`${b.author ? `${b.author} · ` : ""}Print · collect at the workshop`} price={b.price} />
+                                                                <Opt checked={hasB} onChange={() => toggle(i, b.key, "books")} title={b.title} sub={`${b.author ? `${b.author} · ` : ""}Print · collect at the workshop`} price={b.price} list={b.list_price} />
                                                                 {eb.map((e) => (
                                                                     <Opt key={e.key} indent disabled={!hasB} checked={a.ebooks.includes(e.key)} onChange={() => toggle(i, e.key, "ebooks")}
-                                                                        title="+ eBook of this book" sub={hasB ? "Access code by email" : "Tick the print book first"} price={e.price} plain />
+                                                                        title="+ eBook of this book" sub={hasB ? "Access code by email" : "Tick the print book first"} price={e.price} list={e.list_price} plain />
                                                                 ))}
                                                             </React.Fragment>
                                                         );
@@ -446,22 +446,31 @@ export default function WorkshopPage({ ws, preview = false }) {
     );
 }
 
+// The bundle row strikes the sum of the ORIGINAL prices when every item has one
+// (else the sum of the workshop prices), and "save" is against whatever is struck.
 function addonBundle(items, price, two, many) {
     if (!price || items.length < 2) return null;
-    const full = items.reduce((s, x) => s + Number(x.price || 0), 0);
-    return { label: items.length === 2 ? two : many, price, saving: full - price };
+    const allList = items.every((x) => Number(x.list_price) > Number(x.price));
+    const full = items.reduce((s, x) => s + Number((allList ? x.list_price : x.price) || 0), 0);
+    return { label: items.length === 2 ? two : many, price, was: full > price ? full : 0, saving: full - price };
 }
+
+// The struck original price (MRP) — only when it's really higher than ours.
+const Was = ({ list, price, className = "" }) =>
+    Number(list) > Number(price) ? <span className={`text-[#9CA3AF] line-through font-normal mr-1.5 ${className}`}>{formatINR(list)}</span> : null;
 
 function AddonTable({ head, rows, bundle }) {
     return (
         <table className="w-full bg-white border border-[#E5E7EB] text-sm">
             <thead><tr><th className="bg-[#F5F7FA] text-[11px] tracking-widest uppercase text-[#4B5563] text-left px-4 py-3">{head}</th><th className="bg-[#F5F7FA] text-[11px] tracking-widest uppercase text-[#4B5563] text-right px-4 py-3">Price</th></tr></thead>
             <tbody>
-                {rows.map(([t, s, p]) => (
-                    <tr key={t} className="border-t border-[#E5E7EB]"><td className="px-4 py-3"><b>{t}</b>{s && <><br /><span className="text-[#4B5563] text-xs">{s}</span></>}</td><td className="px-4 py-3 text-right">{formatINR(p)}</td></tr>
+                {rows.map(([t, s, p, list]) => (
+                    <tr key={t} className="border-t border-[#E5E7EB]"><td className="px-4 py-3"><b>{t}</b>{s && <><br /><span className="text-[#4B5563] text-xs">{s}</span></>}</td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap"><Was list={list} price={p} className="text-xs" />{formatINR(p)}</td></tr>
                 ))}
                 {bundle && (
-                    <tr className="border-t border-[#E5E7EB] text-[#15803D] font-semibold"><td className="px-4 py-3">{bundle.label}</td><td className="px-4 py-3 text-right">{formatINR(bundle.price)}{bundle.saving > 0 && <span className="font-normal text-xs"> (save {formatINR(bundle.saving)})</span>}</td></tr>
+                    <tr className="border-t border-[#E5E7EB] text-[#15803D] font-semibold"><td className="px-4 py-3">{bundle.label}</td>
+                        <td className="px-4 py-3 text-right"><span className="whitespace-nowrap"><Was list={bundle.was} price={bundle.price} className="text-xs" />{formatINR(bundle.price)}</span>{bundle.saving > 0 && <span className="block font-normal text-xs">save {formatINR(bundle.saving)}</span>}</td></tr>
                 )}
             </tbody>
         </table>
@@ -478,12 +487,12 @@ function Field({ label, value, onChange, err, hint, type = "text", autoComplete 
     );
 }
 
-function Opt({ checked, onChange, title, sub, price, disabled, indent, plain }) {
+function Opt({ checked, onChange, title, sub, price, list, disabled, indent, plain }) {
     return (
         <label className={`flex items-start gap-2.5 px-2.5 py-2 border border-[#E5E7EB] mt-2 bg-[#FCFCFD] ${indent ? "ml-6" : ""} ${disabled ? "opacity-45 cursor-not-allowed" : "cursor-pointer"}`}>
             <input type="checkbox" checked={checked} disabled={disabled} onChange={onChange} className="mt-1" />
             <span className="text-sm">{plain ? title : <b>{title}</b>}<small className="block text-[#4B5563]">{sub}</small></span>
-            <span className="ml-auto font-semibold text-[#002B5C] whitespace-nowrap text-sm">{formatINR(price)}</span>
+            <span className="ml-auto font-semibold text-[#002B5C] whitespace-nowrap text-sm"><Was list={list} price={price} className="text-xs" />{formatINR(price)}</span>
         </label>
     );
 }

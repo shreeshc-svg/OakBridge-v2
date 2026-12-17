@@ -225,6 +225,12 @@ async def main():
             check(False, f"rejects {label}")
         except HTTPException as e:
             check(e.status_code == 400, f"rejects {label}")
+    ad = ws_mod.clean_update({"addons": {"books": [{"key": "b1", "price": 550, "list_price": "895"}], "ebooks": [{"key": "e1", "for": "b1", "price": 300, "list_price": -5}]}}, w)["addons"]
+    check(ad["books"][0]["list_price"] == 895 and ad["ebooks"][0]["list_price"] == 0, "original (struck) prices saved; negative -> none")
+    check(pv["addons"]["books"][0]["list_price"] == 895 and pv["addons"]["ebooks"][1]["list_price"] == 1200 and pv["addons"]["ebooks"][0]["list_price"] == 0,
+          "public view: MRP 895 / 1595, Treatise eBook 1200, Practical Guide eBook none yet")
+    q1 = core.quote(core.DEFAULT_WORKSHOP, D("2026-12-16"), [{**A, "books": ["b1", "b2"], "ebooks": ["e1", "e2"]}])[0]
+    check(q1["total"] == 5500, "original prices are display only — never charged")
     out = ws_mod.clean_update({"slug": "DPDP Workshop 2027!", "faqs": [{"q": "Q", "a": "A", "evil": "x"}], "free_ebook": {"title": "T", "code": "FREE-1"}}, w)
     check(out["slug"] == "dpdp-workshop-2027" and out["faqs"] == [{"q": "Q", "a": "A"}] and out["free_ebook"]["code"] == "FREE-1", "slug cleaned, unknown fields dropped")
     try:

@@ -53,6 +53,8 @@ check(P.fillCard("Book my seat at {price}", V) === "Book my seat at ₹3,500" &&
 check(P.fillCard("Next price: {next_price}", V) === null && P.fillCard("2 for {price2}, 3+ for {price3}", V) === null, "a line with a missing value is hidden (last seat type / no 3+ price)");
 check(P.fillCard("", V) === null && P.fillCard("  ", V) === null && P.fillCard("Plain {unknown}", V) === "Plain {unknown}", "empty line removed; unknown {words} left as typed");
 check(/pc\.show_strike && top > tier\.price/.test(page) && !/Book my seat at \{formatINR/.test(page), "the card uses the admin's wording (no hard-coded button text)");
+check(/<Was list=\{list\} price=\{p\}/.test(page) && /Number\(list\) > Number\(price\)/.test(page), "add-on tables strike the original price, only when higher");
+check(/x\.list_price\) > Number\(x\.price\)/.test(page), "bundle strikes the sum of originals only when every item has one");
 // Page layout (drag-and-drop order, Dec 2026)
 check(/sections\.map\(\(key, i\) => <React\.Fragment key=\{key\}>\{BLOCKS\[key\]/.test(page) && /\.filter\(\(x\) => x\.on !== false && has\[x\.key\]\)/.test(page),
     "the page renders sections in the saved order, skipping hidden / empty ones");

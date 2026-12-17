@@ -330,15 +330,15 @@ DEFAULT_WORKSHOP = {
     ],
     "addons": {
         "books": [
-            {"key": "b1", "book_id": "c3e3e8a8-9f73-4198-ac8f-6ddfa6f58e88", "price": 550,
+            {"key": "b1", "book_id": "c3e3e8a8-9f73-4198-ac8f-6ddfa6f58e88", "price": 550, "list_price": 895,
              "title": "Practical Guide to Digital Personal Data Protection Act, 2023 – Law and Compliance", "author": "Puneet Bhasin"},
-            {"key": "b2", "book_id": "bb185564e7ae48b09ce48fa92169b8e3", "price": 1000,
+            {"key": "b2", "book_id": "bb185564e7ae48b09ce48fa92169b8e3", "price": 1000, "list_price": 1595,
              "title": "A Treatise and Commentary on Digital Personal Data Protection Act, 2023", "author": "Dr K K Khandelwal & Apoorva Kumar Singh"},
         ],
         "books_bundle_price": 1400,
         "ebooks": [
-            {"key": "e1", "for": "b1", "price": 300, "title": "eBook — Practical Guide (Puneet Bhasin)"},
-            {"key": "e2", "for": "b2", "price": 500, "title": "eBook — Treatise & Commentary (K K Khandelwal)"},
+            {"key": "e1", "for": "b1", "price": 300, "list_price": 0, "title": "eBook — Practical Guide (Puneet Bhasin)"},
+            {"key": "e2", "for": "b2", "price": 500, "list_price": 1200, "title": "eBook — Treatise & Commentary (K K Khandelwal)"},
         ],
         "ebooks_bundle_price": 600,
     },

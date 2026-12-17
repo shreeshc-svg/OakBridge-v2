@@ -170,16 +170,16 @@ function Details({ wid, onSaved }) {
                 </Card>
         ),
         addons: () => (
-                <Card title="Add-ons" note="An eBook can only be bought with its print book. A bundle price applies when ALL items of that kind are chosen; leave it empty for none. Print books: no GST.">
+                <Card title="Add-ons" onTemplate={() => fillFromTemplate(["addons"], "Add-ons")} note="Original ₹ is shown struck through beside the price (e.g. the MRP); 0 = no strike. An eBook can only be bought with its print book. A bundle price applies when ALL items of that kind are chosen; leave it empty for none. Print books: no GST.">
                     <div className="text-sm font-semibold text-[#002B5C] mb-2">Print books</div>
-                    <ListEditor spec={{ fields: [["key", "Key", 1], ["title", "Title", 4], ["author", "Author", 2], ["price", "Price ₹", 1, "number"], ["book_id", "Catalogue book id (optional)", 2]] }}
-                        rows={addons.books || []} onChange={(v) => setAdd("books", v)} blank={{ key: "", title: "", author: "", price: 0, book_id: "" }} />
+                    <ListEditor spec={{ fields: [["key", "Key", 1], ["title", "Title", 4], ["author", "Author", 2], ["price", "Price ₹", 1, "number"], ["list_price", "Original ₹ (struck)", 1, "number"], ["book_id", "Catalogue book id (optional)", 2]] }}
+                        rows={addons.books || []} onChange={(v) => setAdd("books", v)} blank={{ key: "", title: "", author: "", price: 0, list_price: 0, book_id: "" }} />
                     <label className="block text-xs text-[#4B5563] mt-2 max-w-[260px]">All books together ₹
                         <input className={`${IN} mt-1`} type="number" value={addons.books_bundle_price ?? ""} onChange={(e) => setAdd("books_bundle_price", e.target.value === "" ? null : Number(e.target.value))} />
                     </label>
                     <div className="text-sm font-semibold text-[#002B5C] mt-5 mb-2">eBooks (Oakbridge eReader)</div>
-                    <ListEditor spec={{ fields: [["key", "Key", 1], ["for", "Goes with print book (key)", 2, "select", (addons.books || []).map((b) => b.key)], ["title", "Title", 4], ["price", "Price ₹ incl. GST", 1, "number"]] }}
-                        rows={addons.ebooks || []} onChange={(v) => setAdd("ebooks", v)} blank={{ key: "", for: "", title: "", price: 0 }} />
+                    <ListEditor spec={{ fields: [["key", "Key", 1], ["for", "Goes with print book (key)", 2, "select", (addons.books || []).map((b) => b.key)], ["title", "Title", 4], ["price", "Price ₹ incl. GST", 1, "number"], ["list_price", "Original ₹ (struck)", 1, "number"]] }}
+                        rows={addons.ebooks || []} onChange={(v) => setAdd("ebooks", v)} blank={{ key: "", for: "", title: "", price: 0, list_price: 0 }} />
                     <label className="block text-xs text-[#4B5563] mt-2 max-w-[260px]">All eBooks together ₹
                         <input className={`${IN} mt-1`} type="number" value={addons.ebooks_bundle_price ?? ""} onChange={(e) => setAdd("ebooks_bundle_price", e.target.value === "" ? null : Number(e.target.value))} />
                     </label>
