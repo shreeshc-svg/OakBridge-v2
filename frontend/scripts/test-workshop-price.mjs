@@ -47,5 +47,18 @@ check(/if \(preview\) \{ toast/.test(page), "preview never takes payment");
 check(/api\.post\("\/workshops\/verify"/.test(page) && /order_id: r\.rzp_order_id/.test(page), "pays the server's Razorpay order and verifies on the server");
 const ac = readFileSync(join(SRC, "pages/Academy.jsx"), "utf8");
 check(/useBootState\("academyWorkshop", null\)/.test(ac), "/academy hydrates from boot state (no React #418)");
+// Price card wording (admin-edited, Dec 2026)
+const V = { tier: "Hot Seat", price: "₹3,500", saving: "₹4,000", next_price: "", next_tier: "", price2: "₹3,200", price3: "" };
+check(P.fillCard("Book my seat at {price}", V) === "Book my seat at ₹3,500" && P.fillCard("{tier} · ON NOW", V) === "Hot Seat · ON NOW", "placeholders filled");
+check(P.fillCard("Next price: {next_price}", V) === null && P.fillCard("2 for {price2}, 3+ for {price3}", V) === null, "a line with a missing value is hidden (last seat type / no 3+ price)");
+check(P.fillCard("", V) === null && P.fillCard("  ", V) === null && P.fillCard("Plain {unknown}", V) === "Plain {unknown}", "empty line removed; unknown {words} left as typed");
+check(/pc\.show_strike && top > tier\.price/.test(page) && !/Book my seat at \{formatINR/.test(page), "the card uses the admin's wording (no hard-coded button text)");
+// Page layout (drag-and-drop order, Dec 2026)
+check(/sections\.map\(\(key, i\) => <React\.Fragment key=\{key\}>\{BLOCKS\[key\]/.test(page) && /\.filter\(\(x\) => x\.on !== false && has\[x\.key\]\)/.test(page),
+    "the page renders sections in the saved order, skipping hidden / empty ones");
+check(["seats", "benefits", "addons", "agenda", "register", "faq"].every((k) => new RegExp(`\\b${k}: \\(bg\\) =>`).test(page)), "every section is a movable block");
+const adm = readFileSync(join(SRC, "pages/admin/AdminWorkshops.jsx"), "utf8");
+check(/draggable/.test(adm) && /onDrop=/.test(adm) && /aria-label="Move up"/.test(adm), "admin: drag-and-drop with arrow fallback (touch / keyboard)");
+check(/x\.key === "register" \? true/.test(adm) && /"consent_text", "layout", "price_card"\];/.test(adm), "admin: Register can't be hidden; layout is saved");
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");
 process.exit(failed ? 1 : 0);

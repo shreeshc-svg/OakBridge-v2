@@ -244,6 +244,63 @@ def parse_codes(text: str) -> list:
     return out
 
 
+# ----------------------------------------------------------------- layout ---
+# The /academy page below the fixed top banner (title, facts, price card), in the
+# order the admin drags them to (Dec 2026). "agenda" is Agenda + Trainers side by
+# side, moved as one block. Register can be moved but never hidden: without it
+# the page can't take a booking.
+PAGE_SECTIONS = ("seats", "benefits", "addons", "agenda", "register", "faq")
+ALWAYS_ON = frozenset({"register"})
+
+
+def normalize_layout(layout) -> list:
+    """[{key, on}] in the saved order: unknown keys and repeats dropped, any
+    section missing from it (added later, or an old draft) appended, switched on."""
+    out, seen = [], set()
+    for x in layout if isinstance(layout, list) else []:
+        k = x.get("key") if isinstance(x, dict) else None
+        if k in PAGE_SECTIONS and k not in seen:
+            seen.add(k)
+            out.append({"key": k, "on": True if k in ALWAYS_ON else bool(x.get("on", True))})
+    return out + [{"key": k, "on": True} for k in PAGE_SECTIONS if k not in seen]
+
+
+# ------------------------------------------------------------- price card ---
+# Every word on the banner's price card is the admin's (Dec 2026). Prices stay
+# live from the seat types, through placeholders the page fills in:
+#   {tier} {price} {standard} {saving} {next_tier} {next_price} {price2} {price3}
+# A line whose placeholder has no value (no next tier, no group price, no saving)
+# is left out rather than shown half-empty.
+PRICE_CARD_DEFAULT = {
+    "badge": "{tier} · ON NOW",
+    "show_strike": True,
+    "save_text": "You save {saving} vs the standard seat · incl. GST",
+    "group_text": "👥 Book together, pay less: 2 attendees {price2} each · 3 or more {price3} each",
+    "soon_title": "⏳ The price goes up soon.",
+    "soon_text": "Next price: {next_price} ({next_tier}) — book now to lock in {price}.",
+    "button": "Book my seat at {price}",
+    "perks": ["Free eBook “Who Controls Your Mind?”", "30-day WhatsApp expert support", "Networking dinner"],
+    "sold_out": "Sold out",
+    "closed": "Bookings closed",
+}
+_PC_TEXT = {"badge": 80, "save_text": 200, "group_text": 200, "soon_title": 120, "soon_text": 240, "button": 80, "sold_out": 80, "closed": 80}
+
+
+def clean_price_card(pc) -> dict:
+    """The saved card, every key present (missing ones from the default, so an
+    old draft still renders); text trimmed and capped."""
+    pc = pc if isinstance(pc, dict) else {}
+    out = {}
+    for k, n in _PC_TEXT.items():
+        v = pc.get(k)
+        out[k] = " ".join(str(v).split())[:n] if v is not None else PRICE_CARD_DEFAULT[k]
+    out["show_strike"] = bool(pc.get("show_strike", True))
+    perks = pc.get("perks")
+    out["perks"] = ([" ".join(str(x).split())[:120] for x in perks if str(x or "").strip()][:8]
+                    if isinstance(perks, list) else list(PRICE_CARD_DEFAULT["perks"]))
+    return out
+
+
 def booking_number(now: datetime, rand: str) -> str:
     return f"OAK-WS-{now.astimezone(IST).strftime('%y%m%d')}-{rand[:4].upper()}"
 
@@ -258,6 +315,8 @@ DEFAULT_WORKSHOP = {
     "venue": "Venue name, New Delhi",
     "capacity": 60,
     "max_per_booking": 10,
+    "layout": [{"key": k, "on": True} for k in PAGE_SECTIONS],
+    "price_card": dict(PRICE_CARD_DEFAULT),
     "few_left": 10,
     "hold_minutes": 20,
     "seat_gst_rate": 18,

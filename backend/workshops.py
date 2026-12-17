@@ -126,6 +126,8 @@ def public_view(ws: dict, preview: bool = False) -> dict:
         "benefits": ws.get("benefits") or [], "agenda": ws.get("agenda") or [], "trainers": ws.get("trainers") or [],
         "faqs": ws.get("faqs") or [], "terms": ws.get("terms") or "", "consent_text": ws.get("consent_text") or "",
         "seat_gst_rate": ws.get("seat_gst_rate", 18), "ebook_gst_rate": ws.get("ebook_gst_rate", 18),
+        "layout": core.normalize_layout(ws.get("layout")),
+        "price_card": core.clean_price_card(ws.get("price_card")),
     }
 
 
@@ -596,6 +598,8 @@ class WorkshopIn(BaseModel):
     faqs: Optional[list] = None
     terms: Optional[str] = None
     consent_text: Optional[str] = None
+    layout: Optional[list] = None
+    price_card: Optional[dict] = None
 
 
 def _txt(v, n=400) -> str:
@@ -667,6 +671,10 @@ def clean_update(body: dict, cur: dict) -> dict:
         out["addons"] = {"books": books, "ebooks": ebooks,
                          "books_bundle_price": int(a["books_bundle_price"]) if a.get("books_bundle_price") not in (None, "") else None,
                          "ebooks_bundle_price": int(a["ebooks_bundle_price"]) if a.get("ebooks_bundle_price") not in (None, "") else None}
+    if body.get("price_card") is not None:
+        out["price_card"] = core.clean_price_card(body["price_card"])
+    if body.get("layout") is not None:
+        out["layout"] = core.normalize_layout(body["layout"])
     if body.get("free_ebook") is not None:
         out["free_ebook"] = {"title": _txt(body["free_ebook"].get("title"), 200), "code": _txt(body["free_ebook"].get("code"), 64)}
     shapes = {"benefits": ("title", "text", "badge"), "agenda": ("time", "title", "speaker"), "trainers": ("name", "role", "photo"),

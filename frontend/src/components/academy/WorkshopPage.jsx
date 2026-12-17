@@ -5,7 +5,7 @@ import { ArrowRight, Check, Lock, Plus, X } from "lucide-react";
 import Seo from "../Seo";
 import { api, formatApiError, formatINR, mediaUrl } from "../../lib/api";
 import { loadRazorpay } from "../../lib/razorpay";
-import { attendeeLines, bookingTotal, seatPrice, EMAIL_RE, GSTIN_RE, WA_RE } from "../../lib/workshopPrice";
+import { attendeeLines, bookingTotal, fillCard, seatPrice, EMAIL_RE, GSTIN_RE, WA_RE } from "../../lib/workshopPrice";
 
 /*
  * The Academy workshop page (Dec 2026; backend/workshops.py) — the design
@@ -117,69 +117,31 @@ export default function WorkshopPage({ ws, preview = false }) {
         }
     };
 
+    const has = {
+        seats: (ws.ladder || []).length > 0,
+        benefits: (ws.benefits || []).length > 0,
+        addons: books.length > 0,
+        agenda: (ws.agenda || []).length > 0 || (ws.trainers || []).length > 0,
+        register: true,
+        faq: (ws.faqs || []).length > 0 || !!ws.terms,
+    };
+    const sections = (ws.layout || [{ key: "seats" }, { key: "benefits" }, { key: "addons" }, { key: "agenda" }, { key: "register" }, { key: "faq" }])
+        .filter((x) => x.on !== false && has[x.key]).map((x) => x.key);
     const facts = [["Date", fmtDate(ws.date)], ["Time", ws.time_text], ["Venue", ws.venue], ["Seats", `Limited to ${ws.capacity}`]].filter((f) => f[1]);
+    // Price card wording from Admin (workshops_core.PRICE_CARD_DEFAULT); prices stay live.
+    const pc = ws.price_card || {};
+    const vars = tier ? {
+        tier: tier.name, price: formatINR(tier.price), standard: formatINR(top),
+        saving: top > tier.price ? formatINR(top - tier.price) : "",
+        next_tier: ws.next_tier?.name || "", next_price: ws.next_tier ? formatINR(ws.next_tier.price) : "",
+        price2: tier.price2 ? formatINR(tier.price2) : "", price3: tier.price3 ? formatINR(tier.price3) : "",
+    } : {};
+    const fill = (text) => fillCard(text, vars);
     const stateText = { sold_out: "Sold out", closed: "Bookings closed", not_published: "Not open yet" }[ws.state];
 
-    return (
-        <div className="bg-[#FBF8F1] text-[#1F2937]" data-testid="workshop-page">
-            <Seo title={`${ws.title} — Oakbridge Academy`} description={ws.lead} path="/academy" />
-            {preview && (
-                <div className="bg-[#FFF7E6] border-b border-dashed border-[#F59E0B] text-[#7A4B00] text-sm text-center px-4 py-2" data-testid="workshop-preview-banner">
-                    <b>Preview</b> — hidden from customers until a super admin publishes it in Admin → Academy workshops. Payment is switched off here.
-                </div>
-            )}
-
-            {/* HERO */}
-            <div className="max-w-[1180px] mx-auto px-5 md:px-7 pt-10 md:pt-14 pb-10 grid lg:grid-cols-[1.25fr_.9fr] gap-10 items-start">
-                <div>
-                    <Eyebrow>Oakbridge Academy · Workshop</Eyebrow>
-                    <h1 className="font-serif text-[34px] md:text-[46px] leading-[1.08] text-[#002B5C] mt-3 mb-4">{ws.title}</h1>
-                    {ws.lead && <p className="text-[17px] leading-relaxed text-[#4B5563] max-w-[640px]">{ws.lead}</p>}
-                    <div className="flex flex-wrap gap-2.5 my-5">
-                        {facts.map(([k, v]) => (
-                            <div key={k} className="bg-white border border-[#E5E7EB] px-3.5 py-2.5 text-sm">{k}<b className="block text-[#002B5C] text-[15px]">{v}</b></div>
-                        ))}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                        {open && <a href="#register" className="inline-flex items-center gap-2 bg-[#002B5C] text-white px-5 py-3.5 font-semibold">Register now <ArrowRight className="w-4 h-4" /></a>}
-                        <a href="#seats" className="inline-flex items-center gap-2 bg-white text-[#002B5C] border border-[#002B5C] px-5 py-3.5 font-semibold">See seats &amp; prices</a>
-                    </div>
-                </div>
-                <div className="bg-[#002B5C] text-white p-6" data-testid="workshop-price-card">
-                    {tier && ws.state !== "sold_out" ? (
-                        <>
-                            <span className="inline-flex items-center gap-1.5 bg-[#16A34A] text-white text-[11px] font-bold tracking-wider px-2.5 py-1 rounded-full">
-                                <span className="w-[7px] h-[7px] rounded-full bg-white animate-pulse" />{String(tier.name).toUpperCase()} · ON NOW
-                            </span>
-                            <div className="font-serif text-[52px] leading-none mt-3.5 mb-1">
-                                {formatINR(tier.price)}
-                                {top > tier.price && <span className="text-[#93A4BF] line-through text-lg ml-2">{formatINR(top)}</span>}
-                            </div>
-                            <div className="text-[#F5B841] text-sm">{top > tier.price ? `You save ${formatINR(top - tier.price)} vs the standard seat · ` : ""}incl. GST</div>
-                            {(tier.price2 || tier.price3) ? (
-                                <div className="mt-3 text-sm text-[#C7D2FE]" data-testid="workshop-group-offer">
-                                    👥 <b className="text-white">Book together, pay less:</b>{tier.price2 ? ` 2 attendees ${formatINR(tier.price2)} each` : ""}{tier.price2 && tier.price3 ? " ·" : ""}{tier.price3 ? ` 3 or more ${formatINR(tier.price3)} each` : ""}
-                                </div>
-                            ) : null}
-                            {ws.next_tier && (
-                                <div className="my-4 px-3.5 py-3 border border-[#F5B841]/50 bg-[#F5B841]/10 text-sm">
-                                    ⏳ <b>The price goes up soon.</b> <span className="text-[#C7D2FE]">Next price: {formatINR(ws.next_tier.price)} ({ws.next_tier.name}) — book now to lock in {formatINR(tier.price)}.</span>
-                                </div>
-                            )}
-                            {ws.few_left ? <div className="mb-3 inline-block bg-[#FEF2F2] text-[#B91C1C] text-xs font-semibold px-2.5 py-1 rounded-full" data-testid="workshop-few-left">Only {ws.few_left} seat{ws.few_left === 1 ? "" : "s"} left</div> : null}
-                            {open && <a href="#register" className="mt-1 flex justify-center items-center gap-2 bg-[#F59E0B] text-[#002B5C] px-5 py-3.5 font-semibold">Book my seat at {formatINR(tier.price)}</a>}
-                        </>
-                    ) : (
-                        <div className="font-serif text-3xl py-6">{stateText || "Bookings closed"}</div>
-                    )}
-                    <div className="text-xs text-[#C7D2FE] mt-3">
-                        {ws.free_ebook?.title && <>✓ Free eBook <i>{ws.free_ebook.title}</i> &nbsp; </>}✓ 30-day WhatsApp expert support
-                    </div>
-                </div>
-            </div>
-
-            {/* PRICE LADDER — names and prices only, no dates */}
-            <section id="seats" className="bg-white border-y border-[#E5E7EB] py-14 scroll-mt-24">
+    const BLOCKS = {
+        seats: (bg) => (
+            <section id="seats" className={`${bg} py-14 scroll-mt-24`}>
                 <div className="max-w-[860px] mx-auto px-5 md:px-7">
                     <Eyebrow>Seat prices</Eyebrow>
                     <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2 mb-1.5">The earlier you book, the less you pay.</h2>
@@ -211,91 +173,85 @@ export default function WorkshopPage({ ws, preview = false }) {
                     </div>
                 </div>
             </section>
-
-            {/* WHAT YOU GET */}
-            {(ws.benefits || []).length > 0 && (
-                <section className="py-14">
-                    <div className="max-w-[1180px] mx-auto px-5 md:px-7">
-                        <Eyebrow>What you get</Eyebrow>
-                        <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2 mb-1.5">More than a day in the room.</h2>
-                        <p className="text-[#4B5563] mb-6">Every paying participant gets these — whatever the seat price.</p>
-                        {/* Seven by default: 2 columns on tablets, 4 on desktop (4 + 3) — 3 columns left one card alone. */}
-                        <div className={`grid md:grid-cols-2 gap-4 ${ws.benefits.length > 6 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
-                            {ws.benefits.map((b, i) => (
-                                <div key={i} className={`border p-5 ${b.badge ? "border-[#16A34A] bg-[#F0FDF4]" : "border-[#E5E7EB] bg-white"}`}>
-                                    {b.badge && <div className="text-[11px] font-bold tracking-wider text-[#15803D] uppercase">{b.badge}</div>}
-                                    <h3 className="mt-2 mb-1.5 text-[#002B5C] text-[17px] font-semibold">{b.title}</h3>
-                                    <p className="text-[#4B5563] text-sm leading-relaxed">{b.text}</p>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                </section>
-            )}
-
-            {/* ADD-ONS */}
-            {books.length > 0 && (
-                <section className="bg-white border-y border-[#E5E7EB] py-14">
-                    <div className="max-w-[1180px] mx-auto px-5 md:px-7">
-                        <Eyebrow>Add the books</Eyebrow>
-                        <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2 mb-1.5">Take the books home.</h2>
-                        <p className="text-[#4B5563] mb-6">Handed to you at the workshop — at workshop-only prices.{ebooks.length ? " Add the eBook too, for reading anywhere." : ""}</p>
-                        <div className="grid md:grid-cols-2 gap-5">
-                            <AddonTable head="Print book (collect at the workshop)" rows={books.map((b) => [b.title, b.author, b.price])}
-                                bundle={addonBundle(books, ws.addons?.books_bundle_price, "Both books together", "All books together")} />
-                            {ebooks.length > 0 && (
-                                <AddonTable head="eBook add-on (Oakbridge eReader)" rows={ebooks.map((e) => [e.title, "with the print book", e.price])}
-                                    bundle={addonBundle(ebooks, ws.addons?.ebooks_bundle_price, "Both eBooks together", "All eBooks together")} />
-                            )}
-                        </div>
-                        <p className="text-xs text-[#4B5563] mt-3">{ebooks.length ? "eBooks are available only with the matching print book. " : ""}Print books carry no GST{ebooks.length ? "; eBook prices include GST" : ""}.</p>
-                    </div>
-                </section>
-            )}
-
-            {/* AGENDA + TRAINERS */}
-            {((ws.agenda || []).length > 0 || (ws.trainers || []).length > 0) && (
-                <section className="py-14">
-                    <div className="max-w-[1180px] mx-auto px-5 md:px-7 grid md:grid-cols-2 gap-12">
-                        {(ws.agenda || []).length > 0 && (
-                            <div>
-                                <Eyebrow>Agenda</Eyebrow>
-                                <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2">The day</h2>
-                                <div className="border-l-2 border-[#F59E0B] ml-2 mt-5">
-                                    {ws.agenda.map((s, i) => (
-                                        <div key={i} className="relative pl-6 pb-5">
-                                            <span className="absolute -left-[7px] top-1 w-3 h-3 rounded-full bg-[#F59E0B]" />
-                                            <span className="text-xs text-[#B45309] font-bold">{s.time}</span>
-                                            <b className="block text-[#002B5C] my-0.5">{s.title}</b>
-                                            {s.speaker && <span className="text-sm text-[#4B5563]">{s.speaker}</span>}
-                                        </div>
-                                    ))}
-                                </div>
+        ),
+        benefits: (bg) => (
+            <section className={`${bg} py-14`}>
+                <div className="max-w-[1180px] mx-auto px-5 md:px-7">
+                    <Eyebrow>What you get</Eyebrow>
+                    <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2 mb-1.5">More than a day in the room.</h2>
+                    <p className="text-[#4B5563] mb-6">Every paying participant gets these — whatever the seat price.</p>
+                    {/* Seven by default: 2 columns on tablets, 4 on desktop (4 + 3) — 3 columns left one card alone. */}
+                    <div className={`grid md:grid-cols-2 gap-4 ${ws.benefits.length > 6 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
+                        {ws.benefits.map((b, i) => (
+                            <div key={i} className={`border p-5 ${b.badge ? "border-[#16A34A] bg-[#F0FDF4]" : "border-[#E5E7EB] bg-white"}`}>
+                                {b.badge && <div className="text-[11px] font-bold tracking-wider text-[#15803D] uppercase">{b.badge}</div>}
+                                <h3 className="mt-2 mb-1.5 text-[#002B5C] text-[17px] font-semibold">{b.title}</h3>
+                                <p className="text-[#4B5563] text-sm leading-relaxed">{b.text}</p>
                             </div>
-                        )}
-                        {(ws.trainers || []).length > 0 && (
-                            <div>
-                                <Eyebrow>Your trainers</Eyebrow>
-                                <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2">Learn from the authors</h2>
-                                <div className="grid grid-cols-2 gap-4 mt-5">
-                                    {ws.trainers.map((p, i) => (
-                                        <div key={i} className="bg-white border border-[#E5E7EB] p-5 text-center">
-                                            {p.photo
-                                                ? <img src={mediaUrl(p.photo)} alt={p.name} className="w-[84px] h-[84px] rounded-full mx-auto mb-3 object-cover" loading="lazy" />
-                                                : <div className="w-[84px] h-[84px] rounded-full mx-auto mb-3 bg-gradient-to-br from-[#002B5C] to-[#0B4A8B] text-[#F5B841] flex items-center justify-center font-serif text-2xl">{initials(p.name)}</div>}
-                                            <b className="text-[#002B5C]">{p.name}</b>
-                                            {p.role && <div className="text-[13px] text-[#4B5563]">{p.role}</div>}
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
+                        ))}
+                    </div>
+                </div>
+            </section>
+        ),
+        addons: (bg) => (
+            <section className={`${bg} py-14`}>
+                <div className="max-w-[1180px] mx-auto px-5 md:px-7">
+                    <Eyebrow>Add the books</Eyebrow>
+                    <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2 mb-1.5">Take the books home.</h2>
+                    <p className="text-[#4B5563] mb-6">Handed to you at the workshop — at workshop-only prices.{ebooks.length ? " Add the eBook too, for reading anywhere." : ""}</p>
+                    <div className="grid md:grid-cols-2 gap-5">
+                        <AddonTable head="Print book (collect at the workshop)" rows={books.map((b) => [b.title, b.author, b.price])}
+                            bundle={addonBundle(books, ws.addons?.books_bundle_price, "Both books together", "All books together")} />
+                        {ebooks.length > 0 && (
+                            <AddonTable head="eBook add-on (Oakbridge eReader)" rows={ebooks.map((e) => [e.title, "with the print book", e.price])}
+                                bundle={addonBundle(ebooks, ws.addons?.ebooks_bundle_price, "Both eBooks together", "All eBooks together")} />
                         )}
                     </div>
-                </section>
-            )}
-
-            {/* REGISTER */}
-            <section id="register" className="bg-white border-y border-[#E5E7EB] py-14 scroll-mt-24">
+                    <p className="text-xs text-[#4B5563] mt-3">{ebooks.length ? "eBooks are available only with the matching print book. " : ""}Print books carry no GST{ebooks.length ? "; eBook prices include GST" : ""}.</p>
+                </div>
+            </section>
+        ),
+        agenda: (bg) => (
+            <section className={`${bg} py-14`}>
+                <div className="max-w-[1180px] mx-auto px-5 md:px-7 grid md:grid-cols-2 gap-12">
+                    {(ws.agenda || []).length > 0 && (
+                        <div>
+                            <Eyebrow>Agenda</Eyebrow>
+                            <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2">The day</h2>
+                            <div className="border-l-2 border-[#F59E0B] ml-2 mt-5">
+                                {ws.agenda.map((s, i) => (
+                                    <div key={i} className="relative pl-6 pb-5">
+                                        <span className="absolute -left-[7px] top-1 w-3 h-3 rounded-full bg-[#F59E0B]" />
+                                        <span className="text-xs text-[#B45309] font-bold">{s.time}</span>
+                                        <b className="block text-[#002B5C] my-0.5">{s.title}</b>
+                                        {s.speaker && <span className="text-sm text-[#4B5563]">{s.speaker}</span>}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                    {(ws.trainers || []).length > 0 && (
+                        <div>
+                            <Eyebrow>Your trainers</Eyebrow>
+                            <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2">Learn from the authors</h2>
+                            <div className="grid grid-cols-2 gap-4 mt-5">
+                                {ws.trainers.map((p, i) => (
+                                    <div key={i} className="bg-white border border-[#E5E7EB] p-5 text-center">
+                                        {p.photo
+                                            ? <img src={mediaUrl(p.photo)} alt={p.name} className="w-[84px] h-[84px] rounded-full mx-auto mb-3 object-cover" loading="lazy" />
+                                            : <div className="w-[84px] h-[84px] rounded-full mx-auto mb-3 bg-gradient-to-br from-[#002B5C] to-[#0B4A8B] text-[#F5B841] flex items-center justify-center font-serif text-2xl">{initials(p.name)}</div>}
+                                        <b className="text-[#002B5C]">{p.name}</b>
+                                        {p.role && <div className="text-[13px] text-[#4B5563]">{p.role}</div>}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </section>
+        ),
+        register: (bg) => (
+            <section id="register" className={`${bg} py-14 scroll-mt-24`}>
                 <div className="max-w-[1180px] mx-auto px-5 md:px-7">
                     <Eyebrow>Register</Eyebrow>
                     <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2 mb-1.5">Book your seats</h2>
@@ -392,28 +348,91 @@ export default function WorkshopPage({ ws, preview = false }) {
                     )}
                 </div>
             </section>
+        ),
+        faq: (bg) => (
+            <section className={`${bg} py-14`}>
+                <div className="max-w-[860px] mx-auto px-5 md:px-7">
+                    <Eyebrow>Questions</Eyebrow>
+                    <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2 mb-5">Good to know</h2>
+                    {(ws.faqs || []).map((f, i) => (
+                        <details key={i} open={i === 0} className="bg-white border border-[#E5E7EB] px-4 py-3.5 mb-2.5">
+                            <summary className="cursor-pointer font-semibold text-[#002B5C]">{f.q}</summary>
+                            <p className="text-[#4B5563] mt-2.5 whitespace-pre-line">{f.a}</p>
+                        </details>
+                    ))}
+                    {ws.terms && (
+                        <details id="workshop-terms" className="bg-white border border-[#E5E7EB] px-4 py-3.5 mb-2.5 scroll-mt-24">
+                            <summary className="cursor-pointer font-semibold text-[#002B5C]">Terms &amp; Conditions</summary>
+                            <p className="text-[#4B5563] mt-2.5 whitespace-pre-line text-sm">{ws.terms}</p>
+                        </details>
+                    )}
+                </div>
+            </section>
+        ),
+    };
 
-            {/* FAQ + TERMS */}
-            {((ws.faqs || []).length > 0 || ws.terms) && (
-                <section className="py-14">
-                    <div className="max-w-[860px] mx-auto px-5 md:px-7">
-                        <Eyebrow>Questions</Eyebrow>
-                        <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2 mb-5">Good to know</h2>
-                        {(ws.faqs || []).map((f, i) => (
-                            <details key={i} open={i === 0} className="bg-white border border-[#E5E7EB] px-4 py-3.5 mb-2.5">
-                                <summary className="cursor-pointer font-semibold text-[#002B5C]">{f.q}</summary>
-                                <p className="text-[#4B5563] mt-2.5 whitespace-pre-line">{f.a}</p>
-                            </details>
-                        ))}
-                        {ws.terms && (
-                            <details id="workshop-terms" className="bg-white border border-[#E5E7EB] px-4 py-3.5 mb-2.5 scroll-mt-24">
-                                <summary className="cursor-pointer font-semibold text-[#002B5C]">Terms &amp; Conditions</summary>
-                                <p className="text-[#4B5563] mt-2.5 whitespace-pre-line text-sm">{ws.terms}</p>
-                            </details>
-                        )}
-                    </div>
-                </section>
+    return (
+        <div className="bg-[#FBF8F1] text-[#1F2937]" data-testid="workshop-page">
+            <Seo title={`${ws.title} — Oakbridge Academy`} description={ws.lead} path="/academy" />
+            {preview && (
+                <div className="bg-[#FFF7E6] border-b border-dashed border-[#F59E0B] text-[#7A4B00] text-sm text-center px-4 py-2" data-testid="workshop-preview-banner">
+                    <b>Preview</b> — hidden from customers until a super admin publishes it in Admin → Academy workshops. Payment is switched off here.
+                </div>
             )}
+
+            {/* HERO */}
+            <div className="max-w-[1180px] mx-auto px-5 md:px-7 pt-10 md:pt-14 pb-10 grid lg:grid-cols-[1.25fr_.9fr] gap-10 items-start">
+                <div>
+                    <Eyebrow>Oakbridge Academy · Workshop</Eyebrow>
+                    <h1 className="font-serif text-[34px] md:text-[46px] leading-[1.08] text-[#002B5C] mt-3 mb-4">{ws.title}</h1>
+                    {ws.lead && <p className="text-[17px] leading-relaxed text-[#4B5563] max-w-[640px]">{ws.lead}</p>}
+                    <div className="flex flex-wrap gap-2.5 my-5">
+                        {facts.map(([k, v]) => (
+                            <div key={k} className="bg-white border border-[#E5E7EB] px-3.5 py-2.5 text-sm">{k}<b className="block text-[#002B5C] text-[15px]">{v}</b></div>
+                        ))}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        {open && <a href="#register" className="inline-flex items-center gap-2 bg-[#002B5C] text-white px-5 py-3.5 font-semibold">Register now <ArrowRight className="w-4 h-4" /></a>}
+                        {sections.includes("seats") && <a href="#seats" className="inline-flex items-center gap-2 bg-white text-[#002B5C] border border-[#002B5C] px-5 py-3.5 font-semibold">See seats &amp; prices</a>}
+                    </div>
+                </div>
+                <div className="bg-[#002B5C] text-white p-6" data-testid="workshop-price-card">
+                    {tier && ws.state !== "sold_out" ? (
+                        <>
+                            {fill(pc.badge) && (
+                                <span className="inline-flex items-center gap-1.5 bg-[#16A34A] text-white text-[11px] font-bold tracking-wider px-2.5 py-1 rounded-full uppercase">
+                                    <span className="w-[7px] h-[7px] rounded-full bg-white animate-pulse" />{fill(pc.badge)}
+                                </span>
+                            )}
+                            <div className="font-serif text-[52px] leading-none mt-3.5 mb-1">
+                                {formatINR(tier.price)}
+                                {pc.show_strike && top > tier.price && <span className="text-[#93A4BF] line-through text-lg ml-2">{formatINR(top)}</span>}
+                            </div>
+                            {fill(pc.save_text) && <div className="text-[#F5B841] text-sm">{fill(pc.save_text)}</div>}
+                            {fill(pc.group_text) && <div className="mt-3 text-sm text-[#C7D2FE]" data-testid="workshop-group-offer">{fill(pc.group_text)}</div>}
+                            {(fill(pc.soon_title) || fill(pc.soon_text)) && (
+                                <div className="my-4 px-3.5 py-3 border border-[#F5B841]/50 bg-[#F5B841]/10 text-sm">
+                                    {fill(pc.soon_title) && <b>{fill(pc.soon_title)}</b>} {fill(pc.soon_text) && <span className="text-[#C7D2FE]">{fill(pc.soon_text)}</span>}
+                                </div>
+                            )}
+                            {ws.few_left ? <div className="mb-3 inline-block bg-[#FEF2F2] text-[#B91C1C] text-xs font-semibold px-2.5 py-1 rounded-full" data-testid="workshop-few-left">Only {ws.few_left} seat{ws.few_left === 1 ? "" : "s"} left</div> : null}
+                            {open && fill(pc.button) && <a href="#register" className="mt-1 flex justify-center items-center gap-2 bg-[#F59E0B] text-[#002B5C] px-5 py-3.5 font-semibold">{fill(pc.button)}</a>}
+                        </>
+                    ) : (
+                        <div className="font-serif text-3xl py-6">{(ws.state === "sold_out" ? pc.sold_out : pc.closed) || stateText || "Bookings closed"}</div>
+                    )}
+                    {(pc.perks || []).length > 0 && (
+                        <div className="text-xs text-[#C7D2FE] mt-3 flex flex-wrap gap-x-3 gap-y-1">
+                            {pc.perks.map((x, i) => <span key={i}>✓ {x}</span>)}
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Everything below the banner, in the order dragged in Admin (ws.layout). Hidden
+                sections and sections with nothing in them are skipped, and the white /
+                cream bands alternate by position so any order still reads as stripes. */}
+            {sections.map((key, i) => <React.Fragment key={key}>{BLOCKS[key](i % 2 === 0 ? "bg-white border-y border-[#E5E7EB]" : "")}</React.Fragment>)}
 
             {/* Mobile: the price and a way to the form, above the bottom tray, clear of the chat button */}
             {open && tier && (

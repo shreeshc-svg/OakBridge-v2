@@ -42,3 +42,16 @@ export function attendeeLines(ws, tier, picks, n = 1) {
 
 export const bookingTotal = (ws, tier, attendees) =>
     attendees.reduce((s, a) => s + attendeeLines(ws, tier, a, attendees.length).reduce((t, l) => t + l.amount, 0), 0);
+
+/** Fill {placeholders}; a line using one with no value (no saving, no next
+ * price, no group price) is dropped (null) rather than shown half-empty. */
+export function fillCard(text, vars) {
+    if (!text || !String(text).trim()) return null;
+    let missing = false;
+    const out = String(text).replace(/\{(\w+)\}/g, (m, k) => {
+        if (!(k in vars)) return m;
+        if (!vars[k]) missing = true;
+        return vars[k];
+    });
+    return missing ? null : out;
+}

@@ -126,6 +126,18 @@ check([x["state"] for x in lad] == ["on", "next", "later", "later"], "ladder: on
 check(all("start" not in x and "end" not in x for x in lad), "ladder carries NO dates")
 check([x["state"] for x in core.public_ladder(T, D("2027-01-15"))] == ["past", "past", "on", "next"], "ladder: past tiers marked")
 
+print("-- page layout --")
+L = core.normalize_layout([{"key": "faq", "on": True}, {"key": "addons", "on": False}, {"key": "faq"}, {"key": "evil"}, {"key": "register", "on": False}])
+check([x["key"] for x in L] == ["faq", "addons", "register", "seats", "benefits", "agenda"], "saved order kept; repeats + unknown dropped; missing sections appended")
+check(next(x for x in L if x["key"] == "addons")["on"] is False and next(x for x in L if x["key"] == "register")["on"] is True, "sections can be hidden, except Register")
+check([x["key"] for x in core.normalize_layout(None)] == list(core.PAGE_SECTIONS), "an old draft with no layout gets the default order")
+
+print("-- price card --")
+pc = core.clean_price_card({"badge": "  {tier}   LIVE ", "perks": ["A", " ", "B"] + ["x"] * 10, "show_strike": False})
+check(pc["badge"] == "{tier} LIVE" and pc["perks"][:2] == ["A", "B"] and len(pc["perks"]) == 8 and pc["show_strike"] is False, "card text trimmed, blank perks dropped, max 8")
+check(pc["button"] == core.PRICE_CARD_DEFAULT["button"] and core.clean_price_card(None)["soon_title"].endswith("goes up soon."), "missing fields fall back to the default (old drafts)")
+check(core.clean_price_card({"save_text": ""})["save_text"] == "", "a line can be blanked to remove it")
+
 print("-- seats --")
 check(core.few_left_label({"capacity": 60, "seats_used": 49, "few_left": 10}) is None, "11 left -> no count shown")
 check(core.few_left_label({"capacity": 60, "seats_used": 50, "few_left": 10}) == 10, "10 left -> 'Only 10 seats left'")
@@ -190,6 +202,10 @@ async def main():
     pv = (await ws_mod.adm_preview(wid))["workshop"]
     check(pv["preview"] and pv["state"] in ("open", "closed") and "code" not in pv["free_ebook"], "admin preview works; free code never public")
     check(all("start" not in t and "end" not in t for t in pv["ladder"]), "public view has no tier dates")
+    check([x["key"] for x in pv["layout"]] == list(core.PAGE_SECTIONS), "public view carries the page order")
+    check(pv["price_card"]["button"] == "Book my seat at {price}", "public view carries the price card text")
+    lay = ws_mod.clean_update({"layout": [{"key": "register", "on": False}, {"key": "seats", "on": False}]}, w)["layout"]
+    check(lay[0] == {"key": "register", "on": True} and lay[1] == {"key": "seats", "on": False} and len(lay) == 6, "admin save: layout cleaned")
     try:
         await ws_mod.quote(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(**A)]))
         check(False, "public price breakup refused while hidden")

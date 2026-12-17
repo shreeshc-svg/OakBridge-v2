@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, ExternalLink, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, ExternalLink, Eye, EyeOff, GripVertical, Lock, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import { adminUploadMedia, api, downloadBlob, formatApiError, formatINR } from "../../lib/api";
 import { isSuperadmin } from "../../lib/rbac";
 import { useAuth } from "../../context/AuthContext";
@@ -140,7 +140,7 @@ function Details({ wid, onSaved }) {
     const save = async () => {
         setSaving(true);
         const keys = ["slug", "title", "lead", "date", "time_text", "venue", "capacity", "max_per_booking", "few_left", "hold_minutes", "seat_gst_rate", "ebook_gst_rate",
-            "tax_split", "tiers", "addons", "free_ebook", "benefits", "agenda", "trainers", "faqs", "terms", "consent_text"];
+            "tax_split", "tiers", "addons", "free_ebook", "benefits", "agenda", "trainers", "faqs", "terms", "consent_text", "layout", "price_card"];
         try {
             const r = await api.put(`/admin/workshops/${wid}`, Object.fromEntries(keys.map((k) => [k, f[k]])));
             setF(r.data);
@@ -157,6 +157,69 @@ function Details({ wid, onSaved }) {
                 : <input className={`${IN} mt-1`} type={opts.type || "text"} value={f[k] ?? ""} onChange={(e) => set(k, opts.type === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} />}
         </label>
     );
+    // The edit boxes, grouped under the page section they fill (SECTION_CARDS).
+    const listCard = (k) => (
+            <Card key={k} title={LISTS[k].title} onTemplate={() => fillFromTemplate([k], LISTS[k].title)}>
+                <ListEditor spec={LISTS[k]} rows={f[k] || []} onChange={(v) => set(k, v)} blank={Object.fromEntries(LISTS[k].fields.map(([fk]) => [fk, ""]))} />
+            </Card>
+        );
+    const CARDS = {
+        tiers: () => (
+                <Card title={LISTS.tiers.title} note={LISTS.tiers.note} onTemplate={() => fillFromTemplate(["tiers", "max_per_booking"], "Seat types")}>
+                    <ListEditor spec={LISTS.tiers} rows={f.tiers || []} onChange={(v) => set("tiers", v)} blank={{ name: "", key: "", price: 0, price2: 0, price3: 0, start: "", end: "", blurb: "" }} />
+                </Card>
+        ),
+        addons: () => (
+                <Card title="Add-ons" note="An eBook can only be bought with its print book. A bundle price applies when ALL items of that kind are chosen; leave it empty for none. Print books: no GST.">
+                    <div className="text-sm font-semibold text-[#002B5C] mb-2">Print books</div>
+                    <ListEditor spec={{ fields: [["key", "Key", 1], ["title", "Title", 4], ["author", "Author", 2], ["price", "Price ₹", 1, "number"], ["book_id", "Catalogue book id (optional)", 2]] }}
+                        rows={addons.books || []} onChange={(v) => setAdd("books", v)} blank={{ key: "", title: "", author: "", price: 0, book_id: "" }} />
+                    <label className="block text-xs text-[#4B5563] mt-2 max-w-[260px]">All books together ₹
+                        <input className={`${IN} mt-1`} type="number" value={addons.books_bundle_price ?? ""} onChange={(e) => setAdd("books_bundle_price", e.target.value === "" ? null : Number(e.target.value))} />
+                    </label>
+                    <div className="text-sm font-semibold text-[#002B5C] mt-5 mb-2">eBooks (Oakbridge eReader)</div>
+                    <ListEditor spec={{ fields: [["key", "Key", 1], ["for", "Goes with print book (key)", 2, "select", (addons.books || []).map((b) => b.key)], ["title", "Title", 4], ["price", "Price ₹ incl. GST", 1, "number"]] }}
+                        rows={addons.ebooks || []} onChange={(v) => setAdd("ebooks", v)} blank={{ key: "", for: "", title: "", price: 0 }} />
+                    <label className="block text-xs text-[#4B5563] mt-2 max-w-[260px]">All eBooks together ₹
+                        <input className={`${IN} mt-1`} type="number" value={addons.ebooks_bundle_price ?? ""} onChange={(e) => setAdd("ebooks_bundle_price", e.target.value === "" ? null : Number(e.target.value))} />
+                    </label>
+                </Card>
+        ),
+        free: () => (
+                <Card title="Free eBook for every attendee" note="One shared code, emailed to every paying attendee. Leave the title empty for no free eBook.">
+                    <div className="grid md:grid-cols-2 gap-3">
+                        <label className="block text-xs text-[#4B5563]">Title<input className={`${IN} mt-1`} value={f.free_ebook?.title || ""} onChange={(e) => set("free_ebook", { ...(f.free_ebook || {}), title: e.target.value })} /></label>
+                        <label className="block text-xs text-[#4B5563]">Shared code (never shown on the page)<input className={`${IN} mt-1 font-mono`} value={f.free_ebook?.code || ""} onChange={(e) => set("free_ebook", { ...(f.free_ebook || {}), code: e.target.value })} /></label>
+                    </div>
+                </Card>
+        ),
+        gst: () => (
+                <Card title="GST" note="Seat and eBook prices INCLUDE GST; the invoice splits out the tax. IGST vs CGST + SGST depends on the place of supply — confirm with your accountant.">
+                    <div className="grid md:grid-cols-3 gap-3">
+                        {T("seat_gst_rate", "Seat GST %", { type: "number" })}
+                        {T("ebook_gst_rate", "eBook GST %", { type: "number" })}
+                        <label className="block text-xs text-[#4B5563]">Invoice shows
+                            <select className={`${IN} mt-1`} value={f.tax_split || "igst"} onChange={(e) => set("tax_split", e.target.value)}>
+                                <option value="igst">IGST</option><option value="cgst_sgst">CGST + SGST</option>
+                            </select>
+                        </label>
+                    </div>
+                </Card>
+        ),
+        benefits: () => listCard("benefits"),
+        agenda: () => listCard("agenda"),
+        trainers: () => listCard("trainers"),
+        faqs: () => listCard("faqs"),
+        terms: () => (
+                <Card title="Terms & consent" onTemplate={() => fillFromTemplate(["terms", "consent_text"], "Terms & consent")}>
+                    <div className="grid gap-3">
+                        {T("terms", "Terms & Conditions (shown in the FAQ section)", { area: true, rows: 5 })}
+                        {T("consent_text", "Tick-box text before paying (stored with each booking)", { area: true, rows: 2 })}
+                    </div>
+                </Card>
+        ),
+    };
+    const layout = normalizeLayout(f.layout);
     return (
         <div className="space-y-6" data-testid="ws-details">
             <Card title="The event">
@@ -173,55 +236,105 @@ function Details({ wid, onSaved }) {
                     {T("hold_minutes", "Seat hold while paying (minutes)", { type: "number" })}
                 </div>
             </Card>
-            <Card title={LISTS.tiers.title} note={LISTS.tiers.note} onTemplate={() => fillFromTemplate(["tiers", "max_per_booking"], "Seat types")}>
-                <ListEditor spec={LISTS.tiers} rows={f.tiers || []} onChange={(v) => set("tiers", v)} blank={{ name: "", key: "", price: 0, price2: 0, price3: 0, start: "", end: "", blurb: "" }} />
+            <Card title="Price card (top banner)" onTemplate={() => fillFromTemplate(["price_card"], "Price card")}
+                note="Every line is yours. Prices stay live from Seat types — type these where they belong: {tier} {price} {standard} {saving} {next_tier} {next_price} {price2} {price3}. A line whose value doesn't exist (e.g. no next price after the last seat type) is hidden automatically; empty a line to remove it.">
+                <PriceCardEditor pc={f.price_card || {}} onChange={(v) => set("price_card", v)} />
             </Card>
-            <Card title="Add-ons" note="An eBook can only be bought with its print book. A bundle price applies when ALL items of that kind are chosen; leave it empty for none. Print books: no GST.">
-                <div className="text-sm font-semibold text-[#002B5C] mb-2">Print books</div>
-                <ListEditor spec={{ fields: [["key", "Key", 1], ["title", "Title", 4], ["author", "Author", 2], ["price", "Price ₹", 1, "number"], ["book_id", "Catalogue book id (optional)", 2]] }}
-                    rows={addons.books || []} onChange={(v) => setAdd("books", v)} blank={{ key: "", title: "", author: "", price: 0, book_id: "" }} />
-                <label className="block text-xs text-[#4B5563] mt-2 max-w-[260px]">All books together ₹
-                    <input className={`${IN} mt-1`} type="number" value={addons.books_bundle_price ?? ""} onChange={(e) => setAdd("books_bundle_price", e.target.value === "" ? null : Number(e.target.value))} />
-                </label>
-                <div className="text-sm font-semibold text-[#002B5C] mt-5 mb-2">eBooks (Oakbridge eReader)</div>
-                <ListEditor spec={{ fields: [["key", "Key", 1], ["for", "Goes with print book (key)", 2, "select", (addons.books || []).map((b) => b.key)], ["title", "Title", 4], ["price", "Price ₹ incl. GST", 1, "number"]] }}
-                    rows={addons.ebooks || []} onChange={(v) => setAdd("ebooks", v)} blank={{ key: "", for: "", title: "", price: 0 }} />
-                <label className="block text-xs text-[#4B5563] mt-2 max-w-[260px]">All eBooks together ₹
-                    <input className={`${IN} mt-1`} type="number" value={addons.ebooks_bundle_price ?? ""} onChange={(e) => setAdd("ebooks_bundle_price", e.target.value === "" ? null : Number(e.target.value))} />
-                </label>
+            <Card title="Page layout" note="Drag to set the order of the sections on /academy (or use the arrows). The top banner — title, date, venue and price card — always comes first. The eye hides a section without deleting its content; the booking form can't be hidden. The boxes below follow the same order. Save changes to apply.">
+                <LayoutEditor rows={layout} onChange={(v) => set("layout", v)} />
             </Card>
-            <Card title="Free eBook for every attendee" note="One shared code, emailed to every paying attendee. Leave the title empty for no free eBook.">
-                <div className="grid md:grid-cols-2 gap-3">
-                    <label className="block text-xs text-[#4B5563]">Title<input className={`${IN} mt-1`} value={f.free_ebook?.title || ""} onChange={(e) => set("free_ebook", { ...(f.free_ebook || {}), title: e.target.value })} /></label>
-                    <label className="block text-xs text-[#4B5563]">Shared code (never shown on the page)<input className={`${IN} mt-1 font-mono`} value={f.free_ebook?.code || ""} onChange={(e) => set("free_ebook", { ...(f.free_ebook || {}), code: e.target.value })} /></label>
+            {layout.map((x) => (
+                <div key={x.key} className={`space-y-6 ${x.on ? "" : "opacity-60"}`}>
+                    {!x.on && <div className="text-xs font-semibold text-[#92400E]">Hidden on the page: {SECTION_LABELS[x.key]}</div>}
+                    {SECTION_CARDS[x.key].map((c) => <React.Fragment key={c}>{CARDS[c]()}</React.Fragment>)}
                 </div>
-            </Card>
-            <Card title="GST" note="Seat and eBook prices INCLUDE GST; the invoice splits out the tax. IGST vs CGST + SGST depends on the place of supply — confirm with your accountant.">
-                <div className="grid md:grid-cols-3 gap-3">
-                    {T("seat_gst_rate", "Seat GST %", { type: "number" })}
-                    {T("ebook_gst_rate", "eBook GST %", { type: "number" })}
-                    <label className="block text-xs text-[#4B5563]">Invoice shows
-                        <select className={`${IN} mt-1`} value={f.tax_split || "igst"} onChange={(e) => set("tax_split", e.target.value)}>
-                            <option value="igst">IGST</option><option value="cgst_sgst">CGST + SGST</option>
-                        </select>
-                    </label>
-                </div>
-            </Card>
-            {["benefits", "agenda", "trainers", "faqs"].map((k) => (
-                <Card key={k} title={LISTS[k].title} onTemplate={() => fillFromTemplate([k], LISTS[k].title)}>
-                    <ListEditor spec={LISTS[k]} rows={f[k] || []} onChange={(v) => set(k, v)} blank={Object.fromEntries(LISTS[k].fields.map(([fk]) => [fk, ""]))} />
-                </Card>
             ))}
-            <Card title="Terms & consent" onTemplate={() => fillFromTemplate(["terms", "consent_text"], "Terms & consent")}>
-                <div className="grid gap-3">
-                    {T("terms", "Terms & Conditions (shown in the FAQ section)", { area: true, rows: 5 })}
-                    {T("consent_text", "Tick-box text before paying (stored with each booking)", { area: true, rows: 2 })}
-                </div>
-            </Card>
             <div className="sticky bottom-0 bg-white/95 border-t border-[#E5E7EB] py-3 flex justify-end">
                 <button type="button" className={BTN_P} onClick={save} disabled={saving} data-testid="ws-save">{saving ? "Saving…" : "Save changes"}</button>
             </div>
         </div>
+    );
+}
+
+// The /academy sections below the banner — same keys and rules as
+// workshops_core.PAGE_SECTIONS / normalize_layout (Register can't be hidden).
+const PAGE_SECTIONS = ["seats", "benefits", "addons", "agenda", "register", "faq"];
+const SECTION_LABELS = { seats: "Seat prices", benefits: "What you get", addons: "Add the books", agenda: "Agenda & trainers", register: "Register (booking form)", faq: "Questions & terms" };
+const SECTION_CARDS = { seats: ["tiers"], benefits: ["benefits", "free"], addons: ["addons"], agenda: ["agenda", "trainers"], register: ["gst"], faq: ["faqs", "terms"] };
+const normalizeLayout = (layout) => {
+    const seen = new Set();
+    const out = (Array.isArray(layout) ? layout : []).filter((x) => PAGE_SECTIONS.includes(x?.key) && !seen.has(x.key) && seen.add(x.key))
+        .map((x) => ({ key: x.key, on: x.key === "register" ? true : x.on !== false }));
+    return [...out, ...PAGE_SECTIONS.filter((k) => !seen.has(k)).map((key) => ({ key, on: true }))];
+};
+
+function PriceCardEditor({ pc, onChange }) {
+    const set = (k, v) => onChange({ ...pc, [k]: v });
+    const F = (k, label, span = "") => (
+        <label className={`block text-xs text-[#4B5563] ${span}`}>{label}
+            <input className={`${IN} mt-1`} value={pc[k] ?? ""} onChange={(e) => set(k, e.target.value)} data-testid={`ws-pc-${k}`} />
+        </label>
+    );
+    return (
+        <div className="grid md:grid-cols-2 gap-3">
+            {F("badge", "Green badge (e.g. {tier} · ON NOW)")}
+            <label className="flex items-center gap-2 text-sm text-[#1F2937] md:mt-5">
+                <input type="checkbox" checked={pc.show_strike !== false} onChange={(e) => set("show_strike", e.target.checked)} /> Show the standard price struck through
+            </label>
+            {F("save_text", "Line under the price (e.g. You save {saving} …)", "md:col-span-2")}
+            {F("group_text", "Group offer line (uses {price2} / {price3})", "md:col-span-2")}
+            {F("soon_title", "Box — bold first words")}
+            {F("soon_text", "Box — rest of the sentence (uses {next_price} {next_tier})")}
+            {F("button", "Button (e.g. Book my seat at {price})")}
+            <div />
+            <label className="block text-xs text-[#4B5563] md:col-span-2">Ticks at the bottom — one per line (up to 8)
+                <textarea className={`${IN} mt-1`} rows={3} value={(pc.perks || []).join("\n")} onChange={(e) => set("perks", e.target.value.split("\n"))} data-testid="ws-pc-perks" />
+            </label>
+            {F("sold_out", "Shown when sold out")}
+            {F("closed", "Shown when bookings are closed")}
+        </div>
+    );
+}
+
+function LayoutEditor({ rows, onChange }) {
+    const [drag, setDrag] = useState(null);
+    const [over, setOver] = useState(null);
+    const move = (from, to) => {
+        if (from === null || to === null || from === to || to < 0 || to >= rows.length) return;
+        const n = [...rows];
+        const [x] = n.splice(from, 1);
+        n.splice(to, 0, x);
+        onChange(n);
+    };
+    return (
+        <ol className="space-y-1.5" data-testid="ws-layout">
+            <li className="flex items-center gap-3 border border-dashed border-[#D1D5DB] bg-[#F9FAFB] px-3 py-2.5 text-sm text-[#6B7280]">
+                <Lock className="w-4 h-4" /> Top banner — title, date, venue, price card <span className="ml-auto text-xs">always first</span>
+            </li>
+            {rows.map((x, i) => (
+                <li key={x.key} draggable
+                    onDragStart={(e) => { setDrag(i); e.dataTransfer.effectAllowed = "move"; }}
+                    onDragOver={(e) => { e.preventDefault(); setOver(i); }}
+                    onDragLeave={() => setOver((o) => (o === i ? null : o))}
+                    onDrop={(e) => { e.preventDefault(); move(drag, i); setDrag(null); setOver(null); }}
+                    onDragEnd={() => { setDrag(null); setOver(null); }}
+                    className={`flex items-center gap-3 border px-3 py-2.5 text-sm bg-white cursor-grab active:cursor-grabbing ${over === i && drag !== i ? "border-[#002B5C] shadow-[0_-3px_0_#002B5C]" : "border-[#E5E7EB]"} ${drag === i ? "opacity-40" : ""}`}
+                    data-testid={`ws-layout-${x.key}`}>
+                    <GripVertical className="w-4 h-4 text-[#9CA3AF]" aria-hidden />
+                    <span className="w-5 text-[#6B7280]">{i + 1}</span>
+                    <span className={x.on ? "text-[#002B5C] font-medium" : "text-[#9CA3AF] line-through"}>{SECTION_LABELS[x.key]}</span>
+                    <span className="ml-auto flex items-center gap-1">
+                        <button type="button" disabled={!i} onClick={() => move(i, i - 1)} className="p-1 disabled:opacity-30" aria-label="Move up"><ArrowUp className="w-4 h-4" /></button>
+                        <button type="button" disabled={i === rows.length - 1} onClick={() => move(i, i + 1)} className="p-1 disabled:opacity-30" aria-label="Move down"><ArrowDown className="w-4 h-4" /></button>
+                        {x.key === "register"
+                            ? <span className="p-1 text-[#9CA3AF]" title="The booking form can't be hidden"><Eye className="w-4 h-4" /></span>
+                            : <button type="button" onClick={() => onChange(rows.map((r, j) => (j === i ? { ...r, on: !r.on } : r)))} className="p-1" aria-label={x.on ? "Hide section" : "Show section"} title={x.on ? "Shown — click to hide" : "Hidden — click to show"}>
+                                {x.on ? <Eye className="w-4 h-4 text-[#15803D]" /> : <EyeOff className="w-4 h-4 text-[#9CA3AF]" />}
+                            </button>}
+                    </span>
+                </li>
+            ))}
+        </ol>
     );
 }
 
