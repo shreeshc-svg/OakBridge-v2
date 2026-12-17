@@ -317,6 +317,8 @@ DEFAULT_WORKSHOP = {
     "max_per_booking": 10,
     "layout": [{"key": k, "on": True} for k in PAGE_SECTIONS],
     "price_card": dict(PRICE_CARD_DEFAULT),
+    # Shown in place of Agenda & trainers while that section is hidden in Page layout.
+    "agenda_soon": {"title": "Agenda coming soon", "text": "We're finalising the sessions and speaker line-up — the full agenda will be published here shortly."},
     "few_left": 10,
     "hold_minutes": 20,
     "seat_gst_rate": 18,

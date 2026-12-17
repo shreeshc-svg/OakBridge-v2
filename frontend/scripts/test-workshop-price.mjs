@@ -55,12 +55,14 @@ check(P.fillCard("", V) === null && P.fillCard("  ", V) === null && P.fillCard("
 check(/pc\.show_strike && top > tier\.price/.test(page) && !/Book my seat at \{formatINR/.test(page), "the card uses the admin's wording (no hard-coded button text)");
 check(/<Was list=\{list\} price=\{p\}/.test(page) && /Number\(list\) > Number\(price\)/.test(page), "add-on tables strike the original price, only when higher");
 check(/x\.list_price\) > Number\(x\.price\)/.test(page), "bundle strikes the sum of originals only when every item has one");
+check(/data-testid="workshop-booking-seat"/.test(page) && /\{tier\.name\} seat · \{formatINR\(seatPrice\(tier, people\.length\)\)\}/.test(page), "the form says which seat type is being booked, at what price");
+check(/x\.key === "agenda" && x\.on === false \? \{ key: "agenda_soon"/.test(page) && /agenda_soon: \(bg\) =>/.test(page), "hidden Agenda -> 'Agenda coming soon' in its place");
 // Page layout (drag-and-drop order, Dec 2026)
-check(/sections\.map\(\(key, i\) => <React\.Fragment key=\{key\}>\{BLOCKS\[key\]/.test(page) && /\.filter\(\(x\) => x\.on !== false && has\[x\.key\]\)/.test(page),
+check(/sections\.map\(\(key, i\) => <React\.Fragment key=\{key\}>\{BLOCKS\[key\]/.test(page) && /\.filter\(\(x\) => x\.on !== false && \(x\.key === "agenda_soon" \|\| has\[x\.key\]\)\)/.test(page),
     "the page renders sections in the saved order, skipping hidden / empty ones");
 check(["seats", "benefits", "addons", "agenda", "register", "faq"].every((k) => new RegExp(`\\b${k}: \\(bg\\) =>`).test(page)), "every section is a movable block");
 const adm = readFileSync(join(SRC, "pages/admin/AdminWorkshops.jsx"), "utf8");
 check(/draggable/.test(adm) && /onDrop=/.test(adm) && /aria-label="Move up"/.test(adm), "admin: drag-and-drop with arrow fallback (touch / keyboard)");
-check(/x\.key === "register" \? true/.test(adm) && /"consent_text", "layout", "price_card"\];/.test(adm), "admin: Register can't be hidden; layout is saved");
+check(/x\.key === "register" \? true/.test(adm) && /"consent_text", "layout", "price_card", "agenda_soon"\];/.test(adm), "admin: Register can't be hidden; layout is saved");
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");
 process.exit(failed ? 1 : 0);

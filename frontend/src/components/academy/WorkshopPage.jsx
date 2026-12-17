@@ -126,7 +126,9 @@ export default function WorkshopPage({ ws, preview = false }) {
         faq: (ws.faqs || []).length > 0 || !!ws.terms,
     };
     const sections = (ws.layout || [{ key: "seats" }, { key: "benefits" }, { key: "addons" }, { key: "agenda" }, { key: "register" }, { key: "faq" }])
-        .filter((x) => x.on !== false && has[x.key]).map((x) => x.key);
+        // Agenda & trainers hidden -> an "Agenda coming soon" block in its place (store's rule, Dec 2026).
+        .map((x) => (x.key === "agenda" && x.on === false ? { key: "agenda_soon", on: !!ws.agenda_soon?.title } : x))
+        .filter((x) => x.on !== false && (x.key === "agenda_soon" || has[x.key])).map((x) => x.key);
     const facts = [["Date", fmtDate(ws.date)], ["Time", ws.time_text], ["Venue", ws.venue], ["Seats", `Limited to ${ws.capacity}`]].filter((f) => f[1]);
     // Price card wording from Admin (workshops_core.PRICE_CARD_DEFAULT); prices stay live.
     const pc = ws.price_card || {};
@@ -262,9 +264,22 @@ export default function WorkshopPage({ ws, preview = false }) {
                             <p className="text-[#4B5563] mb-6">Up to {max} attendees per booking{(tier?.price2 || tier?.price3) ? " — add colleagues and every seat drops to the group price" : ""}. No account needed — fill in the details, check the price breakup, pay securely.</p>
                             <div className="grid lg:grid-cols-[1.35fr_.85fr] gap-7 items-start">
                                 <div>
+                                    {/* Which seat they are buying — the seat type on sale today and its per-seat price at this group size. */}
+                                    {tier && (
+                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-[#16A34A] bg-[#F0FDF4] px-4 py-3 mb-3.5" data-testid="workshop-booking-seat">
+                                            <span className="inline-flex items-center gap-1.5 bg-[#16A34A] text-white text-[11px] font-bold tracking-wider px-2.5 py-1 rounded-full uppercase">
+                                                <span className="w-[7px] h-[7px] rounded-full bg-white animate-pulse" />{tier.name}
+                                            </span>
+                                            <span className="text-sm text-[#002B5C]">You're booking <b>{people.length} {tier.name} seat{people.length === 1 ? "" : "s"}</b> at <b>{formatINR(seatPrice(tier, people.length))}</b>{people.length > 1 ? " each" : ""}
+                                                {seatPrice(tier, people.length) < tier.price && <span className="text-[#9CA3AF] line-through ml-1.5 text-xs">{formatINR(tier.price)}</span>}
+                                                <span className="text-xs text-[#4B5563]"> · incl. GST</span>
+                                            </span>
+                                        </div>
+                                    )}
                                     {people.map((a, i) => (
                                         <div key={i} className="bg-white border border-[#E5E7EB] p-4 md:p-5 mb-3.5" data-testid={`workshop-attendee-${i}`}>
-                                            <h4 className="flex justify-between text-[#002B5C] font-semibold mb-3">Attendee {i + 1}
+                                            <h4 className="flex justify-between items-center gap-2 text-[#002B5C] font-semibold mb-3">
+                                                <span>Attendee {i + 1}{tier && <span className="ml-2 align-middle text-[11px] font-semibold tracking-wide px-2 py-0.5 rounded-full bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0]">{tier.name} seat · {formatINR(seatPrice(tier, people.length))}</span>}</span>
                                                 {i > 0 && <button type="button" onClick={() => setPeople((p) => p.filter((_, j) => j !== i))} className="text-xs text-[#CC0033] font-normal inline-flex items-center gap-1"><X className="w-3 h-3" />Remove</button>}
                                             </h4>
                                             <div className="grid md:grid-cols-2 gap-3">
@@ -346,6 +361,15 @@ export default function WorkshopPage({ ws, preview = false }) {
                             </div>
                         </>
                     )}
+                </div>
+            </section>
+        ),
+        agenda_soon: (bg) => (
+            <section className={`${bg} py-14`} data-testid="workshop-agenda-soon">
+                <div className="max-w-[860px] mx-auto px-5 md:px-7 text-center">
+                    <Eyebrow>Agenda</Eyebrow>
+                    <h2 className="font-serif text-[30px] md:text-[34px] text-[#002B5C] mt-2 mb-2">{ws.agenda_soon.title}</h2>
+                    {ws.agenda_soon.text && <p className="text-[#4B5563] max-w-[620px] mx-auto">{ws.agenda_soon.text}</p>}
                 </div>
             </section>
         ),

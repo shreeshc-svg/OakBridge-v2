@@ -140,7 +140,7 @@ function Details({ wid, onSaved }) {
     const save = async () => {
         setSaving(true);
         const keys = ["slug", "title", "lead", "date", "time_text", "venue", "capacity", "max_per_booking", "few_left", "hold_minutes", "seat_gst_rate", "ebook_gst_rate",
-            "tax_split", "tiers", "addons", "free_ebook", "benefits", "agenda", "trainers", "faqs", "terms", "consent_text", "layout", "price_card"];
+            "tax_split", "tiers", "addons", "free_ebook", "benefits", "agenda", "trainers", "faqs", "terms", "consent_text", "layout", "price_card", "agenda_soon"];
         try {
             const r = await api.put(`/admin/workshops/${wid}`, Object.fromEntries(keys.map((k) => [k, f[k]])));
             setF(r.data);
@@ -210,6 +210,15 @@ function Details({ wid, onSaved }) {
         agenda: () => listCard("agenda"),
         trainers: () => listCard("trainers"),
         faqs: () => listCard("faqs"),
+        agenda_soon: () => (
+            <Card title="Agenda coming soon" note="Shown on the page in place of Agenda & trainers while that section is hidden (eye off in Page layout). Empty the heading to show nothing instead."
+                onTemplate={() => fillFromTemplate(["agenda_soon"], "Agenda coming soon")}>
+                <div className="grid gap-3">
+                    <label className="block text-xs text-[#4B5563]">Heading<input className={`${IN} mt-1`} value={f.agenda_soon?.title ?? ""} onChange={(e) => set("agenda_soon", { ...(f.agenda_soon || {}), title: e.target.value })} /></label>
+                    <label className="block text-xs text-[#4B5563]">Text<textarea className={`${IN} mt-1`} rows={2} value={f.agenda_soon?.text ?? ""} onChange={(e) => set("agenda_soon", { ...(f.agenda_soon || {}), text: e.target.value })} /></label>
+                </div>
+            </Card>
+        ),
         terms: () => (
                 <Card title="Terms & consent" onTemplate={() => fillFromTemplate(["terms", "consent_text"], "Terms & consent")}>
                     <div className="grid gap-3">
@@ -260,7 +269,7 @@ function Details({ wid, onSaved }) {
 // workshops_core.PAGE_SECTIONS / normalize_layout (Register can't be hidden).
 const PAGE_SECTIONS = ["seats", "benefits", "addons", "agenda", "register", "faq"];
 const SECTION_LABELS = { seats: "Seat prices", benefits: "What you get", addons: "Add the books", agenda: "Agenda & trainers", register: "Register (booking form)", faq: "Questions & terms" };
-const SECTION_CARDS = { seats: ["tiers"], benefits: ["benefits", "free"], addons: ["addons"], agenda: ["agenda", "trainers"], register: ["gst"], faq: ["faqs", "terms"] };
+const SECTION_CARDS = { seats: ["tiers"], benefits: ["benefits", "free"], addons: ["addons"], agenda: ["agenda", "trainers", "agenda_soon"], register: ["gst"], faq: ["faqs", "terms"] };
 const normalizeLayout = (layout) => {
     const seen = new Set();
     const out = (Array.isArray(layout) ? layout : []).filter((x) => PAGE_SECTIONS.includes(x?.key) && !seen.has(x.key) && seen.add(x.key))
