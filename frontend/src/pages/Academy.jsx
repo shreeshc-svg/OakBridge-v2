@@ -56,11 +56,12 @@ export default function Academy() {
     useEffect(() => {
         if (!previewId || !isAdmin) return;
         if (previewId === "page") {
-            api.get("/admin/academy-page/preview").then((r) => setPagePreview(r.data || null)).catch(() => {});
+            // &ws=<id>: preview with the workshop being edited (its Preview button sends it).
+            api.get("/admin/academy-page/preview", { params: sp.get("ws") ? { ws: sp.get("ws") } : {} }).then((r) => setPagePreview(r.data || null)).catch(() => {});
             return;
         }
         api.get(`/admin/workshops/${previewId}/preview`).then((r) => setPreview(r.data?.workshop || null)).catch(() => {});
-    }, [previewId, isAdmin]);
+    }, [previewId, isAdmin, sp]);
 
     // ?preview=page (staff): the Academy page draft, with the workshop even if it's hidden.
     if (pagePreview?.page) return <AcademyPage page={pagePreview.page} ws={pagePreview.workshop} preview />;

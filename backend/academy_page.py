@@ -42,11 +42,18 @@ async def load() -> dict:
     return {"id": DOC_ID, "blocks": core.default_page(), "published": False, "strip_on": True, "unsaved": True}
 
 
-async def _workshop(preview: bool) -> Optional[dict]:
+async def _workshop(preview: bool, wid: str = "") -> Optional[dict]:
+    """The workshop the page features: the published one. In a staff preview,
+    the workshop being edited (?ws=<id>, from its Preview button) — else the
+    published one — else the most recently EDITED one. (Picking the newest
+    created one showed an old draft instead of the one being worked on.)"""
     import workshops
-    ws = await db.workshops.find_one({"published": True}, {"_id": 0}, sort=[("date", 1)])
+    ws = await db.workshops.find_one({"id": wid}, {"_id": 0}) if (preview and wid) else None
+    if not ws:
+        ws = await db.workshops.find_one({"published": True}, {"_id": 0}, sort=[("date", 1)])
     if not ws and preview:
-        ws = await db.workshops.find_one({}, {"_id": 0}, sort=[("created_at", -1)])
+        ws = (await db.workshops.find_one({"updated_at": {"$exists": True}}, {"_id": 0}, sort=[("updated_at", -1)])
+              or await db.workshops.find_one({}, {"_id": 0}, sort=[("created_at", -1)]))
     if not ws:
         return None
     await workshops.release_expired(ws["id"])
@@ -111,9 +118,9 @@ async def adm_save(body: SaveIn, user: dict = Depends(require_admin)):
 
 
 @admin_router.get("/preview")
-async def adm_preview():
+async def adm_preview(ws: str = ""):
     d = await load()
-    return {"page": _view(d), "workshop": await _workshop(True), "preview": True}
+    return {"page": _view(d), "workshop": await _workshop(True, ws[:64]), "preview": True}
 
 
 class PublishIn(BaseModel):

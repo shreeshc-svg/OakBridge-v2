@@ -105,7 +105,7 @@ function StatusBar({ w, sa, onChange, onDeleted }) {
         <div className={`flex flex-wrap items-center gap-3 border px-4 py-3 mb-4 ${w.published ? "border-[#BBF7D0] bg-[#F0FDF4]" : "border-[#FDE68A] bg-[#FFFBEB]"}`} data-testid="ws-status">
             <span className={`text-xs font-bold tracking-wider px-2 py-1 rounded-full ${w.published ? "bg-[#16A34A] text-white" : "bg-[#F59E0B] text-[#002B5C]"}`}>{w.published ? "LIVE" : "HIDDEN"}</span>
             <span className="text-sm text-[#1F2937]">{w.seats_used} of {w.capacity} seats taken (paid + held) · {w.paid_bookings} paid booking{w.paid_bookings === 1 ? "" : "s"}</span>
-            <a href={`/academy?preview=${w.id}`} target="_blank" rel="noreferrer" className={`${BTN} ml-auto`} data-testid="ws-preview"><ExternalLink className="w-4 h-4" />Preview page</a>
+            <a href={`/academy?preview=page&ws=${w.id}`} target="_blank" rel="noreferrer" className={`${BTN} ml-auto`} data-testid="ws-preview"><ExternalLink className="w-4 h-4" />Preview page</a>
             {sa ? (
                 <>
                     <button type="button" className={w.published ? BTN : BTN_P} disabled={busy} onClick={() => publish(!w.published)} data-testid="ws-publish">{w.published ? "Hide from customers" : "Publish"}</button>

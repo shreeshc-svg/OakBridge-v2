@@ -123,6 +123,10 @@ async def main():
     pv = await ap.adm_preview()
     check(pv["workshop"]["id"] == "w1" and pv["workshop"]["preview"] is True and any(x["type"] == "quote" for x in pv["page"]["blocks"]), "preview: draft + the hidden workshop")
     check((await ap.public_page())["workshop"] is None, "public never shows a hidden workshop")
+    await db.workshops.insert_one({"id": "w0", "title": "Old draft", "published": False, "date": "2027-02-05", "created_at": "2026-12-20"})
+    await db.workshops.update_one({"id": "w1"}, {"$set": {"updated_at": "2026-12-18T10:00:00"}})
+    check((await ap.adm_preview())["workshop"]["id"] == "w1", "preview: the most recently EDITED workshop, not the newest-created draft")
+    check((await ap.adm_preview(ws="w0"))["workshop"]["id"] == "w0", "preview ?ws=<id>: exactly the workshop being edited")
     try:
         await ap.adm_save(ap.SaveIn(blocks=[{"type": "text"}]), user=SA)
         check(False, "save refuses a page without the intro")
