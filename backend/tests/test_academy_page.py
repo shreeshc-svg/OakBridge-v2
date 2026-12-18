@@ -72,6 +72,10 @@ print("-- rules --")
 d = core.default_page()
 check(d[0]["type"] == "intro" and len(d) == 12 and core.clean_page(copy.deepcopy(d))[1] is None, "default page = the approved v2 design (12 sections), valid")
 check([b["nav"] for b in d if b["nav"]] == ["Why DPDP", "What you'll learn", "Who should join", "What you get", "Certificate", "Agenda", "FAQ"], "sticky menu labels as designed")
+why_b = next(b for b in d if b["nav"] == "Why DPDP"); learn = next(b for b in d if b["nav"] == "What you'll learn")
+check(why_b["rows"] == [] and why_b["now_title"] == "Why now" and learn["type"] == "comparison" and len(learn["rows"]) == 6
+      and learn["before_label"] == "Before the workshop" and not learn["now_title"],
+      "DPDP before/after table removed (Why now box kept); What you'll learn = 6-row Before/After the workshop table")
 check(not any(b["type"] in ("seats", "addons") for b in d) and next(b for b in d if b["type"] == "carousel")["id"] == "offer", "no seat-prices / books sections; anchors for the buttons")
 car = next(b for b in d if b["type"] == "carousel")
 txt_all = str(d).lower()
@@ -112,13 +116,14 @@ async def main():
         check(True, "can't publish an unsaved page")
     blocks = g["blocks"]
     blocks[3]["on"] = False                                   # hide Why DPDP
+    hidden_id = blocks[3]["id"]
     blocks.insert(2, {"type": "quote", "text": "Learning that sticks.", "by": "Faculty"})
     blocks[1], blocks[2] = blocks[2], blocks[1]               # reorder
     r = await ap.adm_save(ap.SaveIn(blocks=blocks, strip_on=False), user=SA)
     check([x["type"] for x in r["blocks"]][:3] == ["intro", "quote", "carousel"] and r["strip_on"] is False and "ACADEMY_PAGE_SAVED" in AUD, "save: order, new section, settings, audited")
     await ap.adm_publish(ap.PublishIn(on=True), user=SA)
     pub = await ap.public_page()
-    check(pub["page"] and not any(x["type"] == "comparison" for x in pub["page"]["blocks"]) and pub["workshop"] is None, "public: hidden sections left out; no workshop live -> none")
+    check(pub["page"] and not any(x["id"] == hidden_id for x in pub["page"]["blocks"]) and pub["workshop"] is None, "public: hidden sections left out; no workshop live -> none")
     await db.workshops.insert_one({"id": "w1", "title": "DPDP", "published": False, "date": "2027-02-05", "created_at": "2026-12-01"})
     pv = await ap.adm_preview()
     check(pv["workshop"]["id"] == "w1" and pv["workshop"]["preview"] is True and any(x["type"] == "quote" for x in pv["page"]["blocks"]), "preview: draft + the hidden workshop")
