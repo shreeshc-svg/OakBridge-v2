@@ -446,14 +446,14 @@ function Certificate({ b, ctx, band }) {
             <Wrap className="grid md:grid-cols-[1.2fr_.8fr] gap-8 md:gap-10 items-center">
                 <div className="relative bg-white text-center p-6 md:px-11 md:py-10 border-[7px] md:border-[10px] shadow-[0_20px_50px_rgba(0,0,0,.14)]" style={{ borderColor: C.ind, outline: `1px solid ${C.lav}`, outlineOffset: -16, color: C.ind }} data-testid="academy-certificate">
                     <img src={ctx.logo} alt="" className="h-14 md:h-16 w-auto mx-auto mb-1" />
-                    <div className="text-[11px] md:text-xs tracking-[0.32em] uppercase" style={{ color: C.lav }}>Oakbridge Academy</div>
                     <div className="font-serif text-2xl md:text-[32px] mt-2">{b.cert_title}</div>
                     <div className="text-[13px] text-[#6B7280]">This is to certify that</div>
                     <div className="font-serif italic text-[22px] md:text-[28px] border-b border-[#CBD5E1] inline-block px-7 pb-1 my-3">{b.sample_name}</div>
                     <div className="text-sm leading-relaxed max-w-[500px] mx-auto">{body}</div>
+                    {/* Signatures: first on the left, last on the right, any between spaced evenly. */}
                     {(b.signatories || []).length > 0 && (
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-7 text-xs">
-                            {b.signatories.map((s, i) => <div key={i} className="border-t border-[#94A3B8] pt-1.5"><b>{s.name || " "}</b><br />{s.role}</div>)}
+                        <div className="flex flex-col md:flex-row md:justify-between gap-4 mt-7 text-xs">
+                            {b.signatories.map((s, j) => <div key={j} className="md:w-[30%] border-t border-[#94A3B8] pt-1.5"><b>{s.name || "\u00a0"}</b>{s.role && <><br />{s.role}</>}</div>)}
                         </div>
                     )}
                 </div>
