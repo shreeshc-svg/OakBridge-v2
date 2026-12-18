@@ -394,7 +394,7 @@ function ListBlock({ b, ctx, band }) {
                             <b className="block mb-0.5" style={{ color: C.ind }}>{it.title}</b><span className="text-sm text-[#4B5563]">{it.text}</span>
                         </div>
                     ) : (
-                        <div key={i} className={`bg-white border border-[#E5E7EB] p-3.5 md:p-5 flex ${b.style === "tiles" ? "flex-col" : "flex-col md:flex-row"} gap-2 md:gap-3.5 items-start`}>
+                        <div key={i} className={`bg-white border p-3.5 md:p-5 flex ${b.style === "tiles" ? "flex-col" : "flex-col md:flex-row"} gap-2 md:gap-3.5 items-start`} style={{ borderColor: C.lav }}>
                             {it.icon && <span className="w-10 h-10 rounded-full flex items-center justify-center text-lg shrink-0" style={{ background: C.lavbg }}>{it.icon}</span>}
                             <div>
                                 {it.badge && <div className="text-[10px] font-bold tracking-wider uppercase text-[#15803D]">{it.badge}</div>}
