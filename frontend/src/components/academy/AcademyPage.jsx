@@ -317,6 +317,8 @@ function SubNav({ items, ctx }) {
 function Comparison({ b, ctx, band }) {
     const [side, setSide] = useState("before");
     const rows = b.rows || [];
+    // No row uses the first ("Aspect") column -> don't draw it (it left a wide empty column).
+    const hasAspect = rows.some((r) => (r.aspect || "").trim());
     return (
         <Section id={b.id} band={band}>
             <Wrap>
@@ -344,15 +346,15 @@ function Comparison({ b, ctx, band }) {
                         </div>
                         <table className="w-full border-collapse bg-white border border-[#E5E7EB] text-sm" data-testid="academy-comparison">
                             <thead className="hidden md:table-header-group"><tr className="bg-[#F5F7FA]" style={{ color: C.ind }}>
-                                <th className="p-3 text-left" />
+                                {hasAspect && <th className="p-3 text-left" />}
                                 <th className="p-3 text-left">{b.before_label}<small className="block font-normal text-[11px] text-[#6B7280]">{b.before_sub}</small></th>
                                 <th className="p-3 text-left">{b.after_label}<small className="block font-normal text-[11px] text-[#6B7280]">{b.after_sub}</small></th>
                             </tr></thead>
                             <tbody>
                                 {rows.map((r, i) => (
                                     <tr key={i} className="border-t border-[#E5E7EB] align-top">
-                                        <td className="p-3 font-semibold w-[34%] md:w-[16%]" style={{ color: C.ind }}>{r.aspect}</td>
-                                        <td className={`p-3 ${side === "before" ? "" : "hidden md:table-cell"}`}><span className="text-[#DC2626]">✕ </span>{r.before}</td>
+                                        {hasAspect && <td className="p-3 font-semibold w-[34%] md:w-[16%]" style={{ color: C.ind }}>{r.aspect}</td>}
+                                        <td className={`p-3 ${hasAspect ? "" : "md:w-[38%]"} ${side === "before" ? "" : "hidden md:table-cell"}`}><span className="text-[#DC2626]">✕ </span>{r.before}</td>
                                         <td className={`p-3 bg-[#F0FDF4] ${side === "after" ? "" : "hidden md:table-cell"}`}><span className="text-[#15803D] font-bold">✓ </span>{r.after}</td>
                                     </tr>
                                 ))}
