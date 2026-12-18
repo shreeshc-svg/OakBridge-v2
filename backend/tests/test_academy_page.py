@@ -79,7 +79,7 @@ check(why_b["rows"] == [] and why_b["now_title"] == "Why now" and learn["type"] 
 check(not any(b["type"] in ("seats", "addons") for b in d) and next(b for b in d if b["type"] == "carousel")["id"] == "offer", "no seat-prices / books sections; anchors for the buttons")
 car = next(b for b in d if b["type"] == "carousel")
 txt_all = str(d).lower()
-check([x["tab"] for x in car["slides"]] == ["Our mission", "Live workshops", "Why learn with us"] and "certification" not in txt_all and "online course" not in txt_all and "e-learning" not in txt_all,
+check([x["tab"] for x in car["slides"]] == ["Our mission", "Why learn with us", "Live workshops"] and "certification" not in txt_all and "online course" not in txt_all and "e-learning" not in txt_all,
       "no certification tracks / online courses anywhere (not offered yet)")
 for bad in ("javascript:alert(1)", "data:text/html,x", "//evil.com", "http://plain.com", "JAVASCRIPT:alert(1)", " #a b"):
     check(core.clean_link(bad) == "", f"link refused: {bad}")
