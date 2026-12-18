@@ -277,7 +277,7 @@ def default_page() -> list:
            cta_title="", cta_text="", cta_label="", cta_link=""),
         _b("list", nav="Who should join", eyebrow="Who should join", title="Built for the people who will make compliance happen.",
            text="If personal data passes through your work, this day is for you.", style="cards", columns="3",
-           items=[{"icon": i, "badge": "", "title": t, "text": x} for i, t, x in (
+           items=[{"icon": "", "badge": "", "title": t, "text": x} for i, t, x in (   # no icons (store's request, Dec 2026)
                ("⚖️", "Lawyers & in-house counsel", "Advise clients and your business."), ("🛡️", "Compliance officers & DPOs", "Build and run the programme."),
                ("🔐", "CISOs, CIOs & IT security", "Turn duties into processes."), ("🏢", "Founders & business heads", "Know the risk and what to ask."),
                ("👥", "HR, marketing & customer teams", "Handle people's data right."), ("🎓", "Students & academics", "A practitioner's view of the law."))],
