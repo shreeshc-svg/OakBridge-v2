@@ -146,6 +146,13 @@ function Details({ wid, onSaved }) {
     const setAdd = (k, v) => set("addons", { ...addons, [k]: v });
 
     const save = async () => {
+        // An emptied number box is sent as "" — the server can only refuse it as "not a valid integer",
+        // which reads like a crash. Say which box instead.
+        const NUMS = { capacity: "Seats (capacity)", max_per_booking: "Max attendees per booking", few_left: "Show “Only N left” at or below", hold_minutes: "Seat hold while paying", seat_gst_rate: "Seat GST %", ebook_gst_rate: "eBook GST %" };
+        const empty = Object.keys(NUMS).filter((k) => f[k] === "" || f[k] === null);
+        if (empty.length) { toast.error(`Fill in: ${empty.map((k) => NUMS[k]).join(", ")}`); return; }
+        if (!f.title || !String(f.title).trim()) { toast.error("Give the workshop a title."); return; }
+        if (!f.date) { toast.error("Set the workshop date."); return; }
         setSaving(true);
         const keys = ["slug", "title", "lead", "date", "time_text", "venue", "capacity", "max_per_booking", "few_left", "hold_minutes", "seat_gst_rate", "ebook_gst_rate",
             "tax_split", "tiers", "addons", "free_ebook", "benefits", "agenda", "trainers", "faqs", "terms", "consent_text", "layout", "price_card", "agenda_soon"];
