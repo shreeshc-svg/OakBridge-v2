@@ -33,7 +33,9 @@ SCHEMA: dict = {
         ("slides", "list", "Slides", [
             ("tab", "text", "Tab name"), ("badge", "select", "Badge", ["none", "live", "soon"]), ("kicker", "text", "Small heading"),
             ("title", "text", "Heading"), ("text", "area", "Text"), ("quote", "bool", "Show the heading as a big quote"),
-            ("points", "area", "Points — one per line: Title — description"), ("icon", "text", "Icon (emoji)"), ("image", "image", "Picture (optional)"),
+            ("points", "area", "Points — one per line: Title — description"), ("icon", "text", "Icon (emoji) — shown when there's no picture"),
+            ("image", "image", "Picture / banner — fills the right half: 1200 × 800 px (3:2), JPG/WebP under 300 KB; keep faces and words in the centre (edges are trimmed on some screens)"),
+            ("image_alt", "text", "Picture description (for screen readers)"),
             ("button_label", "text", "Button text"), ("button_link", "link", "Button goes to"),
             ("theme", "select", "Colour", ["indigo", "gradient", "white", "lavender"]),
         ]),

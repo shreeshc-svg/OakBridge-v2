@@ -113,14 +113,15 @@ function Block({ b, ctx, band }) {
     }
 }
 
-/* 1 — what the Academy is (+ admin banner) */
+/* 1 — what the Academy is. Right column: the admin banner if one is uploaded,
+   otherwise the Academy logo, large, on a white panel (store's request, Dec 2026). */
 function Intro({ b, ctx }) {
     const banner = img(b.banner);
     return (
         <div className="pt-10 pb-12 md:pt-14 md:pb-14" style={{ background: `radial-gradient(1100px 420px at 90% 0%, ${C.lavbg} 0, transparent 60%)` }}>
-            <Wrap className={banner ? "grid md:grid-cols-[1.15fr_.85fr] gap-10 md:gap-12 items-center" : ""}>
-                <div>
-                    <img src={ctx.logo} alt="Oakbridge Academy" className="h-20 md:h-24 w-auto mb-3" />
+            <Wrap className="grid md:grid-cols-[1.15fr_.85fr] gap-8 md:gap-12 items-center">
+                <div className="order-2 md:order-1">
+                    {banner && <img src={ctx.logo} alt="" className="h-16 md:h-20 w-auto mb-3" />}
                     <Eyebrow>{b.eyebrow}</Eyebrow>
                     {b.title && <h1 className="font-serif text-[34px] md:text-[52px] leading-[1.05] mt-3 mb-4" style={{ color: C.ind }}>{b.title}</h1>}
                     {b.text && <p className="text-[17px] md:text-lg leading-relaxed text-[#4B5563] max-w-[620px] whitespace-pre-line">{b.text}</p>}
@@ -134,9 +135,15 @@ function Intro({ b, ctx }) {
                         </div>
                     )}
                 </div>
-                {banner && (
+                {banner ? (
                     <Act label={<img src={banner} alt={b.banner_alt || ""} className="w-full h-full object-cover" />} link={b.banner_link || "#"} ctx={ctx}
-                        className="block aspect-[4/5] w-full md:max-w-[500px] md:justify-self-end overflow-hidden shadow-[0_18px_40px_rgba(42,33,99,.18)]" />
+                        className="order-1 md:order-2 block aspect-[4/5] w-full md:max-w-[500px] md:justify-self-end overflow-hidden shadow-[0_18px_40px_rgba(42,33,99,.18)]" />
+                ) : (
+                    <div className="order-1 md:order-2 md:justify-self-end w-full flex justify-center" data-testid="academy-hero-logo">
+                        <div className="bg-white rounded-2xl border border-[#E7E5F7] shadow-[0_18px_48px_rgba(42,33,99,.16)] p-6 md:p-10 w-[220px] sm:w-[260px] md:w-[400px] aspect-square flex items-center justify-center">
+                            <img src={ctx.logo} alt="Oakbridge Academy" className="w-full h-full object-contain scale-[1.15]" />
+                        </div>
+                    </div>
                 )}
             </Wrap>
         </div>
@@ -181,9 +188,15 @@ function Carousel({ b, ctx, band }) {
                                 const th = THEME[s.theme] || THEME.white;
                                 const pts = lines(s.points);
                                 return (
-                                    <div key={i} className="shrink-0 w-full min-h-[380px] md:min-h-[340px] px-6 py-8 md:px-14 md:py-12 grid md:grid-cols-[1.1fr_.9fr] gap-8 md:gap-10 items-center"
+                                    <div key={i} className="shrink-0 w-full min-h-[380px] md:min-h-[360px] grid md:grid-cols-[1.1fr_.9fr] items-stretch"
                                         style={{ background: th.bg, color: th.dark ? "#fff" : C.ind }} aria-hidden={i !== cur} role="group" aria-label={`${i + 1} of ${slides.length}`}>
-                                        <div>
+                                        {/* Uploaded photo / banner: fills the right half edge to edge (top of the slide on phones). */}
+                                        {s.image && (
+                                            <div className="relative order-1 md:order-2 aspect-[3/2] md:aspect-auto md:min-h-full overflow-hidden">
+                                                <img src={img(s.image)} alt={s.image_alt || ""} className="absolute inset-0 w-full h-full object-cover" loading={i ? "lazy" : "eager"} />
+                                            </div>
+                                        )}
+                                        <div className="order-2 md:order-1 self-center px-6 py-8 md:px-14 md:py-12">
                                             <div className="flex flex-wrap items-center gap-2 text-[11px] tracking-[0.2em] uppercase font-bold" style={{ color: th.dark ? C.lav2 : C.lav }}>
                                                 {s.badge === "live" && <span className="inline-flex items-center gap-1.5 bg-[#16A34A] text-white text-[10px] tracking-wider px-2 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />LIVE NOW</span>}
                                                 {s.badge === "soon" && <span className="text-[10px] tracking-wider px-2 py-1 rounded-full" style={{ background: C.lavbg, color: C.ind2 }}>COMING SOON</span>}
@@ -197,8 +210,8 @@ function Carousel({ b, ctx, band }) {
                                                 <div className="mt-5"><Act label={s.button_label} link={s.button_link} ctx={ctx} {...(s.button_link === "register" ? amber : th.dark ? { className: `${BTN} border text-white`, style: { borderColor: "rgba(255,255,255,.5)" } } : ghost)} /></div>
                                             )}
                                         </div>
-                                        {pts.length > 0 ? (
-                                            <div className="grid gap-2.5">
+                                        {s.image ? null : pts.length > 0 ? (
+                                            <div className="order-3 md:order-2 self-center grid gap-2.5 px-6 pb-8 md:px-14 md:py-12 md:pl-0">
                                                 {pts.map((p, j) => {
                                                     const [t, d] = split(p);
                                                     return (
@@ -209,10 +222,8 @@ function Carousel({ b, ctx, band }) {
                                                     );
                                                 })}
                                             </div>
-                                        ) : s.image ? (
-                                            <img src={img(s.image)} alt="" className="hidden md:block w-full max-h-[300px] object-cover" loading="lazy" />
                                         ) : s.icon ? (
-                                            <div className="hidden md:flex items-center justify-center text-[96px]" aria-hidden>{s.icon}</div>
+                                            <div className="hidden md:flex md:order-2 items-center justify-center text-[96px]" aria-hidden>{s.icon}</div>
                                         ) : <div className="hidden md:block" />}
                                     </div>
                                 );
