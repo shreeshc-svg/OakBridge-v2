@@ -423,5 +423,9 @@ DEFAULT_WORKSHOP = {
         {"q": "Can I book for my colleagues?", "a": "Yes — up to 10 attendees in one booking, each with their own books and eBooks, on one GST invoice. Book 2 or more together and every seat gets the group price."},
     ],
     "terms": "Bookings are final: no refunds or cancellations once paid. Seats are not transferable without written confirmation from Oakbridge. Print books are handed over at the workshop only. eBook codes are for the attendee's personal use on the Oakbridge eReader. By booking you agree to be added to the workshop's WhatsApp support group for 30 days after the event.",
-    "consent_text": "I agree to the Terms & Conditions — no refunds once paid — and to being added to the workshop WhatsApp support group for 30 days.",
+    # The three tick boxes at checkout (Dec 2026, wording from the Academy team). Only the
+    # first is required; the other two are optional and unticked (DPDP: consent must be free).
+    "consent_text": "I have read and agree to the Terms and Conditions and the Privacy Policy. I understand that bookings are final once paid and tickets are issued in the attendee’s name and cannot be transferred.",
+    "whatsapp_consent_text": "Add me to the OakBridge Academy WhatsApp support group for 30 days after the workshop. Members cannot see each other’s numbers, and I can leave at any time.",
+    "partner_consent_text": "Share my name, designation, organisation and email with the workshop’s partners so they can contact me. I can withdraw this at any time by writing to bhupendra.yadav@oakbridge.in.",
 }

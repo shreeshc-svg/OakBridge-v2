@@ -155,7 +155,7 @@ function Details({ wid, onSaved }) {
         if (!f.date) { toast.error("Set the workshop date."); return; }
         setSaving(true);
         const keys = ["slug", "title", "lead", "date", "time_text", "venue", "capacity", "max_per_booking", "few_left", "hold_minutes", "seat_gst_rate", "ebook_gst_rate",
-            "tax_split", "seats_text", "tiers", "addons", "free_ebook", "benefits", "agenda", "trainers", "faqs", "terms", "consent_text", "layout", "price_card", "agenda_soon"];
+            "tax_split", "seats_text", "tiers", "addons", "free_ebook", "benefits", "agenda", "trainers", "faqs", "terms", "consent_text", "whatsapp_consent_text", "partner_consent_text", "layout", "price_card", "agenda_soon"];
         try {
             const r = await api.put(`/admin/workshops/${wid}`, Object.fromEntries(keys.map((k) => [k, f[k]])));
             setF(r.data);
@@ -235,10 +235,12 @@ function Details({ wid, onSaved }) {
             </Card>
         ),
         terms: () => (
-                <Card title="Terms & consent" onTemplate={() => fillFromTemplate(["terms", "consent_text"], "Terms & consent")}>
+                <Card title="Terms & consent" onTemplate={() => fillFromTemplate(["terms", "consent_text", "whatsapp_consent_text", "partner_consent_text"], "Terms & consent")}>
                     <div className="grid gap-3">
-                        {T("terms", "Terms & Conditions (shown in the FAQ section)", { area: true, rows: 5 })}
-                        {T("consent_text", "Tick-box text before paying (stored with each booking)", { area: true, rows: 2 })}
+                        {T("terms", "Terms & Conditions — shown in the FAQ section and the booking form (up to ~20,000 characters; blank lines start new paragraphs)", { area: true, rows: 18 })}
+                        {T("consent_text", "Tick box 1 — Terms & Privacy (required; stored with each booking; empty = the default wording)", { area: true, rows: 3 })}
+                    {T("whatsapp_consent_text", "Tick box 2 — WhatsApp group (optional; empty hides it). Only people who tick it are in the WhatsApp export.", { area: true, rows: 2 })}
+                    {T("partner_consent_text", "Tick box 3 — share details with partners (optional; empty hides it). Only people who tick it are in the Partners export.", { area: true, rows: 2 })}
                     </div>
                 </Card>
         ),
@@ -461,6 +463,7 @@ function Bookings({ w, sa }) {
                     <button type="button" className={BTN} onClick={() => file(`${base}/export/attendees.csv`, "workshop-attendees.csv")}>Attendees CSV</button>
                     <button type="button" className={BTN} onClick={() => file(`${base}/export/whatsapp.csv`, "workshop-whatsapp.csv")}>WhatsApp numbers</button>
                     <button type="button" className={BTN} onClick={() => file(`${base}/export/handover.csv`, "workshop-books-handover.csv")}>Books to hand over</button>
+                    <button type="button" className={BTN} onClick={() => file(`${base}/export/partners.csv`, "workshop-partner-consents.csv")} title="Only attendees who ticked 'share my details with partners'">Partners (opted in)</button>
                 </div>
             </div>
             {!data ? <p className="text-sm text-[#4B5563]">Loading…</p> : !data.rows.length ? <p className="text-sm text-[#4B5563]">No bookings here.</p> : (

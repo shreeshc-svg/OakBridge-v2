@@ -517,7 +517,7 @@ function Faq({ b, ctx, band }) {
             <Wrap narrow>
                 <Eyebrow>{b.eyebrow}</Eyebrow><H2 className="mb-5">{b.title}</H2>
                 {qs.map((f, i) => <details key={i} open={i === 0} className="bg-white border border-[#E5E7EB] px-4 py-3.5 mb-2.5"><summary className="cursor-pointer font-semibold" style={{ color: C.ind }}>{f.q}</summary><p className="text-[#4B5563] mt-2.5 whitespace-pre-line">{f.a}</p></details>)}
-                {terms && <details className="bg-white border border-[#E5E7EB] px-4 py-3.5"><summary className="cursor-pointer font-semibold" style={{ color: C.ind }}>Terms &amp; Conditions</summary><p className="text-[#4B5563] mt-2.5 whitespace-pre-line text-sm">{terms}</p></details>}
+                {terms && <details id="workshop-terms" className="bg-white border border-[#E5E7EB] px-4 py-3.5 scroll-mt-36"><summary className="cursor-pointer font-semibold" style={{ color: C.ind }}>Terms &amp; Conditions</summary><p className="text-[#4B5563] mt-2.5 whitespace-pre-line text-sm">{terms}</p></details>}
             </Wrap>
         </Section>
     );

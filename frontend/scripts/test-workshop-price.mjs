@@ -70,6 +70,6 @@ check(/sections\.map\(\(key, i\) => <React\.Fragment key=\{key\}>\{BLOCKS\[key\]
 check(["seats", "benefits", "addons", "agenda", "register", "faq"].every((k) => new RegExp(`\\b${k}: \\(bg\\) =>`).test(page)), "every section is a movable block");
 const adm = readFileSync(join(SRC, "pages/admin/AdminWorkshops.jsx"), "utf8");
 check(/draggable/.test(adm) && /onDrop=/.test(adm) && /aria-label="Move up"/.test(adm), "admin: drag-and-drop with arrow fallback (touch / keyboard)");
-check(/x\.key === "register" \? true/.test(adm) && /"consent_text", "layout", "price_card", "agenda_soon"\];/.test(adm), "admin: Register can't be hidden; layout is saved");
+check(/x\.key === "register" \? true/.test(adm) && /"partner_consent_text", "layout", "price_card", "agenda_soon"\];/.test(adm), "admin: Register can't be hidden; layout is saved");
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");
 process.exit(failed ? 1 : 0);

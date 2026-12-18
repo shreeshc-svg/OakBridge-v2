@@ -299,7 +299,7 @@ async def main():
         check(False, "T&C consent required")
     except HTTPException as e:
         check("Terms" in str(e.detail), "T&C consent required")
-    b1 = await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[full, two], billing=ws_mod.BillingIn(name="Acme"), consent=True))
+    b1 = await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[full, two], billing=ws_mod.BillingIn(name="Acme"), consent=True, whatsapp_opt_in=True))
     cur = await db.workshops.find_one({"id": wid}, {"_id": 0})
     tier_price = core.current_tier(cur["tiers"], core.today_ist())["price"]
     tier_now = core.current_tier(cur["tiers"], core.today_ist())
@@ -522,6 +522,32 @@ async def main():
     await db.workshops.update_one({"id": wid}, {"$set": {"published": True}})
     fsrc = open(os.path.join(os.path.dirname(HERE), "features.py")).read()
     check("workshop_chat.chat_context(" in fsrc and "+ ws_facts" in fsrc and "+ ws_block" in fsrc, "wired into Asterisk's prompt")
+
+    long_terms = ("1. Clause text. " * 600).strip()
+    check(len(ws_mod.clean_update({"terms": long_terms}, w)["terms"]) == len(long_terms) > 9000, "Terms: several pages kept in full (no 4,000-character cut-off)")
+    check("Privacy Policy" in ws_mod.public_view({**(await db.workshops.find_one({"id": wid}, {"_id": 0})), "consent_text": ""})["consent_text"], "box 1 never blank (empty -> default wording)")
+    print("-- checkout tick boxes --")
+    check("Privacy Policy" in pv["consent_text"] and "cannot be transferred" in pv["consent_text"] and "WhatsApp support group" in pv["whatsapp_consent_text"]
+          and "partners" in pv["partner_consent_text"], "three tick-box texts on the page (editable; defaults = the Academy team's wording)")
+    await db.workshops.update_one({"id": wid}, {"$set": {"capacity": 50}})
+    bo = await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(name="Opt In", email="optin@x.in", whatsapp="9876500011", org="DPO, Acme")],
+                                         consent=True, whatsapp_opt_in=True, partner_opt_in=True))
+    bn = await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(name="Opt Out", email="optout@x.in", whatsapp="9876500012")], consent=True))
+    for bb, pid in ((bo, "pay_o"), (bn, "pay_n")):
+        await ws_mod.handle_webhook("payment.captured", {"order_id": bb["rzp_order_id"], "id": pid, "amount": bb["amount"]})
+    rec = await db.workshop_bookings.find_one({"id": bo["booking_id"]}, {"_id": 0})
+    check(rec["consents"]["whatsapp"] is True and rec["consents"]["partners"] is True and "WhatsApp" in rec["consents"]["whatsapp_text"] and rec["consents"]["at"],
+          "ticks stored with the exact wording and time (proof of consent)")
+    recn = await db.workshop_bookings.find_one({"id": bn["booking_id"]}, {"_id": 0})
+    check(recn["consents"]["whatsapp"] is False and recn["consents"]["partners"] is False, "optional boxes default to NO")
+    wa = await ws_mod.adm_export(wid, "whatsapp", user=SA)
+    check(["Opt In", "+919876500011"] in wa["rows"] and not any(r[0] == "Opt Out" for r in wa["rows"]) and ["Vik Dhyani", "+919999988888"] in wa["rows"],
+          "WhatsApp export: only those who ticked (older bookings agreed to the old combined text)")
+    pe = await ws_mod.adm_export(wid, "partners", user=SA)
+    check([r[0] for r in pe["rows"]] == ["Opt In"] and pe["rows"][0][1] == "DPO, Acme", "Partners export: only those who ticked box 3")
+    mail_out = [m for m in MAILS if m["to"] == "optout@x.in"][-1]["html"]
+    check("WhatsApp support group" not in mail_out and "WhatsApp support group" in [m for m in MAILS if m["to"] == "optin@x.in"][-1]["html"], "confirmation email mentions the group only if ticked")
+    check((await ws_mod.booking_view(bn["booking_id"], t=bn["token"]))["whatsapp"] is False, "'You're booked' page knows too")
 
     print("-- RBAC + wiring --")
     src = open(os.path.join(os.path.dirname(HERE), "workshops.py")).read()

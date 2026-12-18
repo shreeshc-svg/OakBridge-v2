@@ -125,7 +125,11 @@ def public_view(ws: dict, preview: bool = False) -> dict:
                    "ebooks_bundle_price": addons.get("ebooks_bundle_price")},
         "free_ebook": {"title": (ws.get("free_ebook") or {}).get("title")},
         "benefits": ws.get("benefits") or [], "agenda": ws.get("agenda") or [], "trainers": ws.get("trainers") or [],
-        "faqs": ws.get("faqs") or [], "terms": ws.get("terms") or "", "consent_text": ws.get("consent_text") or "",
+        "faqs": ws.get("faqs") or [], "terms": ws.get("terms") or "",
+        # Box 1 can't be blank (it's the required agreement): empty in Admin -> the default wording.
+        "consent_text": ws.get("consent_text") or core.DEFAULT_WORKSHOP["consent_text"],
+        "whatsapp_consent_text": ws.get("whatsapp_consent_text") if ws.get("whatsapp_consent_text") is not None else core.DEFAULT_WORKSHOP["whatsapp_consent_text"],
+        "partner_consent_text": ws.get("partner_consent_text") if ws.get("partner_consent_text") is not None else core.DEFAULT_WORKSHOP["partner_consent_text"],
         "seat_gst_rate": ws.get("seat_gst_rate", 18), "ebook_gst_rate": ws.get("ebook_gst_rate", 18),
         "layout": core.normalize_layout(ws.get("layout")),
         "price_card": core.clean_price_card(ws.get("price_card")),
@@ -170,7 +174,9 @@ class BookIn(BaseModel):
     slug: str
     attendees: List[AttendeeIn]
     billing: BillingIn = BillingIn()
-    consent: bool = False
+    consent: bool = False          # box 1 — Terms, Privacy, no refunds, non-transferable (required)
+    whatsapp_opt_in: bool = False  # box 2 — WhatsApp support group (optional)
+    partner_opt_in: bool = False   # box 3 — share details with the workshop's partners (optional)
     preview: bool = False   # admin test from the preview page — never takes payment
 
 
@@ -271,6 +277,10 @@ async def book(body: BookIn):
     booking = {"id": bid, "number": core.booking_number(now, uuid.uuid4().hex), "workshop_id": ws["id"], "status": "pending",
                "seats": n, "tier": q["tier"], "attendees": q["attendees"], "billing": q["billing"], "total": q["total"],
                "gst_included": q["gst_included"], "tax_split": q["tax_split"], "consent": {"text": ws.get("consent_text", ""), "at": now.isoformat()},
+               # What was ticked, with the exact wording shown, when (proof of consent).
+               "consents": {"at": now.isoformat(), "terms": True,
+                            "whatsapp": bool(body.whatsapp_opt_in), "whatsapp_text": ws.get("whatsapp_consent_text") or core.DEFAULT_WORKSHOP["whatsapp_consent_text"],
+                            "partners": bool(body.partner_opt_in), "partners_text": ws.get("partner_consent_text") or core.DEFAULT_WORKSHOP["partner_consent_text"]},
                "created_at": now.isoformat(), "hold_until": (now + timedelta(minutes=int(ws.get("hold_minutes") or 20))).isoformat()}
     await db.workshop_bookings.insert_one(dict(booking))
     try:
@@ -472,6 +482,9 @@ def _attendee_html(ws: dict, b: dict, a: dict, idx: int) -> str:
         code_rows.append(f'<tr><td style="padding:6px 0;">{_esc(title)}</td><td style="padding:6px 0;font-family:monospace;font-size:14px;">'
                          f'{_esc(c) if c else "<i>code to follow by email</i>"}</td></tr>')
     take = "".join(f"<li>{_esc(books.get(k, k))}</li>" for k in a.get("books") or [])
+    # Only for bookings that ticked the WhatsApp box (or agreed to the old combined text).
+    wa_line = ('<p style="margin:16px 0 0;color:#15803D;">✓ We\'ll add ' + _esc(a["whatsapp"]) +
+               " to the workshop's WhatsApp support group — 30 days of expert support after the workshop.</p>") if wants_whatsapp(b) else ""
     return f"""\
 <!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="margin:0;padding:24px;background:#FFFFFF;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#002B5C;">
@@ -487,7 +500,7 @@ def _attendee_html(ws: dict, b: dict, a: dict, idx: int) -> str:
     <p style="margin:0 0 12px;">Hi {_esc(a['name'].split(' ')[0])}, your seat is confirmed (seat {idx + 1} of {b['seats']} in this booking · {_esc(b['tier']['name'])}).</p>
     {f'<p style="margin:0 0 4px;"><b>Collect at the workshop:</b></p><ul style="margin:0 0 12px;">{take}</ul>' if take else ''}
     {f'<p style="margin:12px 0 4px;"><b>Your eBook codes</b> (redeem on the Oakbridge eReader):</p><table cellpadding="0" cellspacing="0" style="width:100%;font-size:13px;">{"".join(code_rows)}</table>' if code_rows else ''}
-    <p style="margin:16px 0 0;color:#15803D;">✓ We'll add {_esc(a['whatsapp'])} to the workshop's WhatsApp support group — 30 days of expert support after the workshop.</p>
+    {wa_line}
     <p style="margin:16px 0 0;color:#6B7280;font-size:12px;">Bookings are final — no refunds once paid. Questions? Reply to this email.</p>
   </td></tr>
 </table></body></html>
@@ -616,7 +629,7 @@ async def booking_view(bid: str, t: str = ""):
     ws = await db.workshops.find_one({"id": b["workshop_id"]}, {"_id": 0})
     books = {x["key"]: x["title"] for x in (ws.get("addons") or {}).get("books") or []}
     paid = b["status"] == "paid"
-    return {"number": b["number"], "status": b["status"], "seats": b["seats"], "tier": b["tier"]["name"], "total": b["total"],
+    return {"number": b["number"], "status": b["status"], "seats": b["seats"], "tier": b["tier"]["name"], "total": b["total"], "whatsapp": wants_whatsapp(b),
             "workshop": {"title": ws.get("title"), "date": ws.get("date"), "time_text": ws.get("time_text"), "venue": ws.get("venue"),
                          "slug": ws.get("slug")},
             "attendees": [{"name": a["name"], "books": [books.get(k, k) for k in a.get("books") or []],
@@ -648,6 +661,8 @@ class WorkshopIn(BaseModel):
     faqs: Optional[list] = None
     terms: Optional[str] = None
     consent_text: Optional[str] = None
+    whatsapp_consent_text: Optional[str] = None
+    partner_consent_text: Optional[str] = None
     layout: Optional[list] = None
     price_card: Optional[dict] = None
     agenda_soon: Optional[dict] = None
@@ -660,7 +675,8 @@ def _txt(v, n=400) -> str:
 def clean_update(body: dict, cur: dict) -> dict:
     """Validated fields for an admin save (raises 400 with a plain message)."""
     out: dict = {}
-    for k, n in (("title", 200), ("lead", 600), ("time_text", 80), ("venue", 200), ("seats_text", 80), ("terms", 4000), ("consent_text", 400)):
+    for k, n in (("title", 200), ("lead", 600), ("time_text", 80), ("venue", 200), ("seats_text", 80), ("terms", 20000), ("consent_text", 600),
+                 ("whatsapp_consent_text", 400), ("partner_consent_text", 400)):
         if body.get(k) is not None:
             out[k] = _txt(body[k], n)
     if body.get("slug") is not None:
@@ -853,6 +869,13 @@ async def adm_quote(wid: str, body: BookIn):
 # From the preview page (/academy?preview=<id>): see exactly what a booking sends,
 # without a payment and without touching seats, codes, invoice numbers or the
 # bookings list. Everything goes ONLY to the address the admin types, marked TEST.
+def wants_whatsapp(b: dict) -> bool:
+    """Did this booking tick the WhatsApp box? Bookings made before the three
+    boxes (Dec 2026) agreed to one combined text that included the group."""
+    c = b.get("consents")
+    return True if c is None else bool(c.get("whatsapp"))
+
+
 class TestIn(BaseModel):
     to: str = ""
     attendees: List[AttendeeIn] = []
@@ -1089,7 +1112,11 @@ async def adm_export(wid: str, kind: str, user: dict = Depends(require_admin)):
     async for b in db.workshop_bookings.find({"workshop_id": wid, "status": "paid"}, {"_id": 0}).sort("paid_at", 1):
         for a in b["attendees"]:
             if kind == "whatsapp":
-                rows.append([a["name"], a["whatsapp"]])
+                if wants_whatsapp(b):   # only people who ticked the WhatsApp box
+                    rows.append([a["name"], a["whatsapp"]])
+            elif kind == "partners":
+                if (b.get("consents") or {}).get("partners"):   # only people who ticked "share with partners"
+                    rows.append([a["name"], a.get("org") or "", a["email"], str((b.get("consents") or {}).get("at") or "")[:16]])
             elif kind == "handover":
                 if a.get("books"):
                     rows.append([b["number"], a["name"], "; ".join(books.get(k, k) for k in a["books"]), "yes" if a.get("checked_in_at") else ""])
@@ -1099,9 +1126,11 @@ async def adm_export(wid: str, kind: str, user: dict = Depends(require_admin)):
                              ad.get("line", ""), ad.get("city", ""), ad.get("state", ""), ad.get("pin", ""),
                              "; ".join(books.get(k, k) for k in a.get("books") or []), "; ".join(ebooks.get(k, k) for k in a.get("ebooks") or []),
                              "; ".join(f"{k}={v}" for k, v in (a.get("codes") or {}).items() if v), b["billing"]["name"], b["billing"].get("gstin") or "",
-                             str(b.get("paid_at") or "")[:16], "yes" if a.get("checked_in_at") else ""])
-    heads = {"whatsapp": ["Name", "WhatsApp"], "handover": ["Booking", "Attendee", "Books to hand over", "Checked in"]}.get(
+                             str(b.get("paid_at") or "")[:16], "yes" if a.get("checked_in_at") else "",
+                             "yes" if wants_whatsapp(b) else "no", "yes" if (b.get("consents") or {}).get("partners") else "no"])
+    heads = {"whatsapp": ["Name", "WhatsApp"], "handover": ["Booking", "Attendee", "Books to hand over", "Checked in"],
+             "partners": ["Name", "Designation / organisation", "Email", "Consent given at"]}.get(
         kind, ["Booking", "Invoice", "Seat type", "Name", "Email", "WhatsApp", "Organisation", "Address", "City", "State", "PIN", "Books", "eBooks", "Codes", "Billed to", "GSTIN",
-               "Paid at", "Checked in"])
+               "Paid at", "Checked in", "WhatsApp group", "Share with partners"])
     await audit_log(db, "WORKSHOP_EXPORT", email=user.get("email", ""), role=user.get("role", ""), meta={"id": wid, "kind": kind, "rows": len(rows)})
     return csv_response(f"workshop-{ws.get('slug')}-{kind}.csv", heads, rows)

@@ -36,7 +36,9 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
     const [people, setPeople] = useState([EMPTY()]);
     const [openIdx, setOpenIdx] = useState(0);
     const [billing, setBilling] = useState({ name: "", gstin: "" });
-    const [consent, setConsent] = useState(false);
+    const [consent, setConsent] = useState(false);       // box 1 — required
+    const [waOptIn, setWaOptIn] = useState(false);       // box 2 — optional
+    const [partnerOptIn, setPartnerOptIn] = useState(false); // box 3 — optional
     const [errors, setErrors] = useState({});
     const [paying, setPaying] = useState(false);
     const [showSum, setShowSum] = useState(false);
@@ -127,7 +129,7 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
         }
         if (preview) { toast("Preview — payment is switched off. Use the test tools on this step."); return; }
         setPaying(true);
-        const b = { slug: ws.slug, attendees: people, billing, consent: true };
+        const b = { slug: ws.slug, attendees: people, billing, consent: true, whatsapp_opt_in: waOptIn, partner_opt_in: partnerOptIn };
         const sig = JSON.stringify(b);
         try {
             const r = held.current?.sig === sig
@@ -295,11 +297,26 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
                                         <div className="text-xs text-[#6B7280]">{[a.address.line, a.address.city, a.address.state, a.address.pin].filter(Boolean).join(", ")}</div></div>
                                 ))}
                             </div>
-                            <label className={`flex gap-2 text-sm p-3 border bg-white ${errors.consent ? "border-[#CC0033] bg-[#FEF2F2]" : "border-[#E5E7EB]"}`}>
-                                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" data-testid="reg-consent" />
-                                <span>{ws.consent_text || "I agree to the Terms & Conditions — no refunds once paid."}</span>
-                            </label>
-                            {ws.terms && <details className="mt-2 text-xs text-[#4B5563]"><summary className="cursor-pointer underline">Read the Terms &amp; Conditions</summary><p className="whitespace-pre-line mt-2">{ws.terms}</p></details>}
+                            {/* The three tick boxes (Dec 2026): 1 is required; 2 and 3 are optional and start unticked. */}
+                            <div className="space-y-2">
+                                <label className={`flex gap-2.5 text-sm p-3 border bg-white ${errors.consent ? "border-[#CC0033] bg-[#FEF2F2]" : "border-[#E5E7EB]"}`}>
+                                    <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 shrink-0" data-testid="reg-consent" />
+                                    <span><Linked text={ws.consent_text || "I have read and agree to the Terms and Conditions and the Privacy Policy."} /> <span className="text-[#CC0033]">*</span></span>
+                                </label>
+                                {ws.whatsapp_consent_text && (
+                                    <label className="flex gap-2.5 text-sm p-3 border border-[#E5E7EB] bg-white">
+                                        <input type="checkbox" checked={waOptIn} onChange={(e) => setWaOptIn(e.target.checked)} className="mt-1 shrink-0" data-testid="reg-whatsapp" />
+                                        <span>{ws.whatsapp_consent_text} <span className="text-[11px] text-[#6B7280]">(optional)</span></span>
+                                    </label>
+                                )}
+                                {ws.partner_consent_text && (
+                                    <label className="flex gap-2.5 text-sm p-3 border border-[#E5E7EB] bg-white">
+                                        <input type="checkbox" checked={partnerOptIn} onChange={(e) => setPartnerOptIn(e.target.checked)} className="mt-1 shrink-0" data-testid="reg-partners" />
+                                        <span>{ws.partner_consent_text} <span className="text-[11px] text-[#6B7280]">(optional)</span></span>
+                                    </label>
+                                )}
+                            </div>
+                            {ws.terms && <details className="mt-2 text-xs text-[#4B5563]"><summary className="cursor-pointer underline">Read the Terms &amp; Conditions</summary><p className="whitespace-pre-line mt-2 max-h-64 overflow-y-auto border border-[#E5E7EB] bg-white p-3">{ws.terms}</p></details>}
                             {preview && <div className="mt-3 border border-[#E5E7EB]"><PreviewTools wid={ws.id} people={people} billing={billing} /></div>}
                         </>
                     )}
@@ -337,4 +354,14 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
             </div>
         </div>
     );
+}
+
+/* "Terms and Conditions" / "Privacy Policy" in box 1 become links (the workshop's terms, and /privacy), in a new tab. */
+function Linked({ text }) {
+    const parts = String(text).split(/(Terms and Conditions|Terms & Conditions|Privacy Policy)/);
+    return parts.map((p, i) => {
+        if (p === "Privacy Policy") return <a key={i} href="/privacy" target="_blank" rel="noopener noreferrer" className="underline">{p}</a>;
+        if (p === "Terms and Conditions" || p === "Terms & Conditions") return <a key={i} href="/academy#workshop-terms" target="_blank" rel="noopener noreferrer" className="underline">{p}</a>;
+        return <React.Fragment key={i}>{p}</React.Fragment>;
+    });
 }

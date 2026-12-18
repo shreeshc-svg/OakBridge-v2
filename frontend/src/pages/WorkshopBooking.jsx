@@ -75,7 +75,7 @@ export default function WorkshopBooking() {
                                 )}
                             </div>
                         ))}
-                        {paid && <div className="mt-4 text-xs text-[#15803D]">✓ We'll add {b.attendees.length > 1 ? "everyone" : "you"} to the 30-day WhatsApp expert support group.</div>}
+                        {paid && b.whatsapp !== false && <div className="mt-4 text-xs text-[#15803D]">✓ We'll add {b.attendees.length > 1 ? "everyone" : "you"} to the 30-day WhatsApp expert support group.</div>}
                     </div>
                 </div>
                 <p className="text-xs text-[#4B5563] mt-4">Questions? Write to info@oakbridge.in with your booking number.</p>
