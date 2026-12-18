@@ -288,7 +288,8 @@ def default_page() -> list:
            points="Printed certificate of completion, handed over on the day\nCompliance certificate recording your DPDP training\nIn your name, signed by the faculty, with your booking number",
            cert_title="Certificate of Completion", sample_name="Asha Rao",
            cert_body="has successfully completed the one-day workshop {workshop} held on {date} at {venue}.",
-           signatories=[{"name": "Puneet Bhasin", "role": "Faculty"}, {"name": "Dr K K Khandelwal", "role": "Faculty"}, {"name": "", "role": "For Oakbridge Academy"}],
+           # Placeholder names on the sample certificate (store's request, Dec 2026) — the real ones go on the printed certificates.
+           signatories=[{"name": "Faculty Name", "role": "Faculty"}, {"name": "Faculty Name", "role": "Faculty"}, {"name": "", "role": "For Oakbridge Academy"}],
            cta_label="Earn your certificate — register", cta_link="register"),
         _b("agenda", nav="Agenda", eyebrow="Agenda", title="The day", soon_title="Agenda coming soon",
            soon_text="We're finalising the sessions and speaker line-up — the full agenda will be published here shortly."),
