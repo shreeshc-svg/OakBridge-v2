@@ -29,11 +29,16 @@ const split = (s) => { const m = String(s).split(/\s+[—–-]\s+/); return [m[0
 const Rich = ({ text }) => String(text || "").split(/(\*\*[^*]+\*\*)/).map((p, i) => (p.startsWith("**") && p.endsWith("**") ? <b key={i}>{p.slice(2, -2)}</b> : <React.Fragment key={i}>{p}</React.Fragment>));
 const img = (u) => (u ? mediaUrl(u) : "");
 
+/*
+ * Heading levels (store's request, Dec 2026): each section's "small heading"
+ * (eyebrow field) is the section's MAIN heading, large; its "headline" (title
+ * field) sits under it as the sub-heading. Field names in Admin are unchanged.
+ */
 function Eyebrow({ children, light, className = "" }) {
-    return children ? <div className={`text-[11px] tracking-[0.2em] uppercase font-bold ${className}`} style={{ color: light ? C.lav2 : C.lav }}>{children}</div> : null;
+    return children ? <h2 className={`font-serif text-[30px] md:text-[42px] leading-tight ${className}`} style={{ color: light ? "#fff" : C.ind }}>{children}</h2> : null;
 }
 function H2({ children, light, className = "" }) {
-    return children ? <h2 className={`font-serif text-[28px] md:text-[36px] leading-tight mt-2 mb-2 ${className}`} style={{ color: light ? "#fff" : C.ind }}>{children}</h2> : null;
+    return children ? <h3 className={`text-lg md:text-2xl font-semibold leading-snug mt-2 mb-2 ${className}`} style={{ color: light ? C.lav2 : C.ind2 }}>{children}</h3> : null;
 }
 
 export default function AcademyPage({ page, ws, preview = false }) {
@@ -122,8 +127,8 @@ function Intro({ b, ctx }) {
             <Wrap className="grid md:grid-cols-[1.15fr_.85fr] gap-8 md:gap-12 items-center">
                 <div className="order-2 md:order-1">
                     {banner && <img src={ctx.logo} alt="" className="h-16 md:h-20 w-auto mb-3" />}
-                    <Eyebrow>{b.eyebrow}</Eyebrow>
-                    {b.title && <h1 className="font-serif text-[34px] md:text-[52px] leading-[1.05] mt-3 mb-4" style={{ color: C.ind }}>{b.title}</h1>}
+                    {b.eyebrow && <h1 className="font-serif text-[36px] md:text-[56px] leading-[1.05]" style={{ color: C.ind }}>{b.eyebrow}</h1>}
+                    {b.title && <p className="font-serif text-2xl md:text-[32px] leading-snug mt-3 mb-4" style={{ color: C.ind2 }}>{b.title}</p>}
                     {b.text && <p className="text-[17px] md:text-lg leading-relaxed text-[#4B5563] max-w-[620px] whitespace-pre-line">{b.text}</p>}
                     <div className="flex flex-wrap gap-2.5 mt-6">
                         <Act label={b.cta1_label} link={b.cta1_link} ctx={ctx} {...amber} />
@@ -261,7 +266,7 @@ function WorkshopCard({ b, ctx, band }) {
         <Section id={b.id} band={band}>
             <Wrap>
                 <Eyebrow className="text-center">{b.eyebrow}</Eyebrow>
-                {b.title && <h2 className="font-serif text-[28px] md:text-[36px] text-center mt-2 mb-6" style={{ color: C.ind }}>{b.title}</h2>}
+                <H2 className="text-center !mb-6">{b.title}</H2>
                 <div className="grid md:grid-cols-[1.25fr_.9fr] border-2 bg-white shadow-[0_24px_60px_rgba(42,33,99,.16)]" style={{ borderColor: C.ind }} data-testid="academy-workshop-card">
                     <div className="p-6 md:p-9">
                         <span className="inline-flex items-center gap-1.5 bg-[#16A34A] text-white text-[10px] font-bold tracking-wider px-2.5 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />{ws.state === "open" ? "LIVE · ENROLLING NOW" : "COMING UP"}</span>
@@ -524,7 +529,7 @@ function Cta({ b, ctx }) {
         <section id={b.id} className={`py-14 md:py-16 text-center scroll-mt-36 ${dark ? "text-white" : "bg-white border-y border-[#E5E7EB]"}`} style={dark ? { background: `linear-gradient(135deg, ${C.ind}, #4A3FA8)` } : undefined}>
             <Wrap narrow>
                 <Eyebrow light={dark}>{b.eyebrow}</Eyebrow>
-                {b.title && <h2 className="font-serif text-[28px] md:text-[38px] leading-tight mt-2" style={{ color: dark ? "#fff" : C.ind }}>{b.title}</h2>}
+                <H2 light={dark}>{b.title}</H2>
                 {b.text && <p className="text-base md:text-lg mt-3 mb-6 max-w-[640px] mx-auto" style={{ color: dark ? C.lav2 : "#4B5563" }}>{b.text}</p>}
                 <Act label={b.button_label} link={b.button_link} ctx={ctx} {...amber} />
             </Wrap>
