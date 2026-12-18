@@ -232,7 +232,7 @@ def default_page() -> list:
     is marked for the team to rewrite in Admin."""
     blocks = [
         _b("intro", logo="", eyebrow="Oakbridge Academy", title="Learn the law from the people who wrote the book.",
-           text="Oakbridge Academy is the training arm of Oakbridge Publishing — live workshops, certification tracks and online courses, taught by our authors and leading practitioners, so you can apply the law at work, not just read it.",
+           text="Oakbridge Academy is the training arm of Oakbridge Publishing — live, hands-on workshops taught by our authors and leading practitioners, so you can apply the law at work, not just read it.",
            cta1_label="See the live workshop", cta1_link="#workshop", cta2_label="What we offer", cta2_link="#offer",
            facts=[{"big": "Authors", "small": "who wrote the books"}, {"big": "Practical", "small": "cases, templates, checklists"},
                   {"big": "Current", "small": "built on the newest law"}],
@@ -242,15 +242,9 @@ def default_page() -> list:
              "title": "To turn the knowledge in our books into skills professionals use at work — taught by the people who wrote them.", "text": "",
              "points": "Taught by our authors — not summaries of their books, the authors themselves.\nPractical, not theoretical — real cases, templates and checklists.\nAlways current — built around the newest Acts, Rules and judgments.",
              "image": "", "button_label": "", "button_link": ""},
-            {"tab": "Live workshops", "badge": "live", "kicker": "What we offer · 1", "quote": False, "theme": "gradient", "icon": "🎓",
+            {"tab": "Live workshops", "badge": "live", "kicker": "What we offer", "quote": False, "theme": "gradient", "icon": "🎓",
              "title": "Live workshops", "text": "One-day, in-person sessions with the authors — hands-on, built around your questions. First up: the DPDP Act, 2023 — 5 February 2027.",
              "points": "", "image": "", "button_label": "Register now", "button_link": "register"},
-            {"tab": "Certification tracks", "badge": "soon", "kicker": "What we offer · 2", "quote": False, "theme": "white", "icon": "📜",
-             "title": "Certification tracks", "text": "Multi-week programmes in Tax, Corporate Law, GST and Governance — taught by practitioners and our authors.",
-             "points": "", "image": "", "button_label": "Notify me when it opens", "button_link": "waitlist"},
-            {"tab": "Online courses", "badge": "soon", "kicker": "What we offer · 3", "quote": False, "theme": "lavender", "icon": "💻",
-             "title": "Self-paced e-learning", "text": "Structured online modules you can work through on your own schedule.",
-             "points": "", "image": "", "button_label": "Notify me when it opens", "button_link": "waitlist"},
             {"tab": "Why learn with us", "badge": "none", "kicker": "Why learn with us", "quote": False, "theme": "white", "icon": "",
              "title": "More than a lecture.", "text": "Every programme comes with something to take back to work.",
              "points": "The books behind the course — workshop-only prices on the authors' titles.\nSupport after the day — a WhatsApp channel with the faculty for 30 days.\nCertificates — in your name, signed by the faculty.",
@@ -301,8 +295,8 @@ def default_page() -> list:
         _b("faq", nav="FAQ", eyebrow="Questions", title="Good to know", include_workshop=True, show_terms=True, items=[]),
         _b("cta", eyebrow="Limited seats", title="Be the person in the room who knows what to do.",
            text="Register now — the price goes up as the workshop gets closer.", button_label="Register now", button_link="register", theme="indigo"),
-        _b("waitlist", eyebrow="Coming next from the Academy", title="Certification tracks and online courses.",
-           text="Be first to hear when enrolment opens.", button_label="Notify me"),
+        _b("waitlist", eyebrow="Coming next from the Academy", title="More workshops are on the way.",
+           text="Be first to hear when the next one opens.", button_label="Notify me"),
     ]
     # anchors used by the default buttons
     for b in blocks:

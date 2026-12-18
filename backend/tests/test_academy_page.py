@@ -73,6 +73,10 @@ d = core.default_page()
 check(d[0]["type"] == "intro" and len(d) == 12 and core.clean_page(copy.deepcopy(d))[1] is None, "default page = the approved v2 design (12 sections), valid")
 check([b["nav"] for b in d if b["nav"]] == ["Why DPDP", "What you'll learn", "Who should join", "What you get", "Certificate", "Agenda", "FAQ"], "sticky menu labels as designed")
 check(not any(b["type"] in ("seats", "addons") for b in d) and next(b for b in d if b["type"] == "carousel")["id"] == "offer", "no seat-prices / books sections; anchors for the buttons")
+car = next(b for b in d if b["type"] == "carousel")
+txt_all = str(d).lower()
+check([x["tab"] for x in car["slides"]] == ["Our mission", "Live workshops", "Why learn with us"] and "certification" not in txt_all and "online course" not in txt_all and "e-learning" not in txt_all,
+      "no certification tracks / online courses anywhere (not offered yet)")
 for bad in ("javascript:alert(1)", "data:text/html,x", "//evil.com", "http://plain.com", "JAVASCRIPT:alert(1)", " #a b"):
     check(core.clean_link(bad) == "", f"link refused: {bad}")
 for good in ("register", "waitlist", "#workshop", "/books?category=law", "https://www.oakbridge.in/x"):
