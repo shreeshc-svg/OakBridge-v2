@@ -155,7 +155,7 @@ function Details({ wid, onSaved }) {
         if (!f.date) { toast.error("Set the workshop date."); return; }
         setSaving(true);
         const keys = ["slug", "title", "lead", "date", "time_text", "venue", "capacity", "max_per_booking", "few_left", "hold_minutes", "seat_gst_rate", "ebook_gst_rate",
-            "tax_split", "tiers", "addons", "free_ebook", "benefits", "agenda", "trainers", "faqs", "terms", "consent_text", "layout", "price_card", "agenda_soon"];
+            "tax_split", "seats_text", "tiers", "addons", "free_ebook", "benefits", "agenda", "trainers", "faqs", "terms", "consent_text", "layout", "price_card", "agenda_soon"];
         try {
             const r = await api.put(`/admin/workshops/${wid}`, Object.fromEntries(keys.map((k) => [k, f[k]])));
             setF(r.data);
@@ -258,6 +258,7 @@ function Details({ wid, onSaved }) {
                     {T("max_per_booking", "Max attendees per booking", { type: "number" })}
                     {T("few_left", "Show “Only N left” at or below", { type: "number" })}
                     {T("hold_minutes", "Seat hold while paying (minutes)", { type: "number" })}
+                    {T("seats_text", "\"Seats\" line on the page — {seats} = capacity; empty hides it", { span: "md:col-span-2" })}
                 </div>
             </Card>
             <Card title="Price card (top banner)" onTemplate={() => fillFromTemplate(["price_card"], "Price card")}

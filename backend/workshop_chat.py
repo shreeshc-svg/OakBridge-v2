@@ -36,7 +36,7 @@ _WS_NO_RE = re.compile(r"OAK[\s\-_]*WS[\s\-_]*\d{6}[\s\-_]*[0-9A-Z]{4}", re.I)
 _EMAIL_IN_TEXT = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 # public_view keys formatted by name below; anything else is new -> _other_details.
-_KNOWN = {"id", "slug", "preview", "title", "lead", "date", "time_text", "venue", "capacity", "max_per_booking", "state", "few_left",
+_KNOWN = {"id", "slug", "preview", "seats_text", "title", "lead", "date", "time_text", "venue", "capacity", "max_per_booking", "state", "few_left",
           "tier", "next_tier", "ladder", "addons", "free_ebook", "benefits", "agenda", "trainers", "faqs", "terms", "consent_text",
           "seat_gst_rate", "ebook_gst_rate", "layout", "price_card", "agenda_soon"}
 
@@ -77,7 +77,8 @@ def format_workshop(pv: dict) -> str:
     L = [f"Title: {pv.get('title')}", f"About: {_clip(pv.get('lead'), 400)}" if pv.get("lead") else "",
          f"Date: {pv.get('date')}" + (f", {pv.get('time_text')}" if pv.get("time_text") else ""),
          f"Venue: {pv.get('venue')}" if pv.get("venue") else "",
-         f"Status: {state}. Seats limited to {pv.get('capacity')}." + (f" Only {pv['few_left']} seats left." if pv.get("few_left") else ""),
+         f"Status: {state}." + (f" Seats: {pv['seats_text'].replace('{seats}', str(pv.get('capacity')))}." if pv.get("seats_text") else "")
+         + (f" Only {pv['few_left']} seats left." if pv.get("few_left") else ""),
          f"Up to {pv.get('max_per_booking')} attendees per booking; no account needed. Every attendee must give full name, an active email, "
          "a WhatsApp number and their address. Billing name and GSTIN (optional) go on one GST invoice for the booking."]
     if t:

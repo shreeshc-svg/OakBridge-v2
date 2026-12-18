@@ -112,6 +112,7 @@ def public_view(ws: dict, preview: bool = False) -> dict:
         "id": ws["id"], "slug": ws.get("slug"), "preview": preview,
         "title": ws.get("title"), "lead": ws.get("lead"), "date": ws.get("date"), "time_text": ws.get("time_text"),
         "venue": ws.get("venue"), "capacity": ws.get("capacity"), "max_per_booking": ws.get("max_per_booking", 10),
+        "seats_text": ws.get("seats_text") if ws.get("seats_text") is not None else "Limited to {seats}",
         "state": core.sales_state({**ws, "published": True} if preview else ws, on, left),
         "few_left": core.few_left_label(ws),
         "tier": {"key": tier.get("key"), "name": tier.get("name"), "price": tier.get("price"),
@@ -630,6 +631,7 @@ class WorkshopIn(BaseModel):
     date: Optional[str] = None
     time_text: Optional[str] = None
     venue: Optional[str] = None
+    seats_text: Optional[str] = None
     capacity: Optional[int] = None
     max_per_booking: Optional[int] = None
     few_left: Optional[int] = None
@@ -658,7 +660,7 @@ def _txt(v, n=400) -> str:
 def clean_update(body: dict, cur: dict) -> dict:
     """Validated fields for an admin save (raises 400 with a plain message)."""
     out: dict = {}
-    for k, n in (("title", 200), ("lead", 600), ("time_text", 80), ("venue", 200), ("terms", 4000), ("consent_text", 400)):
+    for k, n in (("title", 200), ("lead", 600), ("time_text", 80), ("venue", 200), ("seats_text", 80), ("terms", 4000), ("consent_text", 400)):
         if body.get(k) is not None:
             out[k] = _txt(body[k], n)
     if body.get("slug") is not None:

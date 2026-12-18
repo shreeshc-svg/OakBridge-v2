@@ -140,7 +140,7 @@ function Intro({ b, ctx }) {
                         className="order-1 md:order-2 block aspect-[4/5] w-full md:max-w-[500px] md:justify-self-end overflow-hidden shadow-[0_18px_40px_rgba(42,33,99,.18)]" />
                 ) : (
                     <div className="order-1 md:order-2 md:justify-self-end w-full flex justify-center" data-testid="academy-hero-logo">
-                        <div className="bg-white rounded-2xl border border-[#E7E5F7] shadow-[0_18px_48px_rgba(42,33,99,.16)] p-6 md:p-10 w-[220px] sm:w-[260px] md:w-[400px] aspect-square flex items-center justify-center">
+                        <div className="bg-white rounded-2xl border border-[#E7E5F7] shadow-[0_18px_48px_rgba(42,33,99,.16)] p-3 md:p-5 w-[110px] sm:w-[130px] md:w-[200px] aspect-square flex items-center justify-center">
                             <img src={ctx.logo} alt="Oakbridge Academy" className="w-full h-full object-contain scale-[1.15]" />
                         </div>
                     </div>
@@ -182,13 +182,14 @@ function Carousel({ b, ctx, band }) {
                             ))}
                         </div>
                     )}
-                    <div className="overflow-hidden">
+                    {/* Purple frame round the slides (store's request — white slides were lost on the white band). */}
+                    <div className="overflow-hidden border-2 shadow-[0_10px_30px_rgba(42,33,99,.10)]" style={{ borderColor: C.lav }}>
                         <div className="flex transition-transform duration-[600ms] ease-[cubic-bezier(.2,.7,.2,1)]" style={{ transform: `translateX(-${cur * 100}%)` }}>
                             {slides.map((s, i) => {
                                 const th = THEME[s.theme] || THEME.white;
                                 const pts = lines(s.points);
                                 return (
-                                    <div key={i} className="shrink-0 w-full min-h-[380px] md:min-h-[360px] grid md:grid-cols-[1.1fr_.9fr] items-stretch"
+                                    <div key={i} className="shrink-0 w-full min-h-[300px] md:min-h-[280px] grid md:grid-cols-[1.1fr_.9fr] items-stretch"
                                         style={{ background: th.bg, color: th.dark ? "#fff" : C.ind }} aria-hidden={i !== cur} role="group" aria-label={`${i + 1} of ${slides.length}`}>
                                         {/* Uploaded photo / banner: fills the right half edge to edge (top of the slide on phones). */}
                                         {s.image && (
@@ -196,7 +197,7 @@ function Carousel({ b, ctx, band }) {
                                                 <img src={img(s.image)} alt={s.image_alt || ""} className="absolute inset-0 w-full h-full object-cover" loading={i ? "lazy" : "eager"} />
                                             </div>
                                         )}
-                                        <div className="order-2 md:order-1 self-center px-6 py-8 md:px-14 md:py-12">
+                                        <div className="order-2 md:order-1 self-center px-6 py-7 md:px-12 md:py-9">
                                             <div className="flex flex-wrap items-center gap-2 text-[11px] tracking-[0.2em] uppercase font-bold" style={{ color: th.dark ? C.lav2 : C.lav }}>
                                                 {s.badge === "live" && <span className="inline-flex items-center gap-1.5 bg-[#16A34A] text-white text-[10px] tracking-wider px-2 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />LIVE NOW</span>}
                                                 {s.badge === "soon" && <span className="text-[10px] tracking-wider px-2 py-1 rounded-full" style={{ background: C.lavbg, color: C.ind2 }}>COMING SOON</span>}
@@ -211,7 +212,7 @@ function Carousel({ b, ctx, band }) {
                                             )}
                                         </div>
                                         {s.image ? null : pts.length > 0 ? (
-                                            <div className="order-3 md:order-2 self-center grid gap-2.5 px-6 pb-8 md:px-14 md:py-12 md:pl-0">
+                                            <div className="order-3 md:order-2 self-center grid gap-2 px-6 pb-7 md:px-12 md:py-9 md:pl-0">
                                                 {pts.map((p, j) => {
                                                     const [t, d] = split(p);
                                                     return (
@@ -254,7 +255,7 @@ function WorkshopCard({ b, ctx, band }) {
         next_tier: ws.next_tier?.name || "", next_price: ws.next_tier ? formatINR(ws.next_tier.price) : "",
         price2: t.price2 ? formatINR(t.price2) : "", price3: t.price3 ? formatINR(t.price3) : "" } : {};
     const fill = (x) => fillCard(x, vars);
-    const facts = [["Date", fmtDate(ws.date)], ["Time", ws.time_text], ["Venue", ws.venue], ["Seats", `Limited to ${ws.capacity}`]].filter((f) => f[1]);
+    const facts = [["Date", fmtDate(ws.date)], ["Time", ws.time_text], ["Venue", ws.venue], ["Seats", String(ws.seats_text ?? "Limited to {seats}").replace("{seats}", ws.capacity)]].filter((f) => f[1]);
     const stateText = { sold_out: pc.sold_out || "Sold out", closed: pc.closed || "Bookings closed", not_published: "Not open yet" }[ws.state];
     return (
         <Section id={b.id} band={band}>

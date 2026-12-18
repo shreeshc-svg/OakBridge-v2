@@ -229,6 +229,7 @@ async def main():
     check(all("start" not in t and "end" not in t for t in pv["ladder"]), "public view has no tier dates")
     check([x["key"] for x in pv["layout"]] == list(core.PAGE_SECTIONS), "public view carries the page order")
     check(pv["price_card"]["button"] == "Book my seat at {price}", "public view carries the price card text")
+    check(pv["seats_text"] == "Limited to {seats}" and ws_mod.clean_update({"seats_text": "  Only 50 seats  "}, w)["seats_text"] == "Only 50 seats", "Seats line editable (default 'Limited to {seats}')")
     check(pv["agenda_soon"]["title"] == "Agenda coming soon", "public view carries the 'Agenda coming soon' text (old drafts get the default)")
     check(ws_mod.clean_update({"agenda_soon": {"title": "  Soon ", "text": "x" * 900}}, w)["agenda_soon"] == {"title": "Soon", "text": "x" * 400}, "agenda-soon text trimmed and capped")
     lay = ws_mod.clean_update({"layout": [{"key": "register", "on": False}, {"key": "seats", "on": False}]}, w)["layout"]

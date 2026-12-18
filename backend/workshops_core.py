@@ -360,6 +360,8 @@ DEFAULT_WORKSHOP = {
     "date": "2027-02-05",
     "time_text": "10:00 am – 5:00 pm",
     "venue": "Venue name, New Delhi",
+    # The "Seats" line on the page — {seats} is replaced by the capacity. Empty = line not shown.
+    "seats_text": "Limited to {seats}",
     "capacity": 60,
     "max_per_booking": 10,
     "layout": [{"key": k, "on": True} for k in PAGE_SECTIONS],

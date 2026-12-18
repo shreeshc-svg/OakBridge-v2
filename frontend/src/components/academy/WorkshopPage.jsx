@@ -136,7 +136,7 @@ export default function WorkshopPage({ ws, preview = false }) {
         // Agenda & trainers hidden -> an "Agenda coming soon" block in its place (store's rule, Dec 2026).
         .map((x) => (x.key === "agenda" && x.on === false ? { key: "agenda_soon", on: !!ws.agenda_soon?.title } : x))
         .filter((x) => x.on !== false && (x.key === "agenda_soon" || has[x.key])).map((x) => x.key);
-    const facts = [["Date", fmtDate(ws.date)], ["Time", ws.time_text], ["Venue", ws.venue], ["Seats", `Limited to ${ws.capacity}`]].filter((f) => f[1]);
+    const facts = [["Date", fmtDate(ws.date)], ["Time", ws.time_text], ["Venue", ws.venue], ["Seats", String(ws.seats_text ?? "Limited to {seats}").replace("{seats}", ws.capacity)]].filter((f) => f[1]);
     // Price card wording from Admin (workshops_core.PRICE_CARD_DEFAULT); prices stay live.
     const pc = ws.price_card || {};
     const vars = tier ? {
