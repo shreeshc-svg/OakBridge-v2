@@ -25,7 +25,8 @@ import { Field, Opt, PreviewTools } from "./WorkshopPage";
 const C = { ind: "#2A2163", ind2: "#3B2F86", lav: "#7C73D9", lavbg: "#EEECFB" };
 const EMPTY = () => ({ name: "", email: "", whatsapp: "", org: "", address: { line: "", city: "", state: "", pin: "" }, books: [], ebooks: [] });
 
-export default function RegisterModal({ ws, preview = false, open, onClose, want = 0 }) {
+// asPage (Dec 2026): the same form as a full page at /academy/register — a link people can share.
+export default function RegisterModal({ ws, preview = false, open, onClose, want = 0, asPage = false }) {
     const navigate = useNavigate();
     const tier = ws?.tier;
     const max = ws?.max_per_booking || 10;
@@ -52,14 +53,17 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
     }, [open, want]); // eslint-disable-line react-hooks/exhaustive-deps
     // Lock the page behind it; Esc closes.
     useEffect(() => {
-        if (!open) return undefined;
+        if (!open || asPage) return undefined;
         const prev = document.body.style.overflow;
         document.body.style.overflow = "hidden";
         const onKey = (e) => { if (e.key === "Escape") onClose(); };
         window.addEventListener("keydown", onKey);
         return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
-    }, [open, onClose]);
-    useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [step]);
+    }, [open, onClose, asPage]);
+    useEffect(() => {
+        if (asPage) { if (typeof window !== "undefined") window.scrollTo({ top: 0 }); }
+        else if (body.current) body.current.scrollTop = 0;
+    }, [step, asPage]);
 
     const n = people.length;
     const total = useMemo(() => (tier ? bookingTotal(ws, tier, people) : 0), [ws, tier, people]);
@@ -192,9 +196,12 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
     );
 
     return (
-        <div className="fixed inset-0 z-[70] bg-[#110C30]/55 backdrop-blur-[2px] flex items-stretch md:items-center justify-center md:p-6" role="dialog" aria-modal="true" aria-labelledby="reg-title"
-            onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} data-testid="register-modal">
-            <div className="relative bg-white w-full md:max-w-[980px] h-full md:h-auto md:max-h-[min(860px,calc(100vh-48px))] grid grid-rows-[auto_1fr_auto] md:grid-rows-[auto_1fr] md:grid-cols-[1fr_340px] shadow-2xl overflow-hidden">
+        <div className={asPage ? "bg-[#FBF8F1] md:py-8" : "fixed inset-0 z-[70] bg-[#110C30]/55 backdrop-blur-[2px] flex items-stretch md:items-center justify-center md:p-6"}
+            {...(asPage ? {} : { role: "dialog", "aria-modal": "true", "aria-labelledby": "reg-title", onMouseDown: (e) => { if (e.target === e.currentTarget) onClose(); } })}
+            data-testid={asPage ? "register-page" : "register-modal"}>
+            <div className={asPage
+                ? "relative bg-white w-full md:max-w-[1180px] mx-auto grid grid-rows-[auto_1fr_auto] md:grid-rows-[auto_1fr] md:grid-cols-[1fr_360px] md:border md:border-[#E5E7EB]"
+                : "relative bg-white w-full md:max-w-[980px] h-full md:h-auto md:max-h-[min(860px,calc(100vh-48px))] grid grid-rows-[auto_1fr_auto] md:grid-rows-[auto_1fr] md:grid-cols-[1fr_340px] shadow-2xl overflow-hidden"}>
                 {/* header */}
                 <div className="md:col-span-2 flex items-center gap-3 px-4 md:px-6 py-3 border-b border-[#E5E7EB]">
                     <div className="min-w-0">
@@ -206,11 +213,13 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
                             ))}
                         </div>
                     </div>
-                    <button type="button" onClick={onClose} className="ml-auto w-9 h-9 rounded-full bg-[#F3F4F6] flex items-center justify-center shrink-0" aria-label="Close" style={{ color: C.ind }}><X className="w-4 h-4" /></button>
+                    {asPage
+                        ? <button type="button" onClick={onClose} className="ml-auto text-sm underline shrink-0" style={{ color: C.ind }}>← Workshop details</button>
+                        : <button type="button" onClick={onClose} className="ml-auto w-9 h-9 rounded-full bg-[#F3F4F6] flex items-center justify-center shrink-0" aria-label="Close" style={{ color: C.ind }}><X className="w-4 h-4" /></button>}
                 </div>
 
                 {/* form */}
-                <div ref={body} className="overflow-y-auto px-4 md:px-6 py-4 bg-[#FCFCFE]">
+                <div ref={body} className={`${asPage ? "" : "overflow-y-auto"} px-4 md:px-6 py-4 bg-[#FCFCFE]`}>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-[#16A34A] bg-[#F0FDF4] px-3 py-2.5 mb-3.5 text-sm" style={{ color: C.ind }} data-testid="reg-seat">
                         <span className="inline-flex items-center gap-1.5 bg-[#16A34A] text-white text-[10px] font-bold tracking-wider px-2 py-1 rounded-full uppercase"><span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />{tier.name}</span>
                         <span>You're booking <b>{n} seat{n === 1 ? "" : "s"}</b> at <b>{formatINR(sp)}</b>{n > 1 ? " each" : ""}{sp < tier.price && <span className="line-through text-[#9CA3AF] text-xs ml-1.5">{formatINR(tier.price)}</span>} <span className="text-xs text-[#6B7280]">· incl. GST</span></span>
@@ -326,7 +335,7 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
                 </div>
 
                 {/* desktop price breakup — total right under the lines, action right under the total */}
-                <aside className="hidden md:flex flex-col border-l border-[#E5E7EB] overflow-y-auto bg-white">
+                <aside className={`hidden md:flex flex-col border-l border-[#E5E7EB] bg-white ${asPage ? "md:sticky md:top-24 md:self-start" : "overflow-y-auto"}`}>
                     {summary}
                     <div className="px-4 pb-4">
                         <button type="button" onClick={next} disabled={paying} className="w-full inline-flex justify-center items-center gap-2 bg-[#F59E0B] px-5 py-3.5 font-semibold disabled:opacity-60" style={{ color: C.ind }} data-testid="reg-next">
@@ -338,12 +347,12 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
 
                 {/* phone: breakup on demand + total and Next fixed at the bottom */}
                 {showSum && (
-                    <div className="md:hidden absolute inset-x-0 top-[60px] bottom-[64px] z-10 bg-white overflow-y-auto border-t border-[#E5E7EB]">
+                    <div className={asPage ? "md:hidden fixed inset-0 z-[60] bg-white overflow-y-auto pb-24" : "md:hidden absolute inset-x-0 top-[60px] bottom-[64px] z-10 bg-white overflow-y-auto border-t border-[#E5E7EB]"}>
                         {summary}
                         <div className="px-4 pb-4"><button type="button" onClick={() => setShowSum(false)} className="w-full border py-2.5 text-sm" style={{ borderColor: C.ind, color: C.ind }}>Back to the form</button></div>
                     </div>
                 )}
-                <div className="md:hidden flex items-center gap-3 px-4 py-3 border-t border-[#E5E7EB] bg-white">
+                <div className={`md:hidden flex items-center gap-3 px-4 py-3 border-t border-[#E5E7EB] bg-white ${asPage ? "sticky z-[61]" : ""}`} style={asPage ? { bottom: "var(--tray-h, 0px)" } : undefined}>
                     {step > 1 && <button type="button" onClick={back} className="border px-3 py-2.5 text-sm" style={{ borderColor: C.ind, color: C.ind }} aria-label="Back">←</button>}
                     <div className="flex-1 min-w-0">
                         <button type="button" onClick={() => setShowSum((s) => !s)} className="text-xs text-[#6B7280] underline">Total · {showSum ? "hide" : "see"} breakup</button>

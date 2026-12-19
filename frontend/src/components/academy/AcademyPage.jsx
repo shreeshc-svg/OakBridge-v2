@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Seo from "../Seo";
@@ -47,7 +47,29 @@ export default function AcademyPage({ page, ws, preview = false }) {
     const intro = blocks.find((b) => b.type === "intro") || {};
     const canBook = !!ws && !!ws.tier && (ws.state === "open" || preview);
     const waitId = blocks.find((b) => b.type === "waitlist")?.id;
-    const openReg = useCallback((want = 0) => setReg({ open: true, want }), []);
+    const navigate = useNavigate();
+    // Register buttons go to the full-page form at /academy/register (shareable); the staff
+    // preview keeps the pop-up (payment off, test tools) because that page needs a live workshop.
+    const openReg = useCallback((want = 0) => {
+        if (preview) { setReg({ open: true, want }); return; }
+        const q = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+        q.delete("register");
+        if (want) q.set("seats", String(want)); else q.delete("seats");
+        const qs = q.toString();
+        navigate(`/academy/register${qs ? `?${qs}` : ""}`, { replace: false });
+    }, [preview, navigate]);
+    // Older shared links: /academy?register=1 (or #register) -> the register page, replacing
+    // this entry so Back doesn't bounce straight back to the form. &seats / utm_* carried over.
+    useEffect(() => {
+        if (!canBook || typeof window === "undefined") return;
+        const q = new URLSearchParams(window.location.search);
+        if (!q.has("register") && window.location.hash !== "#register") return;
+        const n = Math.min(Math.max(parseInt(q.get("seats") || "0", 10) || 0, 0), ws?.max_per_booking || 10);
+        if (preview) { setReg({ open: true, want: n }); return; }
+        q.delete("register");
+        const qs = q.toString();
+        navigate(`/academy/register${qs ? `?${qs}` : ""}`, { replace: true });
+    }, [canBook, preview, navigate, ws?.max_per_booking]);
     const ctx = { ws, canBook, openReg, waitId, logo: img(intro.logo) || DEFAULT_LOGO };
 
     const rest = blocks.filter((b) => b.type !== "intro" && (b.type !== "workshop" || ws));

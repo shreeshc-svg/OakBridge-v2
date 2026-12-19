@@ -29,12 +29,17 @@ check(/const items = ctx\.ws\?\.benefits/.test(page) && /pc\.show_strike !== fal
 check(!/case "seats"|case "addons"/.test(page), "no seat-prices ladder or books table on the page (as asked)");
 check(/hidden md:flex fixed inset-x-0 bottom-0/.test(page) && /md:hidden fixed left-2 right-\[84px\]/.test(page), "desktop sticky strip + phone Register bar (clear of the chat button)");
 check(/const DEFAULT_LOGO = "\/academy-logo\.svg"/.test(page) && existsSync(join(ROOT, "public", "academy-logo.svg")) && existsSync(join(ROOT, "public", "academy-logo.png")), "Academy logo: SVG on the site, PNG for emails");
+check(/navigate\(`\/academy\/register\$\{qs \? `\?\$\{qs\}` : ""\}`, \{ replace: true \}\)/.test(page) && /if \(!canBook/.test(page), "old ?register=1 links forward to /academy/register (replace — Back doesn't loop)");
+const regPage = r("pages/WorkshopRegister.jsx"), app = r("App.js");
+check(/<Route path="\/academy\/register"/.test(app) && /<RegisterModal ws=\{ws\} open asPage/.test(regPage) && /ws\.state === "open"/.test(regPage), "/academy/register: full-page form, only while bookings are open");
+check(/if \(preview\) \{ setReg\(\{ open: true, want \}\); return; \}/.test(page) && /navigate\(`\/academy\/register/.test(page), "Register buttons go to the page; staff preview keeps the pop-up");
+check(/if \(!open \|\| asPage\) return undefined;/.test(modal), "full-page form doesn't lock scrolling or close on Esc");
 // routing
 check(/if \(academy\?\.page\) return <AcademyPage/.test(ac) && ac.indexOf("academy?.page") < ac.indexOf("if (workshop) return <WorkshopPage"), "/academy shows v2 only once published — today's page until then");
 check(/previewId === "page"/.test(ac) && /\/admin\/academy-page\/preview/.test(ac), "staff preview: /academy?preview=page");
 check(/useBootState\("academyPage", null\)/.test(ac), "hydrates from boot state (no React #418)");
 // pop-up
-check(/role="dialog" aria-modal="true"/.test(modal) && /e\.key === "Escape"/.test(modal) && /document\.body\.style\.overflow = "hidden"/.test(modal), "pop-up: real dialog, Esc closes, page locked behind");
+check(/role: "dialog", "aria-modal": "true"/.test(modal) && /e\.key === "Escape"/.test(modal) && /document\.body\.style\.overflow = "hidden"/.test(modal), "pop-up: real dialog, Esc closes, page locked behind");
 check(/\["Attendees", "Books", "Review & pay"\]/.test(modal) && /api\.post\("\/workshops\/book"/.test(modal) && /api\.post\("\/workshops\/verify"/.test(modal), "3 steps; books via the same server booking + verify");
 check(/Active email ID \*/.test(modal) && /WhatsApp number \*/.test(modal) && /PIN code \*/.test(modal) && /State \*/.test(modal), "email, WhatsApp and full address required");
 check(/md:grid-cols-\[1fr_340px\]/.test(modal) && /md:hidden flex items-center gap-3/.test(modal), "desktop: breakup beside the form; phone: full-screen with total + Next fixed at the bottom");

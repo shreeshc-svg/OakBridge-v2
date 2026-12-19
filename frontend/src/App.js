@@ -74,6 +74,7 @@ const AdminAsteriskChats = lazy(() => import("@/pages/admin/AdminAsteriskChats")
 const AdminSystemHealth = lazy(() => import("@/pages/admin/AdminSystemHealth"));
 const AdminWorkshops = lazy(() => import("@/pages/admin/AdminWorkshops"));
 const WorkshopBooking = lazy(() => import("@/pages/WorkshopBooking"));
+const WorkshopRegister = lazy(() => import("@/pages/WorkshopRegister"));
 const WarehouseApp = lazy(() => import("@/pages/warehouse/WarehouseApp"));
 const HrmApp = lazy(() => import("@/pages/hrm/HrmApp"));
 const OosApp = lazy(() => import("@/pages/oos/OosApp"));
@@ -201,6 +202,7 @@ function App() {
                                 <Route path="/events" element={<Events />} />
                                 <Route path="/digital-solutions" element={<DigitalSolutions />} />
                                 <Route path="/academy" element={<Academy />} />
+                                <Route path="/academy/register" element={lazyPage(WorkshopRegister)} />
                                 <Route path="/academy/booking/:id" element={lazyPage(WorkshopBooking)} />
                                 <Route path="/ebooks" element={<Ebooks />} />
                                 <Route path="/terms" element={<LegalPage slug="terms" />} />
