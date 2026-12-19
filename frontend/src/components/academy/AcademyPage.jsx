@@ -153,8 +153,9 @@ function Intro({ b, ctx }) {
                     {b.title && <p className="font-serif text-2xl md:text-[32px] leading-snug mt-3 mb-4" style={{ color: C.ind2 }}>{b.title}</p>}
                     {b.text && <p className="text-[17px] md:text-lg leading-relaxed text-[#4B5563] max-w-[620px] whitespace-pre-line">{b.text}</p>}
                     <div className="flex flex-wrap gap-2.5 mt-6">
-                        <Act label={b.cta1_label} link={b.cta1_link} ctx={ctx} {...amber} />
-                        <Act label={b.cta2_label} link={b.cta2_link} ctx={ctx} {...ghost} />
+                        {/* The button that opens registration is the mustard one; the other is outlined. Order as set in Admin. */}
+                        <Act label={b.cta1_label} link={b.cta1_link} ctx={ctx} {...(b.cta2_link === "register" && b.cta1_link !== "register" ? ghost : amber)} />
+                        <Act label={b.cta2_label} link={b.cta2_link} ctx={ctx} {...(b.cta2_link === "register" && b.cta1_link !== "register" ? amber : ghost)} />
                     </div>
                     {(b.facts || []).length > 0 && (
                         <div className="flex flex-wrap gap-x-7 gap-y-3 mt-7 text-sm text-[#4B5563]">
@@ -309,7 +310,8 @@ function WorkshopCard({ b, ctx, band }) {
                     <div className="p-6 md:p-8 text-white flex flex-col" style={{ background: C.ind }}>
                         {t && ws.state !== "sold_out" ? (
                             <>
-                                {fill(pc.badge) && <span className="self-start inline-flex items-center gap-1.5 bg-[#16A34A] text-[10px] font-bold tracking-wider px-2.5 py-1 rounded-full uppercase"><span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />{fill(pc.badge)}</span>}
+                                {/* The seat offer, as big as the Book button (store's request, Dec 2026). */}
+                                {fill(pc.badge) && <span className="w-full flex items-center justify-center gap-2.5 bg-[#16A34A] text-white text-[15px] md:text-base font-bold tracking-wider px-5 py-3.5 uppercase" data-testid="academy-offer-badge"><span className="w-2.5 h-2.5 rounded-full bg-white animate-pulse" />{fill(pc.badge)}</span>}
                                 <div className="font-serif text-[48px] md:text-[54px] leading-none mt-3.5 mb-1">{formatINR(t.price)}{pc.show_strike !== false && top > t.price && <span className="text-lg line-through ml-2" style={{ color: "#A9A3D9" }}>{formatINR(top)}</span>}</div>
                                 {fill(pc.save_text) && <div className="text-sm text-[#FCD34D]">{fill(pc.save_text)}</div>}
                                 {fill(pc.group_text) && <div className="mt-3 pt-3 border-t border-white/15 text-sm" style={{ color: C.lav2 }}>{fill(pc.group_text)}</div>}
