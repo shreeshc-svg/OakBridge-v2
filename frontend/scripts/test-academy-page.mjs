@@ -34,6 +34,8 @@ const regPage = r("pages/WorkshopRegister.jsx"), app = r("App.js");
 check(/<Route path="\/academy\/register"/.test(app) && /<RegisterModal ws=\{ws\} open asPage/.test(regPage) && /ws\.state === "open"/.test(regPage), "/academy/register: full-page form, only while bookings are open");
 check(/if \(preview\) \{ setReg\(\{ open: true, want \}\); return; \}/.test(page) && /navigate\(`\/academy\/register/.test(page), "Register buttons go to the page; staff preview keeps the pop-up");
 check(/if \(!open \|\| asPage\) return undefined;/.test(modal), "full-page form doesn't lock scrolling or close on Esc");
+check(/<source media="\(max-width: 767px\)" srcSet=\{img\(s\.image_mobile\)\} \/>/.test(page) && /block w-full h-auto md:absolute/.test(page), "carousel: separate phone picture; phones show it whole (no crop)");
+check(/data-testid="reg-offer"/.test(modal), "register: offer line next to the seat badge");
 // routing
 check(/if \(academy\?\.page\) return <AcademyPage/.test(ac) && ac.indexOf("academy?.page") < ac.indexOf("if (workshop) return <WorkshopPage"), "/academy shows v2 only once published — today's page until then");
 check(/previewId === "page"/.test(ac) && /\/admin\/academy-page\/preview/.test(ac), "staff preview: /academy?preview=page");

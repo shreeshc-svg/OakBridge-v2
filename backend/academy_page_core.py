@@ -35,6 +35,7 @@ SCHEMA: dict = {
             ("title", "text", "Heading"), ("text", "area", "Text"), ("quote", "bool", "Show the heading as a big quote"),
             ("points", "area", "Points — one per line: Title — description"), ("icon", "text", "Icon (emoji) — shown when there's no picture"),
             ("image", "image", "Picture / banner — fills the right half: 1200 × 800 px (3:2), JPG/WebP under 300 KB; keep faces and words in the centre (edges are trimmed on some screens)"),
+            ("image_mobile", "image", "Phone picture (optional) — 1080 × 1350 px (portrait 4:5), JPG/WebP under 300 KB; shown whole on phones instead of the picture above"),
             ("image_alt", "text", "Picture description (for screen readers)"),
             ("button_label", "text", "Button text"), ("button_link", "link", "Button goes to"),
             ("theme", "select", "Colour", ["indigo", "gradient", "white", "lavender"]),

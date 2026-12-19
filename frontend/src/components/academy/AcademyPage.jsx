@@ -167,7 +167,7 @@ function Intro({ b, ctx }) {
                         className="order-1 md:order-2 block aspect-[4/5] w-full md:max-w-[500px] md:justify-self-end overflow-hidden shadow-[0_18px_40px_rgba(42,33,99,.18)]" />
                 ) : (
                     <div className="order-1 md:order-2 md:justify-self-end w-full flex justify-center" data-testid="academy-hero-logo">
-                        <div className="bg-white rounded-2xl border border-[#E7E5F7] shadow-[0_18px_48px_rgba(42,33,99,.16)] p-3 md:p-5 w-[110px] sm:w-[130px] md:w-[200px] aspect-square flex items-center justify-center">
+                        <div className="bg-white rounded-2xl border border-[#E7E5F7] shadow-[0_18px_48px_rgba(42,33,99,.16)] p-4 md:p-6 w-[140px] sm:w-[170px] md:w-[260px] aspect-square flex items-center justify-center">
                             <img src={ctx.logo} alt="Oakbridge Academy" className="w-full h-full object-contain scale-[1.15]" />
                         </div>
                     </div>
@@ -219,9 +219,16 @@ function Carousel({ b, ctx, band }) {
                                     <div key={i} className="shrink-0 w-full min-h-[300px] md:min-h-[280px] grid md:grid-cols-[1.1fr_.9fr] items-stretch"
                                         style={{ background: th.bg, color: th.dark ? "#fff" : C.ind }} aria-hidden={i !== cur} role="group" aria-label={`${i + 1} of ${slides.length}`}>
                                         {/* Uploaded photo / banner: fills the right half edge to edge (top of the slide on phones). */}
-                                        {s.image && (
-                                            <div className="relative order-1 md:order-2 aspect-[3/2] md:aspect-auto md:min-h-full overflow-hidden">
-                                                <img src={img(s.image)} alt={s.image_alt || ""} className="absolute inset-0 w-full h-full object-cover" loading={i ? "lazy" : "eager"} />
+                                        {/* Picture: desktop fills the right half (cropped to fit); phones show the
+                                            phone picture if one is uploaded, else the desktop one — WHOLE, never
+                                            cropped, so words on a banner stay readable (Dec 2026). */}
+                                        {(s.image || s.image_mobile) && (
+                                            <div className="relative order-1 md:order-2 md:min-h-full overflow-hidden">
+                                                <picture>
+                                                    {s.image_mobile && <source media="(max-width: 767px)" srcSet={img(s.image_mobile)} />}
+                                                    <img src={img(s.image || s.image_mobile)} alt={s.image_alt || ""} loading={i ? "lazy" : "eager"}
+                                                        className="block w-full h-auto md:absolute md:inset-0 md:h-full md:object-cover" />
+                                                </picture>
                                             </div>
                                         )}
                                         <div className="order-2 md:order-1 self-center px-6 py-7 md:px-12 md:py-9">
@@ -238,7 +245,7 @@ function Carousel({ b, ctx, band }) {
                                                 <div className="mt-5"><Act label={s.button_label} link={s.button_link} ctx={ctx} {...(s.button_link === "register" ? amber : th.dark ? { className: `${BTN} border text-white`, style: { borderColor: "rgba(255,255,255,.5)" } } : ghost)} /></div>
                                             )}
                                         </div>
-                                        {s.image ? null : pts.length > 0 ? (
+                                        {(s.image || s.image_mobile) ? null : pts.length > 0 ? (
                                             <div className="order-3 md:order-2 self-center grid gap-2 px-6 pb-7 md:px-12 md:py-9 md:pl-0">
                                                 {pts.map((p, j) => {
                                                     const [t, d] = split(p);

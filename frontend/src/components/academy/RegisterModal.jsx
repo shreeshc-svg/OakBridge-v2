@@ -167,6 +167,7 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
     const shownStep = hasBooks ? step : step === 3 ? 2 : 1;
     const actionLabel = step === 3 ? (paying ? "Opening secure payment…" : `Pay ${formatINR(total)} securely`) : "Next →";
     const sp = seatPrice(tier, n);
+    const top = Math.max(0, ...(ws.ladder || []).map((x) => Number(x.price || 0)));   // the standard (highest) seat price
 
     const summary = (
         <>
@@ -221,7 +222,9 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
                 {/* form */}
                 <div ref={body} className={`${asPage ? "" : "overflow-y-auto"} px-4 md:px-6 py-4 bg-[#FCFCFE]`}>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-[#16A34A] bg-[#F0FDF4] px-3 py-2.5 mb-3.5 text-sm" style={{ color: C.ind }} data-testid="reg-seat">
-                        <span className="inline-flex items-center gap-1.5 bg-[#16A34A] text-white text-[10px] font-bold tracking-wider px-2 py-1 rounded-full uppercase"><span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />{tier.name}</span>
+                        <span className="inline-flex items-center gap-2 bg-[#16A34A] text-white text-xs font-bold tracking-wider px-3 py-1.5 rounded-full uppercase"><span className="w-2 h-2 rounded-full bg-white animate-pulse" />{tier.name}</span>
+                        {/* The offer, said plainly next to the badge: this price vs the standard seat. */}
+                        {top > tier.price && <span className="text-xs font-semibold text-[#B45309] bg-[#FEF3C7] border border-[#FDE68A] px-2 py-1 rounded" data-testid="reg-offer">{tier.name} offer · save {formatINR(top - tier.price)} on the standard {formatINR(top)} seat</span>}
                         <span>You're booking <b>{n} seat{n === 1 ? "" : "s"}</b> at <b>{formatINR(sp)}</b>{n > 1 ? " each" : ""}{sp < tier.price && <span className="line-through text-[#9CA3AF] text-xs ml-1.5">{formatINR(tier.price)}</span>} <span className="text-xs text-[#6B7280]">· incl. GST</span></span>
                     </div>
 
