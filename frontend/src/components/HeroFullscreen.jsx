@@ -235,8 +235,12 @@ function Background({ slide, eager, priority, artwork }) {
             img(cls, decorative)
         );
     if (artwork) {
+        // "Fill the whole screen" (slide.fit, Dec 2026): edge to edge instead
+        // of whole-over-a-blurred-copy. Phones only fill with a phone banner —
+        // a wide banner cropped to a tall phone would lose most of itself.
+        const fill = slide.fit === "fill";
         return (
-            <div className="hx-bg">
+            <div className={`hx-bg${fill ? " hx-fill" : ""}${fill && mobile ? " hx-fill-m" : ""}`}>
                 {pic("hx-bg-blur", true)}
                 {pic("hx-bg-art")}
             </div>

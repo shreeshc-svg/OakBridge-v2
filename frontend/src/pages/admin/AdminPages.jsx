@@ -221,7 +221,7 @@ export default function AdminPages() {
                                 ],
                             },
                             { key: "image", label: "Background image (wide photo, 2400px+; or a finished banner if no headline)", type: "image" },
-                            { key: "image_mobile", label: "Phone background (optional — a tall photo for phones)", type: "image" },
+                            { key: "image_mobile", label: "Phone banner / background (optional — shown on phones instead of the one above; 1080×1350, keep text away from the top and bottom)", type: "image" },
                             {
                                 key: "focus",
                                 label: "Keep in view when cropped",
@@ -236,6 +236,15 @@ export default function AdminPages() {
                                     { value: "75% 25%", label: "Top right" },
                                     { value: "25% 75%", label: "Bottom left" },
                                     { value: "75% 75%", label: "Bottom right" },
+                                ],
+                            },
+                            {
+                                key: "fit",
+                                label: "Finished banner (no headline) — how it fits",
+                                type: "select",
+                                options: [
+                                    { value: "whole", label: "Show it whole (a blurred copy fills the edges)" },
+                                    { value: "fill", label: "Fill the whole screen (edges trimmed — best with a 2400×1200 banner, text away from the edges)" },
                                 ],
                             },
                             { key: "eyebrow", label: "Label (e.g. New release, Event · 28 Nov 2026)" },
