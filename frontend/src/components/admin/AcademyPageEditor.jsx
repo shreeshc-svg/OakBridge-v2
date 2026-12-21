@@ -209,7 +209,7 @@ function Fields({ fields, value, onChange, blocks }) {
         </div>
     );
 }
-const optLabel = (key, o) => ({ interval: { 0: "Don't rotate", 4: "4 seconds", 6: "6 seconds", 8: "8 seconds", 10: "10 seconds" }[o], badge: { none: "None", live: "LIVE NOW (green)", soon: "COMING SOON" }[o] }[key] || o);
+const optLabel = (key, o) => ({ interval: { 0: "Don't rotate", 4: "4 seconds", 6: "6 seconds", 8: "8 seconds", 10: "10 seconds" }[o], badge: { none: "None", live: "{Tier} | Offer (green)", soon: "COMING SOON" }[o] }[key] || o);
 
 /* Where a button goes: our actions, a section on this page, a site page, or a web address. */
 function LinkInput({ value, onChange, blocks }) {

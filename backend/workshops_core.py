@@ -319,7 +319,7 @@ def normalize_layout(layout) -> list:
 # A line whose placeholder has no value (no next tier, no group price, no saving)
 # is left out rather than shown half-empty.
 PRICE_CARD_DEFAULT = {
-    "badge": "{tier} · ON NOW",
+    "badge": "{tier} | Offer",   # was "{tier} · ON NOW" (Dec 2026, owner's wording)
     "show_strike": True,
     "save_text": "You save {saving} vs the standard seat · incl. GST",
     "group_text": "👥 Book together, pay less: 2 attendees {price2} each · 3 or more {price3} each",

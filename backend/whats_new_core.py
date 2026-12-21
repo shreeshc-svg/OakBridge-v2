@@ -23,7 +23,9 @@ LIMITS = {"badge": 30, "title": 120, "text": 400, "image_alt": 160, "cta_label":
 
 DEFAULT_HEADING = "What's new at Oakbridge"
 # The first entry, so the homepage has something true to say the day this ships.
-WORKSHOP_DEFAULTS = {"badge": "Live now", "cta_label": "Register now", "link": "/academy/register",
+# Badge: "{tier}" is the price on now ("Hot Seat | Offer", then "Early Bird |
+# Offer" …) — replaced "Live now" (Dec 2026, owner's wording).
+WORKSHOP_DEFAULTS = {"badge": "{tier} | Offer", "cta_label": "Register now", "link": "/academy/register",
                      "cta2_label": "About the workshop", "link2": "/academy"}
 
 
@@ -133,6 +135,8 @@ def public_items(doc: dict, today: date, ws_card: Optional[dict]) -> list:
             for k, v in WORKSHOP_DEFAULTS.items():
                 if not it.get(k):
                     it[k] = v
+            tier = ws_card.get("tier_name") or ""
+            it["badge"] = (it["badge"].replace("{tier}", tier) if tier else re.sub(r"\{tier\}\s*\|?\s*", "", it["badge"])).strip()
         out.append({k: it.get(k) for k in ("id", "badge", "title", "text", "image", "image_mobile", "image_alt",
                                            "cta_label", "link", "cta2_label", "link2", "live")})
         if len(out) >= int(doc.get("show") or 1):

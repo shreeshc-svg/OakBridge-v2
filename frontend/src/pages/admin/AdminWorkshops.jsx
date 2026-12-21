@@ -305,7 +305,7 @@ function PriceCardEditor({ pc, onChange }) {
     );
     return (
         <div className="grid md:grid-cols-2 gap-3">
-            {F("badge", "Green badge (e.g. {tier} · ON NOW)")}
+            {F("badge", "Green badge (e.g. {tier} | Offer)")}
             <label className="flex items-center gap-2 text-sm text-[#1F2937] md:mt-5">
                 <input type="checkbox" checked={pc.show_strike !== false} onChange={(e) => set("show_strike", e.target.checked)} /> Show the standard price struck through
             </label>

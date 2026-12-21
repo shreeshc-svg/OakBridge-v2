@@ -242,7 +242,7 @@ function Carousel({ b, ctx, band }) {
                                         )}
                                         <div className="order-2 md:order-1 self-center px-6 py-7 md:px-12 md:py-9">
                                             <div className="flex flex-wrap items-center gap-2 text-[11px] tracking-[0.2em] uppercase font-bold" style={{ color: th.dark ? C.lav2 : C.lav }}>
-                                                {s.badge === "live" && <span className="inline-flex items-center gap-1.5 bg-[#16A34A] text-white text-[10px] tracking-wider px-2 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />LIVE NOW</span>}
+                                                {s.badge === "live" && <span className="inline-flex items-center gap-1.5 bg-[#16A34A] text-white text-[10px] tracking-wider px-2 py-1 rounded-full"><span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />{ctx.ws?.tier?.name ? `${ctx.ws.tier.name} | Offer` : "Offer"}</span>}
                                                 {s.badge === "soon" && <span className="text-[10px] tracking-wider px-2 py-1 rounded-full" style={{ background: C.lavbg, color: C.ind2 }}>COMING SOON</span>}
                                                 {s.kicker}
                                             </div>

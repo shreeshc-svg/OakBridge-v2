@@ -14,7 +14,7 @@ import { adminUploadMedia, api, formatApiError, mediaUrl } from "../../lib/api";
  */
 const IN = "w-full border border-[#D1D5DB] px-3 py-2 text-sm bg-white focus:outline-none focus:border-[#002B5C]";
 const BTN = "inline-flex items-center gap-1.5 border border-[#D1D5DB] px-3 py-1.5 text-sm hover:border-[#002B5C]";
-const WS_HINT = { badge: "Live now", cta_label: "Register now", link: "/academy/register", cta2_label: "About the workshop", link2: "/academy" };
+const WS_HINT = { badge: "{tier} | Offer", cta_label: "Register now", link: "/academy/register", cta2_label: "About the workshop", link2: "/academy" };
 
 const newId = () => (window.crypto?.randomUUID ? window.crypto.randomUUID() : `wn-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const blank = () => ({ id: newId(), on: true, workshop: false, badge: "New", title: "", text: "", image: "", image_mobile: "", image_alt: "",
@@ -63,7 +63,7 @@ function EntryForm({ it, set, limits }) {
                 <span><b>Linked to the live Academy workshop.</b> Date, current price (standard price struck through) and “only N seats left” come from the workshop.
                     Buttons default to Register (/academy/register) and About (/academy). Hides itself when the workshop is off sale; says “Sold out” when it is.</span>
             </label>
-            {txt("badge", "Badge", ws ? WS_HINT.badge : "New", "Small red label, e.g. New · Live now · Just launched")}
+            {txt("badge", "Badge", ws ? WS_HINT.badge : "New", ws ? "Small red label. {tier} = the price on now, e.g. Hot Seat | Offer" : "Small red label, e.g. New · Just launched")}
             {txt("title", "Title", ws ? "Blank = the workshop's title" : "", "")}
             <div className="md:col-span-2">
                 <Field label="Text" hint={ws ? "Blank = the workshop's lead line" : "One or two sentences"}>
