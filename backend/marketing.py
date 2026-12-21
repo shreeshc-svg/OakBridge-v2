@@ -101,8 +101,10 @@ DEFAULT_SETTINGS = {
     "auto_learn": True,
     # Retire inactive addresses: counted in campaign emails since the last
     # open / click. Abandoned inboxes become spam traps. 0 = rule off.
-    "inactive_after": 6,
-    "sunset_after": 12,
+    # Off since 21 Dec 2026 (owner's decision: keep emailing existing
+    # customers whether or not they open). Settings can switch it back on.
+    "inactive_after": 0,
+    "sunset_after": 0,
 }
 DISPOSABLE_URL = "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf"
 DISPOSABLE_ALLOW_URL = "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/allowlist.conf"
@@ -3277,6 +3279,36 @@ async def _cleanup_candidates(kinds: set, campaign_id: Optional[str]) -> list:
         if k in kinds:
             out.append({**ct, "kind": k})
     return out
+
+
+class UndoLapseBody(BaseModel):
+    dry_run: bool = True
+
+
+# lapse_reconfirm() writes this when a SUBSCRIBED contact didn't click a
+# re-confirm email. "no reply to permission email" is different: that person
+# never opted in, so undoing it would invent consent — never touched here.
+LAPSE_RECONFIRM_SOURCE = "no reply to re-confirm"
+
+
+@admin_router.post("/contacts/undo-lapse")
+async def adm_undo_lapse(body: UndoLapseBody, user: dict = Depends(require_superadmin)):
+    """Owner's decision (21 Dec 2026): not clicking "Do you still want to hear
+    from us?" should not stop emails. Puts contacts who were subscribed and
+    lapsed ONLY for not clicking back to subscribed. Unsubscribed, complained,
+    bounced and erased people are untouched (their status isn't 'lapsed', or
+    suppression still blocks them). dry_run=True only counts."""
+    flt = {"email_consent.status": "lapsed",
+           "email_consent.source": {"$regex": "^" + re.escape(LAPSE_RECONFIRM_SOURCE)}}
+    n = await db.mk_contacts.count_documents(flt)
+    never = await db.mk_contacts.count_documents({"email_consent.status": "lapsed"}) - n
+    if body.dry_run:
+        return {"would_restore": n, "left_never_opted_in": never}
+    src = f"lapse undone by {user.get('email', '')} — was subscribed; only didn't click a re-confirm email"[:120]
+    r = await db.mk_contacts.update_many(flt, {"$set": {"email_consent": _consent("subscribed", src, user.get("email", ""))}})
+    await audit_log(db, "MARKETING_LAPSE_UNDONE", email=user.get("email", ""), role=user.get("role", ""),
+                    meta={"restored": r.modified_count, "left_never_opted_in": never})
+    return {"restored": r.modified_count, "left_never_opted_in": never}
 
 
 @admin_router.post("/contacts/cleanup")
