@@ -1863,8 +1863,15 @@ async def track_open(send_id: str, sig: str):
     return Response(content=GIF, media_type="image/gif", headers={"Cache-Control": "no-store, max-age=0"})
 
 
+def _secs_since(iso: Optional[str]) -> Optional[float]:
+    try:
+        return (_now() - datetime.fromisoformat(iso)).total_seconds() if iso else None
+    except (TypeError, ValueError):
+        return None
+
+
 @public_router.get("/c/{send_id}/{idx}/{sig}")
-async def track_click(send_id: str, idx: int, sig: str):
+async def track_click(send_id: str, idx: int, sig: str, request: Request):
     if not core.check_sig(_secret(), sig, "c", send_id, str(idx)):
         return RedirectResponse(SITE, status_code=302)
     s = await db.mk_sends.find_one({"id": send_id}, {"_id": 0})
@@ -1873,6 +1880,13 @@ async def track_click(send_id: str, idx: int, sig: str):
     links = (s or {}).get("links") or (camp or {}).get("links") or []
     if not s or idx < 0 or idx >= len(links):
         return RedirectResponse(SITE, status_code=302)
+    why = core.scanner_click(request.headers.get("user-agent", ""), _secs_since(s.get("sent_at")))
+    if why:
+        # A mail-security scanner, not a person (core.scanner_click): still sent
+        # on to the page, but not a click, not an open, never a re-confirm "yes".
+        await db.mk_sends.update_one({"id": send_id}, {"$inc": {"bot_clicks": 1}, "$push": {
+            "clicks": {"$each": [{"i": idx, "at": _iso(), "bot": why[:60]}], "$slice": -50}}})
+        return RedirectResponse(core.add_utm(links[idx], (camp or {}).get("id", "")), status_code=302)
     upd = {"$inc": {"click_count": 1}, "$push": {"clicks": {"$each": [{"i": idx, "at": _iso()}], "$slice": -50}}}
     sets = {}
     if not s.get("clicked_at"):
@@ -3198,7 +3212,7 @@ async def adm_campaign_export(cid: str, format: str = "xlsx", user: dict = Depen
     links = c.get("links") or []
     clicks = [0] * len(links)
     for x in sends:
-        for k in {y.get("i") for y in x.get("clicks") or []}:
+        for k in {y.get("i") for y in x.get("clicks") or [] if not y.get("bot")}:   # scanners don't count
             if isinstance(k, int) and 0 <= k < len(clicks):
                 clicks[k] += 1
     rates = {"Delivery rate": core.rate(stats.get("delivered", 0), stats.get("sent", 0)),
@@ -3289,6 +3303,59 @@ class UndoLapseBody(BaseModel):
 # re-confirm email. "no reply to permission email" is different: that person
 # never opted in, so undoing it would invent consent — never touched here.
 LAPSE_RECONFIRM_SOURCE = "no reply to re-confirm"
+
+
+@admin_router.post("/clicks/clean-scanners")
+async def adm_clean_scanner_clicks(body: UndoLapseBody, user: dict = Depends(require_superadmin)):
+    """Past campaign clicks made by mail-security scanners (within
+    core.SCANNER_SECS of sending) stop counting: the send keeps its first click
+    by a person if it has one, otherwise loses the click — and the "open" that
+    click implied, unless the tracking pixel loaded on its own. Campaign
+    numbers are then recounted. dry_run=True only counts. Re-confirm "yes"
+    answers are never touched here (none came from a scanner when this ran)."""
+    fixed, per_campaign = 0, {}
+    async for x in db.mk_sends.find({"clicked_at": {"$exists": True}, "sent_at": {"$exists": True}},
+                                    {"_id": 0, "id": 1, "campaign_id": 1, "contact_id": 1, "sent_at": 1, "clicked_at": 1,
+                                     "opened_at": 1, "open_count": 1, "clicks": 1}):
+        try:
+            sent = datetime.fromisoformat(x["sent_at"])
+            first = (datetime.fromisoformat(x["clicked_at"]) - sent).total_seconds()
+        except (TypeError, ValueError):
+            continue
+        if first >= core.SCANNER_SECS:
+            continue
+        later = sorted(c["at"] for c in x.get("clicks") or [] if not c.get("bot") and c.get("at")
+                       and (datetime.fromisoformat(c["at"]) - sent).total_seconds() >= core.SCANNER_SECS)
+        fixed += 1
+        per_campaign[x.get("campaign_id")] = per_campaign.get(x.get("campaign_id"), 0) + 1
+        if body.dry_run:
+            continue
+        clicks = [{**c, "bot": c.get("bot") or "opened within seconds of sending — a mail-security scanner"}
+                  if (c.get("at") and (datetime.fromisoformat(c["at"]) - sent).total_seconds() < core.SCANNER_SECS) else c
+                  for c in x.get("clicks") or []]
+        st: dict = {"clicks": clicks, "click_count": sum(1 for c in clicks if not c.get("bot"))}
+        uns: dict = {}
+        implied_open = x.get("opened_at") and not int(x.get("open_count") or 0)
+        if later:
+            st["clicked_at"] = later[0]
+            if implied_open:
+                st["opened_at"] = later[0]
+        else:
+            uns["clicked_at"] = ""
+            if implied_open:
+                uns["opened_at"] = ""
+            await db.mk_contacts.update_one({"id": x.get("contact_id"), "stats.clicked": {"$gt": 0}}, {"$inc": {"stats.clicked": -1}})
+        op = {"$set": st}
+        if uns:
+            op["$unset"] = uns
+        await db.mk_sends.update_one({"id": x["id"]}, op)
+    if not body.dry_run:
+        for cid in per_campaign:
+            if cid:
+                await refresh_campaign_stats(cid)
+        await audit_log(db, "MARKETING_SCANNER_CLICKS_CLEANED", email=user.get("email", ""), role=user.get("role", ""),
+                        meta={"sends": fixed, "campaigns": len(per_campaign)})
+    return {"dry_run": body.dry_run, "sends": fixed, "campaigns": len(per_campaign)}
 
 
 @admin_router.post("/contacts/undo-lapse")
@@ -4654,7 +4721,7 @@ async def adm_report(cid: str):
     links = c.get("links") or []
     clicks = [0] * len(links)
     async for s in db.mk_sends.find({"campaign_id": cid, "clicks.0": {"$exists": True}}, {"_id": 0, "clicks": 1}):
-        for k in {x["i"] for x in s.get("clicks") or []}:
+        for k in {x["i"] for x in s.get("clicks") or [] if not x.get("bot")}:   # scanners don't count (core.scanner_click)
             if 0 <= k < len(clicks):
                 clicks[k] += 1
     timeline: dict = {}

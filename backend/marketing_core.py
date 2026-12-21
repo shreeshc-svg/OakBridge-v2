@@ -1283,6 +1283,29 @@ def campaign_tag(campaign_id: str) -> str:
     return f"mk-{campaign_id[:8]}"
 
 
+# Mail-security scanners (Microsoft Defender Safe Links, Proofpoint, Mimecast,
+# Barracuda…) open every link in an email the moment it arrives, before any
+# person sees it. Measured on 21 Dec 2026: 75 of 324 campaign "clicks" came 3–8
+# seconds after sending, mostly to company addresses — none of them reached the
+# site's own registration tracking. Such a click must not count as a click,
+# prove an open, or (on a re-confirm email) count as a "yes".
+SCANNER_SECS = 15
+_SCANNER_UA = re.compile(
+    r"python|go-http|curl|wget|java/|okhttp|libwww|headless|\bbot\b|crawler|spider|scanner|proofpoint|mimecast|barracuda|"
+    r"symantec|trendmicro|fortinet|forcepoint|ironport|safelinks|urldefense|zscaler|sophos|apache-httpclient|axios|node-fetch", re.I)
+
+
+def scanner_click(ua: str, secs_since_sent) -> str:
+    """Why this click is a machine, or "" for a person."""
+    if secs_since_sent is not None and 0 <= secs_since_sent < SCANNER_SECS:
+        return f"opened {int(secs_since_sent)} s after sending — a mail-security scanner"
+    if not (ua or "").strip():
+        return "no browser — a mail-security scanner"
+    if _SCANNER_UA.search(ua):
+        return "automated link checker"
+    return ""
+
+
 def add_utm(url: str, campaign_id: str, channel: str = "email") -> str:
     """Add utm tags to our own site's links only (oakbridge.in)."""
     if not re.match(r"^https?://(www\.)?oakbridge\.in(/|$|\?)", url or "", re.I):

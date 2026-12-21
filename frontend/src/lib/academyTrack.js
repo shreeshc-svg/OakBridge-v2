@@ -15,7 +15,9 @@ const url = `${API}/academy/t`;
 export function trackAcademy(kind, key, signedIn = false) {
     try {
         if (typeof window === "undefined" || navigator.webdriver || isStaffBrowser()) return;
-        const body = JSON.stringify({ kind, key: String(key || "").slice(0, 80), path: window.location.pathname });
+        // utm_source=email when they came from one of our campaigns (marketing adds it to the link).
+        const utm = new URLSearchParams(window.location.search).get("utm_source") || "";
+        const body = JSON.stringify({ kind, key: String(key || "").slice(0, 80), path: window.location.pathname, utm_source: utm.slice(0, 40) });
         if (signedIn) {
             // Through the shared API client, which adds the sign-in token (nothing else reads it).
             api.post("/academy/t", body, { headers: { "Content-Type": "text/plain" } }).catch(() => {});

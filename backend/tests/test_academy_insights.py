@@ -176,6 +176,27 @@ async def main():
         check(False, "paid bookings can't be 'reminded'")
     except HTTPException as e:
         check(e.status_code == 404, "paid bookings can't be 'reminded'")
+    print("-- company addresses + removing rows --")
+    USERS["tok-emp"] = {"id": "u9", "email": "khushi.mehra@oakbridge.in", "name": "Khushi", "role": "customer"}
+    before = await db.academy_stats.find_one({"kind": "visit", "key": "page"}, {"_id": 0})
+    await T({"kind": "visit", "key": "page"}, token="tok-emp")
+    after = await db.academy_stats.find_one({"kind": "visit", "key": "page"}, {"_id": 0})
+    check(after["n"] == before["n"] and await db.academy_leads.count_documents({"user_id": "u9"}) == 0, "@oakbridge.in visitors: not counted, no lead")
+    await db.workshop_bookings.insert_one({"id": "b9", "number": "OAK-WS-9", "workshop_id": "w1", "status": "expired", "seats": 1, "total": 5200,
+                                           "billing": {"email": "khushi.mehra@oakbridge.in", "name": "khushi"}, "created_at": now.isoformat()})
+    await db.workshop_bookings.insert_one({"id": "b10", "number": "OAK-WS-10", "workshop_id": "w1", "status": "paid", "seats": 1, "total": 5200,
+                                           "billing": {"email": "test@oakbridge.in", "name": "t"}, "created_at": now.isoformat(), "paid_at": now.isoformat()})
+    s2 = await ai.summary(days=30)
+    check("khushi.mehra@oakbridge.in" not in {x["email"] for x in s2["unfinished"]} and s2["totals"]["paid"] == 1, "company bookings left out of leads and the paid count")
+    await ai.hide("b2", user=SA)
+    check("vik@x.in" not in {x["email"] for x in (await ai.summary(days=30))["unfinished"]} and await db.workshop_bookings.count_documents({"id": "b2"}) == 1,
+          "Remove hides a row from Insights (booking record kept)")
+    try:
+        await ai.hide("b4", user=SA)
+        check(False, "a paid booking can't be 'removed'")
+    except HTTPException as e:
+        check(e.status_code == 404, "a paid booking can't be 'removed'")
+
     print("-- withdrawing consent (Privacy Notice §2.13) --")
     await db.users.insert_one({"id": "u1", "email": "asha@x.in"})
     await ai.forget("u1", user=SA)

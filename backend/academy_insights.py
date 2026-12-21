@@ -69,10 +69,13 @@ async def track(request: Request):
     except Exception:  # noqa: BLE001 — a bad token just means anonymous
         user = None
     import rbac
-    if user and user.get("role") in rbac.ADMIN_ROLES:
-        return Response(status_code=204)   # staff: never counted (same rule as the visit counters)
+    if user and (user.get("role") in rbac.ADMIN_ROLES or core.is_internal(user.get("email"))):
+        return Response(status_code=204)   # staff / company addresses: never counted
     day = _day()
     await db.academy_stats.update_one({"day": day, "kind": kind, "key": key}, {"$inc": {"n": 1}}, upsert=True)
+    if kind == "visit" and str(d.get("utm_source") or "") == "email":
+        # Arrived from one of our emails (the click redirect adds utm_source=email).
+        await db.academy_stats.update_one({"day": day, "kind": "from_email", "key": key}, {"$inc": {"n": 1}}, upsert=True)
     if user and user.get("id") and not user.get("academy_optout"):   # withdrew consent (Forget): anonymous counts only
         now = _now().isoformat()
         cur = await db.academy_leads.find_one({"user_id": user["id"]}, {"_id": 0, "furthest": 1}) or {}
@@ -103,7 +106,7 @@ async def summary(days: int = 30):
     days = max(1, min(int(days or 30), 365))
     since_day = _day(_now() - timedelta(days=days - 1))
     since_iso = (_now() - timedelta(days=days)).isoformat()
-    daily, clicks, steps = {}, {}, {}
+    daily, clicks, steps, from_email = {}, {}, {}, 0
     async for r in db.academy_stats.find({"day": {"$gte": since_day}}, {"_id": 0}):
         if r["kind"] == "visit":
             daily.setdefault(r["day"], {"day": r["day"], "visits": 0, "register": 0})
@@ -113,8 +116,25 @@ async def summary(days: int = 30):
             steps[r["key"]] = steps.get(r["key"], 0) + r["n"]
         elif r["kind"] == "click":
             clicks[r["key"]] = clicks.get(r["key"], 0) + r["n"]
-    paid = await db.workshop_bookings.count_documents({"status": "paid", "paid_at": {"$gte": since_iso}})
-    leads = await db.academy_leads.find({"last_seen": {"$gte": since_iso}}, {"_id": 0}).sort("last_seen", -1).to_list(2000)
+        elif r["kind"] == "from_email":
+            from_email += r["n"]
+    # People who clicked an Academy link in one of our email campaigns. Clicks
+    # by mail-security scanners never set clicked_at (marketing.track_click),
+    # so this is people. Their visit is counted above only if the page then
+    # loaded in a browser that runs our tracking (most do; some corporate
+    # browsers block it) — so this number can be higher than "Opened registration".
+    camp_ids = [c["id"] async for c in db.mk_campaigns.find({"links": {"$regex": r"oakbridge\.in/academy"}}, {"_id": 0, "id": 1})]
+    email_clicks = await db.mk_sends.count_documents({"campaign_id": {"$in": camp_ids}, "clicked_at": {"$gte": since_iso}}) if camp_ids else 0
+    scanner_clicks = 0
+    if camp_ids:
+        async for x in db.mk_sends.find({"campaign_id": {"$in": camp_ids}, "bot_clicks": {"$gt": 0}, "sent_at": {"$gte": since_iso}},
+                                        {"_id": 0, "clicked_at": 1}):
+            scanner_clicks += 0 if x.get("clicked_at") else 1
+    paid = 0
+    async for b in db.workshop_bookings.find({"status": "paid", "paid_at": {"$gte": since_iso}}, {"_id": 0, "billing": 1}):
+        paid += 0 if core.is_internal((b.get("billing") or {}).get("email")) else 1
+    leads = [x for x in await db.academy_leads.find({"last_seen": {"$gte": since_iso}}, {"_id": 0}).sort("last_seen", -1).to_list(2000)
+             if not core.is_internal(x.get("email"))]
     # Unfinished registrations: the person typed their email, then didn't pay (and hasn't paid since).
     paid_emails = {(b.get("billing") or {}).get("email", "").lower()
                    async for b in db.workshop_bookings.find({"status": "paid"}, {"_id": 0, "billing": 1})}
@@ -122,7 +142,8 @@ async def summary(days: int = 30):
     async for b in db.workshop_bookings.find({"status": {"$in": ["pending", "expired", "failed"]}, "created_at": {"$gte": since_iso}},
                                              {"_id": 0}).sort("created_at", -1):
         em = ((b.get("billing") or {}).get("email") or "").lower()
-        if not em or em in paid_emails or any(u["email"].lower() == em for u in unfinished):
+        if (not em or em in paid_emails or b.get("insight_hidden") or core.is_internal(em)
+                or any(u["email"].lower() == em for u in unfinished)):
             continue
         unfinished.append({"booking_id": b["id"], "number": b["number"], "email": em, "name": (b.get("billing") or {}).get("name", ""),
                            "seats": b.get("seats"), "total": b.get("total"), "at": b.get("created_at"), "reminded_at": b.get("reminded_at")})
@@ -145,6 +166,7 @@ async def summary(days: int = 30):
         x["can_market"] = core.can_market(c)
     return {"days": days,
             "totals": {"visits": steps.get("page", 0), "register_opened": steps.get("register", 0), "paid": paid,
+                       "email_clicks": email_clicks, "from_email": from_email, "scanner_only": scanner_clicks,
                        "leads": len(leads), "leads_with_consent": sum(1 for x in leads if x["can_market"])},
             "daily": [daily[k] for k in sorted(daily)],
             "clicks": [{"key": k, "n": v} for k, v in sorted(clicks.items(), key=lambda kv: -kv[1])[:30]],
@@ -177,6 +199,18 @@ async def to_list(body: ToListIn, user: dict = Depends(require_admin)):
     await audit_log(db, "ACADEMY_LEADS_TO_LIST", email=user.get("email", ""), role=user.get("role", ""),
                     meta={"list": name, "added": len(ok), "left_out_no_consent": len(emails) - len(ok)})
     return {"list_id": lid, "name": name, "added": len(ok), "left_out": len(emails) - len(ok)}
+
+
+@admin_router.post("/hide/{booking_id}")
+async def hide(booking_id: str, user: dict = Depends(require_admin)):
+    """Take an unfinished registration off the Insights list (a test, a duplicate,
+    someone who booked another way). The booking record itself is kept."""
+    r = await db.workshop_bookings.update_one({"id": booking_id, "status": {"$in": ["pending", "expired", "failed"]}},
+                                              {"$set": {"insight_hidden": True, "insight_hidden_by": user.get("email", ""), "insight_hidden_at": _now().isoformat()}})
+    if not getattr(r, "matched_count", 0) and not getattr(r, "modified_count", 0):
+        raise HTTPException(status_code=404, detail="Unfinished registration not found.")
+    await audit_log(db, "ACADEMY_UNFINISHED_HIDDEN", email=user.get("email", ""), role=user.get("role", ""), meta={"booking_id": booking_id})
+    return {"ok": True}
 
 
 @admin_router.post("/forget/{user_id}")

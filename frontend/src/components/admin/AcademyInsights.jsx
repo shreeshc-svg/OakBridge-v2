@@ -46,6 +46,10 @@ export default function AcademyInsights() {
         if (!window.confirm(`${x.email} asked us to stop? This deletes their Academy activity record and stops recording it for their account (Privacy Notice §2.13). It can't be undone.`)) return;
         try { await api.post(`/admin/academy-insights/forget/${x.user_id}`); toast.success("Forgotten — nothing more is recorded for this account."); load(); } catch (e) { toast.error(formatApiError(e)); }
     };
+    const hide = async (u) => {
+        if (!window.confirm(`Remove ${u.email} (${u.number}) from this list? Use it for tests or duplicates. The booking record itself is kept.`)) return;
+        try { await api.post(`/admin/academy-insights/hide/${u.booking_id}`); toast.success("Removed from Insights."); load(); } catch (e) { toast.error(formatApiError(e)); }
+    };
     const remind = async (u) => {
         if (!window.confirm(`Send one "complete your registration" email to ${u.email}? This can only be sent once.`)) return;
         try { await api.post(`/admin/academy-insights/remind/${u.booking_id}`); toast.success("Reminder sent."); load(); } catch (e) { toast.error(formatApiError(e)); }
@@ -58,15 +62,23 @@ export default function AcademyInsights() {
                     {[7, 30, 90, 365].map((n) => <option key={n} value={n}>Last {n} days</option>)}
                 </select>
                 <button type="button" className={BTN} onClick={load}><RefreshCw className="w-4 h-4" /> Refresh</button>
-                <span className="text-xs text-[#6B7280] ml-auto">Staff and the office network are never counted. Visits count once per browser session.</span>
+                <span className="text-xs text-[#6B7280] ml-auto">Staff, the office network and @oakbridge.in addresses are never counted. Visits count once per browser session.</span>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-                {[["Visits", d.totals.visits], ["Opened registration", d.totals.register_opened], ["Paid bookings", d.totals.paid],
+            <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+                {[["Clicked in our emails", d.totals.email_clicks ?? 0], ["Visits to the Academy page", d.totals.visits],
+                    ["Opened registration", d.totals.register_opened], ["Paid bookings", d.totals.paid],
                     ["Signed-in leads", d.totals.leads], ["Leads with marketing consent", d.totals.leads_with_consent]].map(([k, v]) => (
                     <div key={k} className="border border-[#E5E7EB] bg-white px-4 py-3"><div className="text-[11px] uppercase tracking-wider text-[#6B7280]">{k}</div><div className="text-2xl font-semibold text-[#002B5C]">{v}</div></div>
                 ))}
             </div>
+            <p className="text-xs text-[#6B7280] -mt-2" data-testid="academy-insights-note">
+                “Clicked in our emails” = people who clicked an Academy link in a campaign (mail-security scanners that open every link on arrival are left out
+                {d.totals.scanner_only ? ` — ${d.totals.scanner_only} such scanner-only click${d.totals.scanner_only === 1 ? "" : "s"} this period` : ""}).
+                A link straight to registration counts under “Opened registration”, not “Visits to the Academy page”
+                {d.totals.from_email ? `; ${d.totals.from_email} of the visits and registrations came from email` : ""}.
+                Some company browsers block page tracking, so registrations can be lower than email clicks.
+            </p>
 
             <div className="grid lg:grid-cols-2 gap-4">
                 <div className="border border-[#E5E7EB] bg-white p-4">
@@ -88,11 +100,15 @@ export default function AcademyInsights() {
                     <div className="mt-3 space-y-2">
                         {d.funnel.map((f, i) => (
                             <div key={f.label} className="text-sm">
-                                <div className="flex justify-between"><span>{f.label}</span><span className="font-semibold">{f.n}{i > 0 && d.funnel[0].n ? <span className="text-xs text-[#6B7280] font-normal"> · {Math.round((f.n / d.funnel[0].n) * 100)}%</span> : null}</span></div>
+                                <div className="flex justify-between"><span>{f.label}</span><span className="font-semibold">{f.n}{/* % of the step above, as the note under the funnel says (it used to divide by the
+                                    first row). Not shown when the step above is 0 or smaller — people can open
+                                    registration straight from an email link without visiting the Academy page. */}
+                                    {i > 0 && d.funnel[i - 1].n && f.n <= d.funnel[i - 1].n ? <span className="text-xs text-[#6B7280] font-normal"> · {Math.round((f.n / d.funnel[i - 1].n) * 100)}%</span> : null}</span></div>
                                 <div className="h-2 bg-[#F3F4F6]"><div className="h-2 bg-[#2A2163]" style={{ width: `${(f.n / maxF) * 100}%` }} /></div>
                             </div>
                         ))}
                     </div>
+                    <p className="text-xs text-[#6B7280] mt-2">% = of the step above.</p>
                 </div>
             </div>
 
@@ -149,8 +165,9 @@ export default function AcademyInsights() {
                                         <td className="p-2">{u.name || "—"}<div className="text-xs text-[#6B7280]">{u.email} · {u.number}</div></td>
                                         <td className="p-2">{u.seats}</td><td className="p-2">{formatINR(u.total || 0)}</td><td className="p-2 text-xs">{when(u.at)}</td>
                                         <td className="p-2"><Consent c={u.consent} /></td>
-                                        <td className="p-2 text-right">{u.reminded_at ? <span className="text-xs text-[#6B7280]">Reminded {when(u.reminded_at)}</span>
-                                            : <button type="button" className={BTN} disabled={!u.can_market} title={u.can_market ? "" : "No marketing consent — can't be emailed"} onClick={() => remind(u)}>Send reminder</button>}</td>
+                                        <td className="p-2 text-right whitespace-nowrap">{u.reminded_at ? <span className="text-xs text-[#6B7280]">Reminded {when(u.reminded_at)}</span>
+                                            : <button type="button" className={BTN} disabled={!u.can_market} title={u.can_market ? "" : "No marketing consent — can't be emailed"} onClick={() => remind(u)}>Send reminder</button>}
+                                            <button type="button" className="ml-3 text-xs text-[#CC0033] underline" onClick={() => hide(u)} title="Test or duplicate — take it off this list (the booking is kept)">Remove</button></td>
                                     </tr>
                                 ))}
                             </tbody>

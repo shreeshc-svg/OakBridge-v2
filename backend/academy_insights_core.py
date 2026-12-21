@@ -16,6 +16,13 @@ import re
 from typing import Optional
 
 KINDS = ("visit", "click", "step")
+# Company addresses are never leads or counted (employees testing the page) — Dec 2026.
+INTERNAL_DOMAINS = ("oakbridge.in",)
+
+
+def is_internal(email) -> bool:
+    e = str(email or "").strip().lower()
+    return any(e.endswith("@" + d) or e.endswith("." + d) for d in INTERNAL_DOMAINS)
 # How far into registration someone got, in order. "paid" comes from bookings, not the browser.
 STEPS = ("page", "register", "books", "review", "pay")
 STEP_RANK = {s: i for i, s in enumerate(STEPS)}
