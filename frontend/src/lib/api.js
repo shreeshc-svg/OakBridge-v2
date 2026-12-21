@@ -955,6 +955,8 @@ export const mkImportEstimate = ({ file, emails, autofix = true }) => {
 };
 export const mkImports = (status = "pending") => api.get("/admin/marketing/imports", { params: { status } }).then((r) => r.data);
 export const mkImportApprove = (id) => api.post(`/admin/marketing/imports/${id}/approve`, null, { timeout: 300000 }).then((r) => r.data);
+// Addresses older imports dropped from shared cells: dry run = review list; false = stage for a second person's approval.
+export const mkRecoverShared = (dryRun = true) => api.post("/admin/marketing/imports/recover-shared-cells", { dry_run: dryRun }, { timeout: 300000 }).then((r) => r.data);
 export const mkImportReject = (id, note = "") => api.post(`/admin/marketing/imports/${id}/reject`, { note }).then((r) => r.data);
 export const mkReverify = (listId) => api.post("/admin/marketing/reverify", null, { params: listId ? { list_id: listId } : {}, timeout: 300000 }).then((r) => r.data);
 export const mkSync = () => api.post("/admin/marketing/sync", null, { timeout: 300000 }).then((r) => r.data);

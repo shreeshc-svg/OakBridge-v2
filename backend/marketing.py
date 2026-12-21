@@ -2342,7 +2342,9 @@ class VerifyBody(BaseModel):
 @admin_router.post("/verify")
 async def adm_verify(body: VerifyBody):
     """Check up to 200 typed / pasted addresses without saving anything."""
-    rows = await verify_emails([e for e in body.emails if str(e).strip()][:200], autofix=body.autofix,
+    # "a@x.com b@y.com" on one line: each address checked on its own.
+    emails = [p for e in body.emails if str(e).strip() for p in core.split_cell(e)]
+    rows = await verify_emails(emails[:200], autofix=body.autofix,
                                ses="live" if body.ses else "cache")
     return {"results": rows, "counts": _count(rows)}
 
@@ -2353,6 +2355,24 @@ def _count(rows: list) -> dict:
         c[r["status"]] = c.get(r["status"], 0) + 1
     c["fixed"] = sum(1 for r in rows if r.get("fixed_from"))
     return c
+
+
+def _split_shared_cells(rows: list, ecol: str) -> tuple:
+    """Rows whose email cell holds several addresses -> one row per address,
+    each a copy of the original (same name, phone and custom fields; the list
+    and consent come from the import itself, so they are the same too).
+    Returns (rows, how many extra rows that made). Before 21 Dec 2026 only the
+    first address was kept and the rest were named in a note (82 addresses
+    across 7 imports — see adm_recover_shared_cells)."""
+    out, extra = [], 0
+    for r in rows:
+        parts = core.split_cell(r.get(ecol, ""))
+        if len(parts) == 1:
+            out.append(r)
+            continue
+        extra += len(parts) - 1
+        out.extend({**r, ecol: p} for p in parts)
+    return out, extra
 
 
 def _read_table(data: bytes, filename: str) -> list[dict]:
@@ -2459,6 +2479,9 @@ async def adm_import(
     ecol = _pick(cols, "email", "e-mail", "email address", "mail")
     if not ecol:
         raise HTTPException(status_code=400, detail=f"No email column found (columns: {', '.join(cols[:12])})")
+    rows, split_extra = _split_shared_cells(rows, ecol)
+    if len(rows) > 50000:
+        raise HTTPException(status_code=400, detail="50,000 addresses at a time, please split the file")
     ncol = _pick(cols, "name", "full name", "first name")
     pcol = _pick(cols, "phone", "mobile", "whatsapp", "contact")
     # Every other column is kept as a custom field of the list this import
@@ -2497,6 +2520,7 @@ async def adm_import(
     counts = _count(results)
     counts["duplicates_in_file"] = dups
     counts["blank_rows"] = blank_rows
+    counts["split_from_shared_cells"] = split_extra
     saved = 0
     skipped: dict = {}
     lid = None
@@ -2621,14 +2645,14 @@ async def adm_import_estimate(file: Optional[UploadFile] = File(None), emails: s
             ecol = _pick(list(rows[0].keys()), "email", "e-mail", "email address", "mail")
             if not ecol:
                 raise HTTPException(status_code=400, detail="No email column found")
-            raw = [r.get(ecol, "") for r in rows[:50000]]
+            raw = [r.get(ecol, "") for r in _split_shared_cells(rows, ecol)[0][:50000]]
     else:
-        raw = [x.strip() for x in re.split(r"[\n,;]+", emails or "") if x.strip()][:5000]
+        raw = [p for x in re.split(r"[\n,;]+", emails or "") if x.strip() for p in core.split_cell(x.strip())][:5000]
     return await _estimate_checks(raw, autofix)
 
 
 def _import_view(d: dict) -> dict:
-    return {k: d.get(k) for k in ("id", "status", "at", "by", "file", "list_name", "audience", "consent_whatsapp", "fields",
+    return {k: d.get(k) for k in ("id", "kind", "status", "at", "by", "file", "list_name", "audience", "consent_whatsapp", "fields",
                                   "consent_source", "counts", "would_save", "skipped", "ses_after", "readd_erased",
                                   "approved_by", "approved_at", "rejected_by", "rejected_at", "reject_note", "saved", "list_id")}
 
@@ -2679,6 +2703,8 @@ async def adm_import_approve(iid: str, user: dict = Depends(require_admin)):
     claim = await db.mk_imports.update_one({"id": iid, "status": "pending"}, {"$set": {"status": "approving"}})
     if claim.modified_count != 1:
         raise HTTPException(status_code=409, detail="Someone else is deciding this import right now.")
+    if d.get("kind") == "recover":
+        return await _approve_recovery(d, iid, user)
     lid = str(uuid.uuid4())
     await db.mk_lists.insert_one({"id": lid, "name": d["list_name"], "kind": "static", "created_at": _iso(),
                                   "created_by": d.get("by", ""), "approved_by": user.get("email", ""),
@@ -2746,6 +2772,159 @@ async def adm_import_reject(iid: str, body: ImportDecision, user: dict = Depends
     await audit_log(db, "MARKETING_IMPORT_REJECTED", email=user.get("email", ""), role=user.get("role", ""),
                     meta={"import": iid, "note": (body.note or "")[:300]})
     return {"ok": True}
+
+
+# ---- recovering addresses that shared a cell (21 Dec 2026) ----
+# Until 21 Dec 2026 a cell with several addresses ("a@x.com, b@y.com") kept
+# only the first; the rest were named in a note on that contact's reasons
+# (core.SHARED_CELL_MARK). The importer now splits such cells
+# (_split_shared_cells). This brings the dropped ones back the same way any
+# import comes in: verified, STAGED, and saved only when someone other than
+# the person who staged it approves (adm_import_approve -> _approve_recovery).
+# Each goes into the lists the first address of its cell is in, with that
+# contact's consent — subscribed only if the first address is subscribed;
+# "permission email first" if it is waiting for one; otherwise no consent.
+# Nothing is emailed by staging or approving.
+
+class RecoverBody(BaseModel):
+    dry_run: bool = True
+
+
+RECOVER_LIST_NAME = "Recovered: addresses that shared a cell"
+
+
+async def _recovery_plan() -> dict:
+    """What a recovery would stage: one entry per dropped address, with the
+    contact whose cell it shared. Addresses already a contact and already in
+    all those lists are left out, so running it again after approval finds
+    nothing new."""
+    pick = {"_id": 0, "id": 1, "email": 1, "email_norm": 1, "name": 1, "phone": 1, "lists": 1, "email_consent": 1,
+            "wa_consent": 1, "permission_pending": 1, "permission_list": 1, "reasons": 1}
+    found, cut, seen = [], [], set()
+    async for c in db.mk_contacts.find({"reasons": {"$regex": re.escape(core.SHARED_CELL_MARK)}}, pick):
+        good, bad = core.recover_shared_cell(c.get("reasons"))
+        cut += [{"address": b, "cell_of": c.get("email", "")} for b in bad]
+        for g in good:
+            n = core.normalise_email(core.check_syntax(g)["email"])
+            if n and n not in seen and n != c.get("email_norm"):
+                seen.add(n)
+                found.append((g, n, c))
+    ids = sorted({lid for _, _, c in found for lid in c.get("lists") or []})
+    names = {x["id"]: x.get("name", "") for x in await db.mk_lists.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(ids) + 1)} if ids else {}
+    have = {x["email_norm"]: set(x.get("lists") or []) for x in await db.mk_contacts.find(
+        {"email_norm": {"$in": [n for _, n, _ in found]}}, {"_id": 0, "email_norm": 1, "lists": 1}).to_list(len(found) + 1)} if found else {}
+    plan, already = [], 0
+    for g, n, c in found:
+        lists = [lid for lid in c.get("lists") or [] if lid in names]
+        if n in have and set(lists) <= have[n]:
+            already += 1
+            continue
+        consent = (c.get("email_consent") or {}).get("status")
+        plan.append({"email": g, "name": str(c.get("name") or "")[:120], "phone": str(c.get("phone") or "")[:40],
+                     "lists": lists, "list_names": [names[x] for x in lists],
+                     "sibling_id": c["id"], "sibling_email": c.get("email", ""),
+                     "consent": "subscribed" if consent == "subscribed" else None,
+                     "perm_list": (c.get("permission_list") or (lists[0] if lists else None))
+                     if consent != "subscribed" and c.get("permission_pending") else None,
+                     "wa": (c.get("wa_consent") or {}).get("status") == "subscribed"})
+    return {"plan": plan, "cut_off": cut, "already": already}
+
+
+@admin_router.post("/imports/recover-shared-cells")
+async def adm_recover_shared_cells(body: RecoverBody, user: dict = Depends(require_admin)):
+    """dry_run=True: the list for a person to review (nothing saved, no paid
+    checks). dry_run=False: verify with cached verdicts only and STAGE it for
+    a second person's approval, like any import."""
+    if await db.mk_imports.find_one({"kind": "recover", "status": {"$in": ["pending", "approving"]}}, {"_id": 1}):
+        raise HTTPException(status_code=409, detail="A recovery is already waiting for approval — approve or reject it first (Verify & import).")
+    p = await _recovery_plan()
+    plan = p["plan"]
+    results = await verify_emails([x["email"] for x in plan], autofix=True, ses="cache", names=[x["name"] for x in plan]) if plan else []
+    counts = _count(results)
+    rows = [{"email": v["email"] or x["email"], "cell_of": x["sibling_email"], "lists": x["list_names"], "status": v["status"],
+             "consent": x["consent"] or ("permission email first" if x["perm_list"] else "none"), "why": (v.get("reasons") or [])[:3]}
+            for x, v in zip(plan, results)]
+    out = {"dry_run": body.dry_run, "counts": counts, "rows": rows, "cut_off": p["cut_off"], "already": p["already"],
+           "pending_id": None, "would_save": 0, "skipped": {}}
+    if body.dry_run or not plan:
+        return out
+    wanted = core.selected_statuses(None)
+    skipped: dict = {}
+    pending_id = str(uuid.uuid4())
+    staged = []
+    for x, v in zip(plan, results):
+        why = ("invalid address" if v["status"] == "invalid" else "bounced / unsubscribed / erased before" if v["status"] == "suppressed"
+               else f"{v['status']} — not ticked" if v["status"] not in wanted else "")
+        if why:
+            skipped[why] = skipped.get(why, 0) + 1
+            continue
+        staged.append({"import_id": pending_id, "i": len(staged), "email": v["email"], "name": x["name"], "phone": x["phone"], "fields": {},
+                       "lists": x["lists"], "sibling_id": x["sibling_id"], "sibling_email": x["sibling_email"],
+                       "consent": x["consent"], "perm_list": x["perm_list"], "wa": x["wa"],
+                       "v": {k: v.get(k) for k in ("status", "reasons", "email_norm", "ses_checked", "risk_kind",
+                                                   "ses_overall", "score", "flags", "role")}})
+    if not staged:
+        return {**out, "skipped": skipped}
+    await db.mk_import_rows.insert_many(staged)
+    await db.mk_imports.insert_one({
+        "id": pending_id, "kind": "recover", "status": "pending", "at": _iso(), "by": user.get("email", ""), "by_role": user.get("role", ""),
+        "file": "notes left by earlier imports", "list_name": RECOVER_LIST_NAME, "audience": "recover", "consent_whatsapp": False,
+        "fields": [], "consent_source": "same as the address each one shared a cell with", "readd_erased": False,
+        "counts": counts, "would_save": len(staged), "skipped": skipped,
+        "ses_after": sum(1 for x in staged if not x["v"].get("ses_checked") and x["v"]["status"] in ("valid", "risky"))})
+    await raise_alert("import", f"Recovery of {len(staged)} addresses that shared a cell with an imported contact is waiting for approval. "
+                      f"Staged by {user.get('email', '')}. Marketing → Verify & import.", key=f"import:{pending_id}")
+    await audit_log(db, "MARKETING_IMPORT_STAGED", email=user.get("email", ""), role=user.get("role", ""),
+                    meta={"import": pending_id, "kind": "recover", "would_save": len(staged), "counts": counts,
+                          "skipped": skipped, "cut_off": len(p["cut_off"])})
+    return {**out, "pending_id": pending_id, "would_save": len(staged), "skipped": skipped}
+
+
+async def _approve_recovery(d: dict, iid: str, user: dict) -> dict:
+    """adm_import_approve for a recovery: no new list — each address joins
+    the (still existing) lists of the contact it shared a cell with, with that
+    contact's consent, and that contact's {{fields}} in each list."""
+    saved, pending_perm, subscribed = 0, 0, 0
+    skipped = dict(d.get("skipped") or {})
+    async for r in db.mk_import_rows.find({"import_id": iid}, {"_id": 0}).sort("i", 1):
+        v = r["v"]
+        want_l = list(r.get("lists") or [])
+        # Lists deleted since staging are left out.
+        live = {x["id"] for x in await db.mk_lists.find({"id": {"$in": want_l}}, {"_id": 0, "id": 1}).to_list(len(want_l) + 1)} if want_l else set()
+        lists = [x for x in want_l if x in live]
+        src = f"import: shared a cell with {r.get('sibling_email', '')} — same consent (approved by {user.get('email', '')})"[:120]
+        doc = await upsert_contact(r["email"], name=r.get("name", ""), phone=r.get("phone", ""), source=src, lists=lists,
+                                   status=v["status"], reasons=v.get("reasons") or [],
+                                   proven=v["status"] == "verified" or None, ses_checked=v.get("ses_checked") or None,
+                                   extra={"risk_kind": v.get("risk_kind", ""), "ses_overall": v.get("ses_overall", ""),
+                                          "score": v.get("score"), "flags": v.get("flags") or [], "role": bool(v.get("role"))},
+                                   email_consent="subscribed" if r.get("consent") == "subscribed" else None,
+                                   wa_consent="subscribed" if r.get("wa") else None, by=user.get("email", ""))
+        if not doc:
+            skipped["erased at a privacy request"] = skipped.get("erased at a privacy request", 0) + 1
+            continue
+        saved += 1
+        subscribed += r.get("consent") == "subscribed"
+        if lists and r.get("sibling_id"):
+            async for f in db.mk_list_fields.find({"contact_id": r["sibling_id"], "list_id": {"$in": lists}}, {"_id": 0}):
+                await db.mk_list_fields.update_one({"list_id": f["list_id"], "contact_id": doc["id"]},
+                                                   {"$set": {"fields": f.get("fields") or {}, "at": _iso()}}, upsert=True)
+        if r.get("perm_list"):
+            pr = await db.mk_contacts.update_one(
+                {"id": doc["id"], "email_consent.status": {"$nin": ["subscribed", "unsubscribed", "complained", "lapsed"]}},
+                {"$set": {"permission_pending": True, "permission_list": r["perm_list"], "permission_since": _iso()}})
+            pending_perm += pr.modified_count
+    await db.mk_import_rows.delete_many({"import_id": iid})
+    await db.mk_imports.update_one({"id": iid}, {"$set": {
+        "status": "approved", "approved_by": user.get("email", ""), "approved_at": _iso(), "list_id": None,
+        "saved": saved, "skipped": skipped, "permission_pending": pending_perm}})
+    await db.mk_alerts.update_many({"key": f"import:{iid}", "resolved": False},
+                                   {"$set": {"resolved": True, "resolved_at": _iso(), "resolved_by": user.get("email", "")}})
+    await audit_log(db, "MARKETING_IMPORT", email=user.get("email", ""), role=user.get("role", ""),
+                    meta={"import": iid, "kind": "recover", "uploaded_by": d.get("by"), "saved": saved,
+                          "subscribed": subscribed, "permission_pending": pending_perm, "skipped": skipped})
+    kick_validation()
+    return {"ok": True, "saved": saved, "list_id": None, "skipped": skipped, "permission_pending": pending_perm}
 
 
 @admin_router.post("/alerts/{aid}/dismiss")
@@ -3574,9 +3753,11 @@ async def adm_rename_import(iid: str, body: ListRenameBody, user: dict = Depends
     """Rename an import (the name its list gets). Pending: the list will be
     created with the new name on approval. Approved: its list is renamed too."""
     name = _clean_list_name(body.name)
-    d = await db.mk_imports.find_one({"id": iid}, {"_id": 0, "list_name": 1, "list_id": 1, "status": 1})
+    d = await db.mk_imports.find_one({"id": iid}, {"_id": 0, "list_name": 1, "list_id": 1, "status": 1, "kind": 1})
     if not d:
         raise HTTPException(status_code=404, detail="Import not found")
+    if d.get("kind") == "recover":
+        raise HTTPException(status_code=400, detail="A recovery adds people to their existing lists — it has no list of its own to rename.")
     if d.get("status") == "approving":
         raise HTTPException(status_code=409, detail="This import is being approved right now — rename its list afterwards.")
     if d.get("list_id"):

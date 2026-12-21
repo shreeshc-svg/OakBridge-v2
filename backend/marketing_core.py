@@ -185,6 +185,68 @@ _LOOKALIKES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201
                              "\uff20": "@", "\uff0e": ".", "\u3002": "."})
 
 
+_CELL_SEP = re.compile(r"[\s,;/|]+")
+# Stripped from each address found in a shared cell: separators, and the
+# brackets/quotes of "Name <a@b.com>" / "(a@b.com)". A live note (Dec 2026)
+# had "(casumitkansal@gmail.com" because "(" was not stripped.
+_PART_STRIP = ".,;:<>()[]{}\"'`"
+# The note clean_raw() leaves when it keeps the first of several addresses.
+# Imports before 21 Dec 2026 dropped the rest; recover_shared_cell() reads
+# them back out of this note (see marketing.adm_recover_shared_cells).
+SHARED_CELL_MARK = "addresses in one cell — kept the first; also there: "
+SHARED_CELL_NOTE_MAX = 80
+
+
+def split_cell(raw) -> list:
+    """One spreadsheet cell -> the addresses in it, in order, duplicates
+    removed. A cell with one address (or anything that does not split
+    cleanly into addresses with exactly one "@" each) comes back unchanged as
+    [raw], so clean_raw / check_syntax judge it exactly as before.
+
+    Since 21 Dec 2026 the importer turns every extra address into its own row
+    (same name, phone, custom fields, list and consent as the cell's row) and
+    each one is verified on its own; until then only the first was kept."""
+    s = str(raw if raw is not None else "")
+    t = _INVISIBLE.sub("", s).translate(_LOOKALIKES)
+    if t.count("@") < 2:
+        return [s]
+    parts = [p.strip(_PART_STRIP) for p in _CELL_SEP.split(t) if "@" in p]
+    if len(parts) < 2 or not all(p.count("@") == 1 and p.split("@")[0] and "." in p.split("@")[1] for p in parts):
+        return [s]
+    out, seen = [], set()
+    for p in parts:
+        if p.lower() not in seen:
+            seen.add(p.lower())
+            out.append(p)
+    return out
+
+
+def recover_shared_cell(reasons) -> tuple:
+    """The addresses an old import dropped, read back from its note in a
+    contact's reasons -> (addresses, cut_off). The note was cut at
+    SHARED_CELL_NOTE_MAX characters, so when it is that long its last address
+    may be incomplete ("abc@gmail.co" for ".com") — a wrong but well-formed
+    address must never be imported, so it is returned in cut_off for a person
+    to check instead."""
+    for r in reasons or []:
+        r = str(r)
+        i = r.find(SHARED_CELL_MARK)
+        if i < 0:
+            continue
+        tail = r[i + len(SHARED_CELL_MARK):]
+        # verify_emails joins several fixes with "; " after "fixed: ".
+        tail = tail.split("; ")[0]
+        parts = [p.strip(_PART_STRIP) for p in tail.split(", ")]
+        parts = [p for p in parts if p]
+        cut = []
+        if len(tail) >= SHARED_CELL_NOTE_MAX and parts:
+            cut.append(parts.pop())
+        good = [p for p in parts if p.count("@") == 1 and check_syntax(p)["ok"]]
+        cut += [p for p in parts if p not in good]
+        return good, cut
+    return [], []
+
+
 def clean_raw(raw) -> tuple:
     """Repair what spreadsheets do to addresses (Oct 2026: a live import had 11
     addresses split by a space, e.g. "gmail.co m", "jindalgroup. com").
@@ -215,7 +277,7 @@ def clean_raw(raw) -> tuple:
         t = t2
         notes.append("[at] / [dot] written out")
     if t.count("@") > 1:
-        parts = [p.strip(".,;:") for p in re.split(r"[\s,;/|]+", t) if "@" in p]
+        parts = [p.strip(_PART_STRIP) for p in _CELL_SEP.split(t) if "@" in p]
         if len(parts) > 1 and all(p.count("@") == 1 for p in parts):
             notes.append(f"{len(parts)} addresses in one cell — kept the first; also there: {', '.join(parts[1:])[:80]}")
             t = parts[0]

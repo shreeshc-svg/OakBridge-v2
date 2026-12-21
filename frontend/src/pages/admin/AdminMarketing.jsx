@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, Mail, MessageCircle, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import {
-    mkDashboard, mkHealth, mkProviders, mkSettings, mkSaveSettings, mkVerify, mkImport, mkImportEstimate, mkImports, mkImportApprove, mkImportReject, mkReverify, mkSync, mkContacts, mkPatchContact,
+    mkDashboard, mkHealth, mkProviders, mkSettings, mkSaveSettings, mkVerify, mkImport, mkImportEstimate, mkImports, mkImportApprove, mkImportReject, mkRecoverShared, mkReverify, mkSync, mkContacts, mkPatchContact,
     mkDeleteContact, mkLists, mkCreateList, mkCampaigns, mkNewCampaign, mkCampaign, mkSaveCampaign, mkDuplicate,
     mkAiGrowth, mkAiCampaign, mkAiDeliverability, mkListMembers, mkListAddMember, mkListRemoveMembers, mkExportList, mkActivity,
     mkAudience, mkPreview, mkFieldCheck, mkPeopleSearch, mkRecipients, mkSendEmail, mkTemplates, mkNewTemplate, mkSaveTemplate, mkDeleteTemplate, mkUseTemplate, mkTemplatePreview, mkUploadEmailImage, mkExportCampaign, mkExportContacts, mkCleanup, mkGrowthFunnel, mkPartners, mkNewPartner, mkSavePartner, mkAutomations, mkSaveAutomations, mkAutomationsPreview, MERCHANT_FEED_URL, mkTestSend, mkSend, mkCampaignAction, mkReport, mkDismissAlert, mkSuppressionSync,
@@ -2097,16 +2097,36 @@ function VerifyImport() {
             }
         } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
     };
+    // Addresses that shared a cell with an imported contact and were dropped
+    // before 21 Dec 2026 (marketing.py adm_recover_shared_cells).
+    const [recov, setRecov] = useState(null);
+    const recover = async (dry) => {
+        if (!dry && !window.confirm(`Send ${recov?.rows?.length || 0} address(es) for approval?\n\nEach joins the lists of the address it shared a cell with, with that contact's consent. Nothing is emailed. Someone else with Marketing access must approve it.`)) return;
+        setBusy(true);
+        try {
+            const r = await mkRecoverShared(dry);
+            setRecov(r);
+            if (!dry) {
+                toast.success(r.pending_id ? `${r.would_save} address(es) sent for approval.` : "Nothing to send for approval.", { duration: 10000 });
+                loadPending();
+            }
+        } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
+    };
     const decide = async (imp, approve) => {
-        const who = imp.audience === "known" ? "known clients/customers (they can receive marketing emails)" : "not known to us (one permission email only)";
-        if (approve) {
-            if (!window.confirm(`Approve “${imp.list_name}”?\n\n${imp.would_save} contact(s), ${who}.\nUploaded by ${imp.by} from ${imp.file}.\n\nThey will be saved to Contacts now.`)) return;
-        } else if (!window.confirm(`Reject “${imp.list_name}”? Nothing will be saved.`)) return;
+        if (imp.kind === "recover") {
+            if (approve && !window.confirm(`Approve the recovery of ${imp.would_save} address(es)?\n\nEach joins the lists of the contact it shared a cell with, with that contact's consent. Staged by ${imp.by}. Nothing is emailed now.`)) return;
+            if (!approve && !window.confirm("Reject the recovery? Nothing will be saved.")) return;
+        } else {
+            const who = imp.audience === "known" ? "known clients/customers (they can receive marketing emails)" : "not known to us (one permission email only)";
+            if (approve) {
+                if (!window.confirm(`Approve “${imp.list_name}”?\n\n${imp.would_save} contact(s), ${who}.\nUploaded by ${imp.by} from ${imp.file}.\n\nThey will be saved to Contacts now.`)) return;
+            } else if (!window.confirm(`Reject “${imp.list_name}”? Nothing will be saved.`)) return;
+        }
         setBusy(true);
         try {
             if (approve) {
                 const r = await mkImportApprove(imp.id);
-                toast.success(`Approved: ${r.saved} saved to “${imp.list_name}”.${r.permission_pending ? ` ${r.permission_pending} will get a permission email first.` : ""}`, { duration: 10000 });
+                toast.success(`Approved: ${r.saved} saved${imp.kind === "recover" ? " to their lists" : ` to “${imp.list_name}”`}.${r.permission_pending ? ` ${r.permission_pending} will get a permission email first.` : ""}`, { duration: 10000 });
             } else {
                 await mkImportReject(imp.id);
                 toast.success("Rejected — nothing was saved.");
@@ -2123,10 +2143,11 @@ function VerifyImport() {
                     {pending.map((imp) => (
                         <div key={imp.id} className="border border-[#E5E7EB] p-3 text-sm space-y-1" data-testid="mk-pending-import">
                             <div className="font-medium text-[#002B5C] flex flex-wrap items-center gap-2">“{imp.list_name}” — {imp.would_save} contact(s)
-                                <button type="button" className="text-xs underline font-normal inline-flex items-center gap-1" data-testid="mk-import-rename"
-                                    onClick={async () => { if (await renameThing("import", imp.id, imp.list_name)) loadPending(); }}><Pencil size={12} />Rename</button></div>
+                                {imp.kind !== "recover" && <button type="button" className="text-xs underline font-normal inline-flex items-center gap-1" data-testid="mk-import-rename"
+                                    onClick={async () => { if (await renameThing("import", imp.id, imp.list_name)) loadPending(); }}><Pencil size={12} />Rename</button>}</div>
                             <div className="text-xs text-[#4B5563]">
-                                {imp.audience === "known" ? "Known clients/customers → can receive marketing emails" : "Not known to us → one permission email only"}
+                                {imp.kind === "recover" ? "Each joins the lists of the contact it shared a cell with, with that contact's consent"
+                                    : imp.audience === "known" ? "Known clients/customers → can receive marketing emails" : "Not known to us → one permission email only"}
                                 {" · "}uploaded by {imp.by} · {imp.file} · {new Date(imp.at).toLocaleString()}
                                 {imp.ses_after > 0 ? ` · ${imp.ses_after} still get an AWS mailbox check after approval` : ""}
                             </div>
@@ -2146,6 +2167,39 @@ function VerifyImport() {
                     ))}
                 </div>
             )}
+            <details className="xl:col-span-2 border border-[#E5E7EB] bg-white p-4 text-sm" data-testid="mk-recover-shared">
+                <summary className="cursor-pointer font-serif text-lg text-[#002B5C]">Addresses that shared a cell in older imports</summary>
+                <p className="text-xs text-[#4B5563] mt-2">Until 21 Dec 2026, a cell with several addresses kept only the first. Imports now split them.
+                    This finds the dropped ones, checks each on its own (free checks only), and — after you review — sends them for approval like any import.
+                    Each joins the lists of the address it shared a cell with, with that contact&apos;s consent. Nothing is emailed.</p>
+                <div className="flex flex-wrap gap-2 mt-2">
+                    <button type="button" className={`${btn} bg-[#002B5C] text-white`} disabled={busy} onClick={() => recover(true)} data-testid="mk-recover-preview">Find them</button>
+                    {recov?.dry_run && recov.rows.length > 0 && (
+                        <button type="button" className={`${btn} bg-[#15803D] text-white`} disabled={busy} onClick={() => recover(false)} data-testid="mk-recover-stage">Send for approval</button>
+                    )}
+                </div>
+                {recov && (
+                    <div className="mt-3 space-y-2">
+                        <div className="text-xs text-[#4B5563]">{recov.rows.length} found · {recov.already} already in their lists
+                            {Object.keys(recov.counts || {}).filter((k) => !["total", "fixed"].includes(k)).map((k) => ` · ${recov.counts[k]} ${k}`).join("")}
+                            {!recov.dry_run && recov.pending_id ? ` · ${recov.would_save} sent for approval` : ""}
+                            {Object.entries(recov.skipped || {}).map(([k, n]) => ` · ${n} skipped (${k})`).join("")}</div>
+                        {recov.rows.length > 0 && (
+                            <div className="max-h-80 overflow-auto"><table className="w-full text-xs"><thead><tr className="text-left text-[#6B7280]">
+                                <th className="pr-2">Address</th><th className="pr-2">Shared a cell with</th><th className="pr-2">Lists</th><th className="pr-2">Consent</th><th>Check</th></tr></thead>
+                                <tbody>{recov.rows.map((r, i) => (
+                                    <tr key={i} className="border-t"><td className="py-1 pr-2 font-mono">{r.email}</td><td className="pr-2 font-mono">{r.cell_of}</td>
+                                        <td className="pr-2">{r.lists.join(", ") || "—"}</td><td className="pr-2">{r.consent}</td>
+                                        <td style={{ color: STATUS_COLORS[r.status] }}>{r.status}</td></tr>
+                                ))}</tbody></table></div>
+                        )}
+                        {recov.cut_off.length > 0 && (
+                            <div className="text-xs text-[#B4750F]">Not recovered — the old note was cut off, so these may be incomplete. Check the original file and add them by hand:
+                                <ul className="font-mono mt-1">{recov.cut_off.map((c, i) => <li key={i}>{c.address}… (cell of {c.cell_of})</li>)}</ul></div>
+                        )}
+                    </div>
+                )}
+            </details>
             <Panel title="Check addresses (paste up to 200)">
                 <textarea rows={6} className={box} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={"one per line, or separated by commas\nrohan@gmial.com\ninfo@school.edu.in"} />
                 <label className="flex items-center gap-2 text-sm mt-2"><input type="checkbox" checked={useSes} onChange={(e) => setUseSes(e.target.checked)} />
@@ -2248,7 +2302,7 @@ function VerifyImport() {
                                 </details>
                             )}
                             {(report.fields || []).length > 0 && <ImportFields fields={report.fields} />}
-                            <div className="text-xs text-[#4B5563]">{c.blank_rows ? `${c.blank_rows} empty rows ignored · ` : ""}{c.duplicates_in_file || 0} duplicates removed · {c.fixed || 0} fixed automatically · columns: email “{report.columns.email}”{report.columns.name ? `, name “${report.columns.name}”` : ""}{report.columns.phone ? `, phone “${report.columns.phone}”` : ""}</div>
+                            <div className="text-xs text-[#4B5563]">{c.blank_rows ? `${c.blank_rows} empty rows ignored · ` : ""}{c.split_from_shared_cells ? `${c.split_from_shared_cells} extra address(es) split out of shared cells · ` : ""}{c.duplicates_in_file || 0} duplicates removed · {c.fixed || 0} fixed automatically · columns: email “{report.columns.email}”{report.columns.name ? `, name “${report.columns.name}”` : ""}{report.columns.phone ? `, phone “${report.columns.phone}”` : ""}</div>
                             {Object.entries(report.sample || {}).filter(([k]) => ["invalid", "risky", "suppressed"].includes(k)).map(([k, rows]) => (
                                 <details key={k} className="text-xs"><summary className="cursor-pointer" style={{ color: STATUS_COLORS[k] }}>{k}: examples</summary>
                                     <ul className="mt-1 space-y-0.5">{rows.map((r, i) => <li key={i} className="font-mono">{r.input} <span className="text-[#6B7280] font-sans">— {r.reasons.join("; ")}</span></li>)}</ul>
