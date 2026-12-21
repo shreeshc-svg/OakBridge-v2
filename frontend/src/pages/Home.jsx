@@ -29,6 +29,7 @@ import EbookCta from "../components/EbookCta";
 import HeroFullscreen, { parseIst } from "../components/HeroFullscreen";
 import HeroBento from "../components/HeroBento";
 import MarketingPopup from "../components/MarketingPopup";
+import WhatsNew from "../components/WhatsNew";
 
 // How many titles the "Hot Off the Press" rail will hold. The API is asked for
 // the same number, so raising one without the other quietly does nothing.
@@ -275,6 +276,9 @@ export default function Home() {
     // Reading lists on the homepage (Dec 2026): on phones the menu hides behind
     // the hamburger, so most visitors never saw them. Boot state: prerendered.
     const [rlists, setRlists] = useBootState("home:rlists", []);
+    // What's new at Oakbridge (Dec 2026, components/WhatsNew.jsx): above the
+    // hero. Boot state, so the prerendered cards hydrate without a jump.
+    const [whatsNew, setWhatsNew] = useBootState("home:whatsNew", null);
     /*
      * Which business descriptions are expanded, on mobile only.
      *
@@ -295,6 +299,7 @@ export default function Home() {
         api.get("/reader-feedback").then((r) => setReaderFb((r.data?.items || []).filter((t) => t && t.quote && t.rating >= 4)
             .map((t) => ({ quote: t.quote, name: t.name, rating: t.rating, month: t.month, verified: true,
                 added: !!t.added, verifiedPurchase: !!t.verified_purchase, book: t.book || null })))).catch(() => {});
+        api.get("/whats-new").then((r) => setWhatsNew(r.data || null)).catch(() => {});
         api.get("/reading-lists").then((r) => setRlists(Array.isArray(r.data) ? r.data : [])).catch(() => {});
         fetchCollection("home_stores").then((d) => setStores((d?.items || []).filter((x) => x && x.enabled !== false && x.logo))).catch(() => {});
         // A slide with no image would render an empty coloured frame at the very
@@ -314,7 +319,7 @@ export default function Home() {
                 setBootPool([]);
             })
             .catch(() => {});
-    }, [setSite, setSettings, setTestimonials, setReaderFb, setStores, setHeroSlides, setRlists]);
+    }, [setSite, setSettings, setTestimonials, setReaderFb, setStores, setHeroSlides, setRlists, setWhatsNew]);
 
     // "What leaders are reading" shows ONLY the books the admin has explicitly
     // selected (home_bestsellers), in the admin's order — never the whole catalogue.
@@ -346,6 +351,7 @@ export default function Home() {
      * behaviour the admin help text describes.
      */
     const heroCarouselOrd = homeOrder[0] === "hero_carousel" ? -3 : homeOrd("hero_carousel");
+    const hasWhatsNew = (whatsNew?.items || []).length > 0;
     const showHeroCarousel = !hidden.has("home.hero_carousel") && heroSlides.length > 0;
 
     // "Hot Off the Press" = strictly the most recently PUBLISHED titles, in
@@ -413,6 +419,14 @@ export default function Home() {
                 a slide with an image exists, so the page is unchanged until the
                 team uploads one. Placed first in the DOM as well as by `order`
                 so that ties break in its favour. */}
+            {/* ============== WHAT'S NEW ==============
+                Above everything, hero included (order -4; the carousel's
+                highest is -3). While it shows, the carousel is no longer the
+                first thing on the page, so it must not take hx-top (which
+                slides it up under the header — it would slide over this). */}
+            {hasWhatsNew && (
+                <div style={{ order: -4 }}><WhatsNew data={whatsNew} /></div>
+            )}
             {showHeroCarousel && (
                 /* hx-top: the hero is the first thing on the page, so it slides up
                    under the header, which turns transparent over it (index.css). */
@@ -420,7 +434,7 @@ export default function Home() {
                    full-screen slider stays one setting away (Admin → Pages →
                    Homepage → Hero layout). The bento sits below the header, so
                    it never takes hx-top (which slides the hero under it). */
-                <section style={{ order: heroCarouselOrd }} data-testid="home-hero-carousel" className={heroCarouselOrd === -3 && site.hero_layout === "fullscreen" ? "hx-top" : undefined}>
+                <section style={{ order: heroCarouselOrd }} data-testid="home-hero-carousel" className={heroCarouselOrd === -3 && site.hero_layout === "fullscreen" && !hasWhatsNew ? "hx-top" : undefined}>
                     {site.hero_layout === "fullscreen"
                         ? <HeroFullscreen slides={heroSlides} testId="home-hero-carousel-frame" priority look={site.hero_style} />
                         : <HeroBento slides={heroSlides} priority />}

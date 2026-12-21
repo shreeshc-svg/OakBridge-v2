@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import WhatsNewEditor from "../../components/admin/WhatsNewEditor";
 import { Link } from "react-router-dom";
 import { UploadCloud, ArrowUp, ArrowDown, X, Plus, Eye, EyeOff, GripVertical } from "lucide-react";
 import { toast } from "sonner";
@@ -109,6 +110,8 @@ export default function AdminPages() {
                 </p>
 
                 <PageGroup title="Homepage" path="/">
+                    {/* What's new (Dec 2026, backend/whats_new.py) — above the hero, so first here too. */}
+                    <WhatsNewEditor />
                     {/* Promotional overlay — first, because it is the first
                         thing a visitor sees when it is switched on. */}
                     <div className="border border-[#E5E7EB] bg-[#F5F7FA] p-4 mb-6">

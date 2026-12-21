@@ -153,7 +153,9 @@ SECTION_PATHS: dict[str, set[str]] = {
               # Website → Reading lists (reading_lists.py) and Catalogues (catalogues.py).
               "reading-lists", "catalogues",
               # Website → Event highlights (event_highlights.py).
-              "event-highlights"},
+              "event-highlights",
+              # Homepage → What's new cards (whats_new.py).
+              "whats-new"},
     "navigation": {"site-content", "collections"},
     "ebooks": {"site-content"},
     "page-bookstore": {"settings", "books"},
