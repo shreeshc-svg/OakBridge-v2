@@ -5,7 +5,7 @@ import { ChevronDown, ChevronUp, Lock, Plus, X } from "lucide-react";
 import { api, formatApiError, formatINR } from "../../lib/api";
 import { loadRazorpay } from "../../lib/razorpay";
 import { attendeeLines, bookingTotal, seatPrice, EMAIL_RE, GSTIN_RE, WA_RE, INDIAN_STATES, OUTSIDE_INDIA, PIN_RE, POSTAL_RE } from "../../lib/workshopPrice";
-import { Field, Opt, PreviewTools } from "./WorkshopPage";
+import { Field, Opt, PreviewTools } from "./formParts";
 
 /*
  * Workshop registration as a pop-up (Academy page v2, Dec 2026). Same rules and

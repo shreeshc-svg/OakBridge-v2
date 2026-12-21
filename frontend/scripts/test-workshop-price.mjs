@@ -39,35 +39,32 @@ check(P.seatPrice({ price: 3500 }, 4) === 3500 && P.seatPrice({ price: 3500, pri
 check(P.WA_RE.test("98765 43210") && P.WA_RE.test("+91 98765 43210") && P.WA_RE.test("+44 7911 123456") && !P.WA_RE.test("12345") && !P.WA_RE.test("5876543210"), "WhatsApp format (same idea as the server)");
 check(P.GSTIN_RE.test("07ABCDE1234F1Z5") && !P.GSTIN_RE.test("BAD"), "GSTIN format");
 
-const page = readFileSync(join(SRC, "components/academy/WorkshopPage.jsx"), "utf8");
+// The Academy page + registration form (the old single-workshop page was removed, Dec 2026)
+const page = ["components/academy/AcademyPage.jsx", "components/academy/RegisterModal.jsx", "components/academy/formParts.jsx"]
+    .map((f) => readFileSync(join(SRC, f), "utf8")).join("\n");
 check(!/\.start\b|\.end\b/.test(page), "the page never reads tier dates");
-check(!/seatgrid|seat board/i.test(page.replace(/NO seat board/, "")), "no seat board");
+check(!/seatgrid|seat board/i.test(page), "no seat board");
 check(/ws\.few_left \?/.test(page), "seat count only when the server says few are left");
 check(/if \(preview\) \{ toast/.test(page), "preview never takes payment");
 check(/api\.post\("\/workshops\/verify"/.test(page) && /order_id: r\.rzp_order_id/.test(page), "pays the server's Razorpay order and verifies on the server");
 const ac = readFileSync(join(SRC, "pages/Academy.jsx"), "utf8");
-check(/useBootState\("academyWorkshop", null\)/.test(ac), "/academy hydrates from boot state (no React #418)");
+check(/useBootState\("academyPage", null\)/.test(ac) && !/WorkshopPage|ComingSoon/.test(ac), "/academy = the Academy page only (hydrates from boot state; no old page to flash)");
 // Price card wording (admin-edited, Dec 2026)
 const V = { tier: "Hot Seat", price: "₹3,500", saving: "₹4,000", next_price: "", next_tier: "", price2: "₹3,200", price3: "" };
 check(P.fillCard("Book my seat at {price}", V) === "Book my seat at ₹3,500" && P.fillCard("{tier} · ON NOW", V) === "Hot Seat · ON NOW", "placeholders filled");
 check(P.fillCard("Next price: {next_price}", V) === null && P.fillCard("2 for {price2}, 3+ for {price3}", V) === null, "a line with a missing value is hidden (last seat type / no 3+ price)");
 check(P.fillCard("", V) === null && P.fillCard("  ", V) === null && P.fillCard("Plain {unknown}", V) === "Plain {unknown}", "empty line removed; unknown {words} left as typed");
-check(/pc\.show_strike && top > tier\.price/.test(page) && !/Book my seat at \{formatINR/.test(page), "the card uses the admin's wording (no hard-coded button text)");
-check(/<Was list=\{list\} price=\{p\}/.test(page) && /Number\(list\) > Number\(price\)/.test(page), "add-on tables strike the original price, only when higher");
-check(/x\.list_price\) > Number\(x\.price\)/.test(page), "bundle strikes the sum of originals only when every item has one");
-check(/data-testid="workshop-booking-seat"/.test(page) && /\{tier\.name\} seat · \{formatINR\(seatPrice\(tier, people\.length\)\)\}/.test(page), "the form says which seat type is being booked, at what price");
-check(/x\.key === "agenda" && x\.on === false \? \{ key: "agenda_soon"/.test(page) && /agenda_soon: \(bg\) =>/.test(page), "hidden Agenda -> 'Agenda coming soon' in its place");
+check(/pc\.show_strike !== false && top > t\.price/.test(page) && !/Book my seat at \{formatINR/.test(page), "the card uses the admin's wording (no hard-coded button text)");
+check(/<Was list=\{list\} price=\{price\}/.test(page) && /Number\(list\) > Number\(price\)/.test(page), "book options strike the original price, only when higher");
+check(/data-testid="reg-seat"/.test(page) && /seatPrice\(tier, n\)/.test(page), "the form says which seat type is being booked, at what price");
+check(/b\.soon_title/.test(page), "no agenda yet -> 'Agenda coming soon'");
 // Address (mandatory, Dec 2026) — same states and PIN rule as the server
 const py = readFileSync(join(SRC, "..", "..", "backend", "workshops_core.py"), "utf8");
 const pyStates = [...py.slice(py.indexOf("INDIAN_STATES = ("), py.indexOf(")\n", py.indexOf("INDIAN_STATES = ("))).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 check(JSON.stringify(pyStates) === JSON.stringify(P.INDIAN_STATES) && P.INDIAN_STATES.length === 36, "state list matches the server (36)");
 check(P.PIN_RE.test("122001") && !P.PIN_RE.test("022001") && !P.PIN_RE.test("12345"), "PIN: 6 digits, not starting 0");
-check(/Active email ID \*/.test(page) && /WhatsApp number \*/.test(page) && /City \*/.test(page) && /data-testid=\{`workshop-address-\$\{i\}`\}/.test(page), "email, WhatsApp and address marked required on every attendee");
-check(/\{preview && <PreviewTools/.test(page) && /\/test-email`/.test(page), "preview page has the test-email tools (staff only)");
-// Page layout (drag-and-drop order, Dec 2026)
-check(/sections\.map\(\(key, i\) => <React\.Fragment key=\{key\}>\{BLOCKS\[key\]/.test(page) && /\.filter\(\(x\) => x\.on !== false && \(x\.key === "agenda_soon" \|\| has\[x\.key\]\)\)/.test(page),
-    "the page renders sections in the saved order, skipping hidden / empty ones");
-check(["seats", "benefits", "addons", "agenda", "register", "faq"].every((k) => new RegExp(`\\b${k}: \\(bg\\) =>`).test(page)), "every section is a movable block");
+check(/Active email ID \*/.test(page) && /WhatsApp number \*/.test(page) && /City \*/.test(page) && /PIN code \*/.test(page), "email, WhatsApp and address marked required on every attendee");
+check(/\{preview && <div className="mt-3 border border-\[#E5E7EB\]"><PreviewTools/.test(page) && /\/test-email`/.test(page), "preview has the test-email tools (staff only)");
 const adm = readFileSync(join(SRC, "pages/admin/AdminWorkshops.jsx"), "utf8");
 check(/draggable/.test(adm) && /onDrop=/.test(adm) && /aria-label="Move up"/.test(adm), "admin: drag-and-drop with arrow fallback (touch / keyboard)");
 check(/x\.key === "register" \? true/.test(adm) && /"partner_consent_text", "layout", "price_card", "agenda_soon"\];/.test(adm), "admin: Register can't be hidden; layout is saved");

@@ -549,6 +549,20 @@ async def main():
     check("WhatsApp support group" not in mail_out and "WhatsApp support group" in [m for m in MAILS if m["to"] == "optin@x.in"][-1]["html"], "confirmation email mentions the group only if ticked")
     check((await ws_mod.booking_view(bn["booking_id"], t=bn["token"]))["whatsapp"] is False, "'You're booked' page knows too")
 
+    print("-- free eBook code set after people booked --")
+    await db.workshops.update_one({"id": wid}, {"$set": {"free_ebook": {"title": "Who Controls Your Mind?", "code": ""}, "capacity": 80}})
+    bl = await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(name="Early Bird", email="early@x.in", whatsapp="9876500021")], consent=True))
+    await ws_mod.handle_webhook("payment.captured", {"order_id": bl["rzp_order_id"], "id": "pay_l", "amount": bl["amount"]})
+    rec = await db.workshop_bookings.find_one({"id": bl["booking_id"]}, {"_id": 0})
+    check(not (rec["attendees"][0].get("codes") or {}).get("free"), "booked while the free code was empty -> none given")
+    await db.workshops.update_one({"id": wid}, {"$set": {"free_ebook": {"title": "Who Controls Your Mind?", "code": "FREE-LATE"}}})
+    check((await ws_mod.adm_codes(wid))["waiting"] >= 1, "admin sees them as waiting once the code is set")
+    m0 = len(MAILS)
+    await ws_mod.adm_codes_send_pending(wid, user=SA)
+    rec = await db.workshop_bookings.find_one({"id": bl["booking_id"]}, {"_id": 0})
+    check(rec["attendees"][0]["codes"].get("free") == "FREE-LATE" and any(m["to"] == "early@x.in" and "FREE-LATE" in m["html"] for m in MAILS[m0:]),
+          "Send pending codes delivers the late free code + emails them")
+
     print("-- RBAC + wiring --")
     src = open(os.path.join(os.path.dirname(HERE), "workshops.py")).read()
     check('async def adm_publish(wid: str, body: PublishIn, user: dict = Depends(require_superadmin))' in src

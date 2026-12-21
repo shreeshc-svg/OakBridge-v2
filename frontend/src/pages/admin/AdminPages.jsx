@@ -474,23 +474,8 @@ export default function AdminPages() {
                 </PageGroup>
 
                 <PageGroup title="Academy" path="/academy">
-                    <div className="overline !text-[10px] mb-2">Hero</div>
-                    <div className="space-y-3">
-                        <TextSlotRow label="Eyebrow" value={site.ac_eyebrow} defaultValue={CONTENT_DEFAULTS.ac_eyebrow} onSave={(v) => saveSite("ac_eyebrow", v)} />
-                        <TextSlotRow label="Headline (line breaks allowed)" value={site.ac_headline} defaultValue={CONTENT_DEFAULTS.ac_headline} onSave={(v) => saveSite("ac_headline", v)} multiline />
-                        <TextSlotRow label="Headline accent (amber)" value={site.ac_accent} defaultValue={CONTENT_DEFAULTS.ac_accent} onSave={(v) => saveSite("ac_accent", v)} />
-                        <TextSlotRow label="Body paragraph" value={site.ac_body} defaultValue={CONTENT_DEFAULTS.ac_body} onSave={(v) => saveSite("ac_body", v)} multiline />
-                    </div>
-                    <div className="overline !text-[10px] mb-2 mt-8 pt-8 border-t border-[#E5E7EB]">Hero stats</div>
-                    <ListEditor collectionKey="page_ac_stats" defaults={AC_STATS_DEFAULT} fields={[{ key: "value", label: "Value (e.g. 12+)" }, { key: "label", label: "Label" }]} blank={{ value: "", label: "" }} />
-                    <div className="overline !text-[10px] mb-2 mt-8 pt-8 border-t border-[#E5E7EB]">“What’s coming” section</div>
-                    <div className="space-y-3">
-                        <TextSlotRow label="Section kicker" value={site.ac_features_kicker} defaultValue={CONTENT_DEFAULTS.ac_features_kicker} onSave={(v) => saveSite("ac_features_kicker", v)} />
-                        <TextSlotRow label="Section headline (line breaks allowed)" value={site.ac_features_headline} defaultValue={CONTENT_DEFAULTS.ac_features_headline} onSave={(v) => saveSite("ac_features_headline", v)} multiline />
-                    </div>
-                    <div className="mt-4">
-                        <ListEditor collectionKey="page_ac_features" defaults={AC_FEATURES_DEFAULT} iconOptions={["MonitorPlay", "GraduationCap", "BookOpen", "Award"]} fields={[{ key: "title", label: "Title" }, { key: "text", label: "Text", type: "textarea" }]} blank={{ icon: "GraduationCap", title: "", text: "" }} />
-                    </div>
+                    {/* The Academy page has its own editor (Dec 2026): sections, order, banner, carousel, prices. */}
+                    <p className="text-sm text-[#4B5563]">The Academy page is edited in <a href="/admin/workshops?area=page" className="underline text-[#002B5C]">Admin → Academy workshops → Academy page</a>.</p>
                 </PageGroup>
 
                 <PageGroup title="Solutions" path="/solutions/:slug">
@@ -912,19 +897,6 @@ const HOME_TESTIMONIALS_DEFAULT = [
     { quote: "The editorial quality stands with the best international houses, and the pricing makes it reachable.", name: "Placeholder Name", role: "Designation, Organisation" },
     { quote: "Clear, authoritative and beautifully produced — exactly what the profession needed.", name: "Placeholder Name", role: "Designation, Organisation" },
 ];
-
-const AC_FEATURES_DEFAULT = [
-    { icon: "MonitorPlay", title: "Self-paced e-learning programmes", text: "Structured online modules you can work through on your own schedule — built from the same practitioner-authors who write our reference titles." },
-    { icon: "GraduationCap", title: "Certification tracks", text: "Multi-week certification programmes in Tax, Corporate Law, GST and Governance — taught by leading practitioners and our authors." },
-    { icon: "BookOpen", title: "In-house workshops", text: "Bespoke training delivered on-site for law firms, in-house legal teams and corporates — built around your priorities." },
-];
-
-const AC_STATS_DEFAULT = [
-    { value: "12+", label: "Tracks in development" },
-    { value: "Online", label: "Self-paced & live" },
-    { value: "Q4", label: "First cohort target" },
-];
-
 
 const ABOUT_TEAM_DEFAULT = [
     { id: "shreesh-chandra", name: "Shreesh Chandra", role: "Co-Founder, Director", photo: "/team/shreesh-chandra.jpg", bio: "" },

@@ -101,6 +101,9 @@ async def adm_template():
 class SaveIn(BaseModel):
     blocks: list
     strip_on: bool = True
+    # The updated_at the editor loaded. If the page was saved elsewhere since (another tab,
+    # another person), refuse rather than silently write the older copy back over it.
+    base_updated_at: Optional[str] = None
 
 
 @admin_router.put("")
@@ -109,6 +112,9 @@ async def adm_save(body: SaveIn, user: dict = Depends(require_admin)):
     if why:
         raise HTTPException(status_code=400, detail=why)
     cur = await load()
+    if body.base_updated_at is not None and (cur.get("updated_at") or "") != body.base_updated_at:
+        raise HTTPException(status_code=409, detail="This page was changed somewhere else after you opened it (another tab or person). "
+                                                    "Reload the editor to get the latest version, then make your change again.")
     await db.academy_page.update_one({"id": DOC_ID}, {"$set": {"id": DOC_ID, "blocks": blocks, "strip_on": bool(body.strip_on),
                                                               "published": bool(cur.get("published")), "updated_at": _now(),
                                                               "updated_by": user.get("email", "")}}, upsert=True)

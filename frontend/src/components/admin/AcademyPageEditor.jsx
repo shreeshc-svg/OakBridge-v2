@@ -64,7 +64,8 @@ export default function AcademyPageEditor({ sa }) {
     const save = async () => {
         setSaving(true);
         try {
-            const d = await api.put("/admin/academy-page", { blocks, strip_on: strip }).then((r) => r.data);
+            // base_updated_at: the server refuses (409) if someone saved since this editor loaded.
+            const d = await api.put("/admin/academy-page", { blocks, strip_on: strip, base_updated_at: doc.updated_at || "" }).then((r) => r.data);
             setDoc(d); setBlocks(d.blocks); setDirty(false);
             toast.success("Saved." + (d.published ? " Live on /academy." : " The page is still hidden — Preview to check it."));
         } catch (e) { toast.error(formatApiError(e)); }

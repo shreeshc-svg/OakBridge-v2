@@ -952,7 +952,7 @@ async def adm_codes(wid: str):
                     "codes": rows})
     waiting = 0
     async for b in db.workshop_bookings.find({"workshop_id": wid, "status": "paid"}, {"_id": 0, "attendees": 1}):
-        waiting += sum(1 for a in b["attendees"] if any(v is None for v in (a.get("codes") or {}).values()))
+        waiting += sum(1 for a in b["attendees"] if _code_waiting(a, (ws.get("free_ebook") or {}).get("code")))
     return {"lists": out, "free_code": (ws.get("free_ebook") or {}).get("code") or "", "waiting": waiting}
 
 
@@ -988,8 +988,9 @@ async def adm_codes_send_pending(wid: str, user: dict = Depends(require_admin)):
     """After uploading more codes: give them to paid attendees still waiting,
     and email just those attendees."""
     fixed = 0
+    free_code = ((await _get(wid)).get("free_ebook") or {}).get("code")
     async for b in db.workshop_bookings.find({"workshop_id": wid, "status": "paid"}, {"_id": 0, "id": 1, "attendees": 1}):
-        waiting = [i for i, a in enumerate(b["attendees"]) if any(v is None for v in (a.get("codes") or {}).values())]
+        waiting = [i for i, a in enumerate(b["attendees"]) if _code_waiting(a, free_code)]
         if not waiting:
             continue
         await _assign_codes(b["id"])
@@ -1000,6 +1001,14 @@ async def adm_codes_send_pending(wid: str, user: dict = Depends(require_admin)):
                 fixed += 1
     await audit_log(db, "WORKSHOP_CODES_SENT", email=user.get("email", ""), role=user.get("role", ""), meta={"id": wid, "attendees": fixed})
     return {"sent": fixed}
+
+
+def _code_waiting(a: dict, free_code) -> bool:
+    """A paid attendee still owed a code: a paid-eBook list ran out, or the free
+    eBook's shared code was set only after they booked (Dec 2026 — that one used
+    to be missed for good)."""
+    codes = a.get("codes") or {}
+    return any(v is None for v in codes.values()) or bool(free_code and not codes.get("free"))
 
 
 # ---------------------------------------------------------- bookings (admin) ---

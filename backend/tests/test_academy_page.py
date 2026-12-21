@@ -137,6 +137,13 @@ async def main():
         check(False, "save refuses a page without the intro")
     except HTTPException as e:
         check(e.status_code == 400, "save refuses a page without the intro")
+    g1 = await ap.adm_get()
+    await ap.adm_save(ap.SaveIn(blocks=g1["blocks"], strip_on=False, base_updated_at=g1["updated_at"]), user=SA)   # tab A saves
+    try:
+        await ap.adm_save(ap.SaveIn(blocks=g1["blocks"], strip_on=True, base_updated_at=g1["updated_at"]), user=SA)  # tab B, stale
+        check(False, "a stale editor can't overwrite a newer save")
+    except HTTPException as e:
+        check(e.status_code == 409 and "Reload" in str(e.detail), "a stale editor can't overwrite a newer save (409, asks to reload)")
     r = await ap.adm_reset(user=SA)
     check(len(r["blocks"]) == 12 and r["published"] is True, "reset: back to the default, stays published")
     sch = await ap.adm_schema()

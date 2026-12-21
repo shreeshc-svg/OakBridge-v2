@@ -78,7 +78,8 @@ export default function AcademyPage({ page, ws, preview = false }) {
 
     return (
         <div style={{ background: C.cream }} className="text-[#1F2937]" data-testid="academy-page">
-            <Seo title={`${intro.title || "Oakbridge Academy"} — Oakbridge Academy`} description={intro.text} path="/academy" />
+            {/* Tab / Google title: the main heading (+ the sub-heading if different), never "Oakbridge Academy — Oakbridge Academy". */}
+            <Seo title={[intro.eyebrow || "Oakbridge Academy", intro.title].filter((x, i, arr) => x && arr.indexOf(x) === i).join(" — ")} description={intro.text} path="/academy" />
             {preview && (
                 <div className="bg-[#FFF7E6] border-b border-dashed border-[#F59E0B] text-[#7A4B00] text-sm text-center px-4 py-2" data-testid="academy-preview-banner">
                     <b>Preview</b> — the Academy page is hidden from customers until a super admin publishes it (Admin → Academy workshops → Academy page). Payment is off here.

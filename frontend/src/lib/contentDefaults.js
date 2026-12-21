@@ -52,12 +52,6 @@ const CONTENT_DEFAULTS = {
     // that goes stale every January, so it is worth a diary note.
     about_timeline_title: "Nine years, many firsts,\none standard.",
     about_title: "A modern press\nfor a *country*\nbeing rewritten.",
-    ac_accent: "authors you read.",
-    ac_body: "The Oakbridge Academy is a new home for self-paced e-learning, certification programmes and in-house workshops — drawing from the same practitioner-authors who write our reference titles. Cohorts open soon.",
-    ac_eyebrow: "Oakbridge · Academy",
-    ac_features_headline: "Three formats.\nOne goal — Learn.",
-    ac_features_kicker: "What's coming",
-    ac_headline: "Practitioner training,\ntaught by the",
     authors_overline: "Our Authors",
     authors_title: "The scholars, teachers\nand storytellers\nbehind our list.",
     // Shown above the book grid on a single author's page. {surname} and {name}

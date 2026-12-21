@@ -39,8 +39,9 @@ check(/data-testid="reg-offer"/.test(modal), "register: offer line next to the s
 check(/data-testid="academy-offer-badge"/.test(page) && /w-full flex items-center justify-center gap-2\.5 bg-\[#16A34A\]/.test(page), "price card: offer badge full width, button-sized");
 check(/b\.cta2_link === "register" && b\.cta1_link !== "register" \? amber : ghost/.test(page), "intro: the Register button is the mustard one");
 // routing
-check(/if \(academy\?\.page\) return <AcademyPage/.test(ac) && ac.indexOf("academy?.page") < ac.indexOf("if (workshop) return <WorkshopPage"), "/academy shows v2 only once published — today's page until then");
-check(/previewId === "page"/.test(ac) && /\/admin\/academy-page\/preview/.test(ac), "staff preview: /academy?preview=page");
+check(/if \(academy\?\.page\) return <AcademyPage/.test(ac) && /data-testid="academy-loading"/.test(ac) && !/WorkshopPage|ComingSoon/.test(ac), "/academy: the Academy page only; a quiet placeholder while loading (no old page flash)");
+check(!existsSync(join(SRC, "components/academy/WorkshopPage.jsx")), "old single-workshop page removed");
+check(ac.includes('previewId !== "page" ? previewId : ""') && /\/admin\/academy-page\/preview/.test(ac), "staff preview: /academy?preview=page (older ?preview=<workshop id> links too)");
 check(/useBootState\("academyPage", null\)/.test(ac), "hydrates from boot state (no React #418)");
 // pop-up
 check(/role: "dialog", "aria-modal": "true"/.test(modal) && /e\.key === "Escape"/.test(modal) && /document\.body\.style\.overflow = "hidden"/.test(modal), "pop-up: real dialog, Esc closes, page locked behind");
