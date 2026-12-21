@@ -26,13 +26,16 @@ _UPDATED = "24 July 2026"
 _UPDATED_DPDP = "12 October 2026"
 # The Privacy Notice alone was revised again on 13 Oct 2026 (job applications
 # added; consent records at sign-up, checkout, submissions and careers).
-_UPDATED_PRIVACY = "19 October 2026"
+_UPDATED_PRIVACY = "21 December 2026"
 # 19 Oct 2026: §2.10 now names the 30-day "where you first came from" memory and
 # the anonymous visit counts; the Cookie Policy lists the storage keys. Both are
 # governed by the COOKIE BANNER's analytics choice (or need no consent at all),
 # not by the account agreement — so the agreement version stays at 13 Oct and
 # nobody is asked to re-accept for a clarification.
-_AGREEMENT_VERSION = "13 October 2026"
+# 21 Dec 2026: §2.13 (Oakbridge Academy activity of signed-in visitors) is a NEW
+# use of account data, so the agreement version moves too — each signed-in
+# customer is asked once to read and accept the updated notice.
+_AGREEMENT_VERSION = "21 December 2026"
 _UPDATED_COOKIE = "19 October 2026"
 # What a person agrees to is "the Privacy Notice as dated": stored with every
 # consent record (sign-up, checkout, careers, submissions), and an account
@@ -272,6 +275,17 @@ and the security duties in the DPDP Rules.
 for and your CV, from our Careers page. *Purpose:* consider your application and
 contact you about it and similar roles. *Basis:* consent, which you give with the
 tick-box on the form. Only the people hiring can open CVs.
+
+**2.13 Oakbridge Academy activity.** When you visit our Academy pages while signed
+in, we record which Academy pages you visit, which buttons you click and how far you
+get in registering for a programme, with the date, linked to your account.
+*Purpose:* understand your interest in Oakbridge Academy and suggest relevant
+programmes. We email you about Academy programmes only if you have agreed to receive
+marketing email from us (§2.4). If you are not signed in, we only count visits and
+clicks anonymously, with nothing that identifies you (as in §2.10). *Basis:*
+consent, which you give when you accept this Privacy Notice for your account. You
+can withdraw it at any time (§3): we will delete this record and stop recording
+your Academy activity.
 
 **Payments:** card, UPI and bank details are entered on and processed by **Razorpay**.
 We never receive or store your full payment credentials.

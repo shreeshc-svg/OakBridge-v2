@@ -85,7 +85,7 @@ export function markStaffBrowser() {
     }
 }
 
-const isStaffBrowser = () => {
+export const isStaffBrowser = () => {
     try {
         return localStorage.getItem(STAFF_KEY) === "1";
     } catch {

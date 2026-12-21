@@ -53,6 +53,10 @@ AUTO_CAMPAIGNS = {
                  "subject": "{{first_name|Hello}}, how are we doing?"},
     # "May we share your words on our website?" — one email per 4–5★ answer, sent
     # by hand from the Customer feedback panel (customer_feedback.ask_permission).
+    # Admin → Academy workshops → Insights → "Send reminder" (academy_insights.remind):
+    # one email to someone who started registering but didn't pay — marketing consent only.
+    "academy_remind": {"id": "auto-academy-remind", "name": "Automation: Academy registration reminder",
+                       "subject": "Your Academy seat is still waiting"},
     "feedback_permission": {"id": "auto-feedback-permission", "name": "Automation: permission to quote feedback",
                             "subject": "{{first_name|Hello}}, may we share your kind words?"},
 }

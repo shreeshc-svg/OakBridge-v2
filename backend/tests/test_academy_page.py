@@ -152,7 +152,7 @@ async def main():
     check("async def adm_publish(body: PublishIn, user: dict = Depends(require_superadmin))" in src and "async def adm_reset(user: dict = Depends(require_superadmin))" in src,
           "publish + reset are super-admin only")
     rb = open(os.path.join(os.path.dirname(HERE), "rbac.py")).read()
-    check('"workshops": {"workshops", "academy-page"}' in rb, "RBAC: Academy workshops section covers the page editor")
+    check('"workshops": {"workshops", "academy-page", "academy-insights"}' in rb, "RBAC: Academy workshops section covers the page editor")
 
 
 asyncio.run(main())

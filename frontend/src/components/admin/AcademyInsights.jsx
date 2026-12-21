@@ -1,0 +1,163 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
+import { RefreshCw } from "lucide-react";
+import { api, formatApiError, formatINR } from "../../lib/api";
+
+/*
+ * Admin → Academy workshops → Insights (Dec 2026; backend/academy_insights.py).
+ *
+ * Visits, clicks and the registration funnel (everyone, anonymous counts), plus
+ * LEADS: signed-in customers who looked at the Academy, and people who started
+ * registering but didn't pay. Only people with marketing consent can be added to
+ * a Marketing list or sent the one reminder — the server enforces that; this
+ * screen just greys the others out and says why.
+ */
+const BTN = "inline-flex items-center gap-1.5 border border-[#002B5C] text-[#002B5C] bg-white px-3 py-2 text-sm disabled:opacity-50";
+const BTN_P = "inline-flex items-center gap-1.5 bg-[#002B5C] text-white px-3 py-2 text-sm disabled:opacity-50";
+const when = (s) => (s ? new Date(s).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) : "—");
+const STEP = { page: "Visited", register: "Opened registration", books: "Reached Books", review: "Reached Review & pay", pay: "Pressed Pay" };
+const Consent = ({ c }) => (
+    <span className={`text-[11px] px-2 py-0.5 rounded-full whitespace-nowrap ${c === "subscribed" ? "bg-[#DCFCE7] text-[#166534]" : "bg-[#F3F4F6] text-[#6B7280]"}`}>
+        {c === "subscribed" ? "✓ marketing consent" : c}
+    </span>
+);
+
+export default function AcademyInsights() {
+    const [days, setDays] = useState(30);
+    const [d, setD] = useState(null);
+    const [sel, setSel] = useState({});
+    const load = useCallback(() => api.get("/admin/academy-insights", { params: { days } }).then((r) => { setD(r.data); setSel({}); }).catch((e) => toast.error(formatApiError(e))), [days]);
+    useEffect(() => { load(); }, [load]);
+    if (!d) return <p className="text-sm text-[#4B5563]">Loading…</p>;
+
+    const maxDay = Math.max(1, ...d.daily.map((x) => x.visits));
+    const maxF = Math.max(1, ...d.funnel.map((x) => x.n));
+    const chosen = Object.keys(sel).filter((k) => sel[k]);
+    const toList = async () => {
+        const name = window.prompt(`Name for the new Marketing list (${chosen.length} chosen — only those with marketing consent will be added):`, `Academy leads ${new Date().toISOString().slice(0, 10)}`);
+        if (name === null) return;
+        try {
+            const r = await api.post("/admin/academy-insights/to-list", { emails: chosen, name }).then((x) => x.data);
+            toast.success(`List "${r.name}": ${r.added} added${r.left_out ? `, ${r.left_out} left out (no marketing consent)` : ""}. Find it in Marketing → Lists.`);
+            setSel({});
+        } catch (e) { toast.error(formatApiError(e)); }
+    };
+    const forget = async (x) => {
+        if (!window.confirm(`${x.email} asked us to stop? This deletes their Academy activity record and stops recording it for their account (Privacy Notice §2.13). It can't be undone.`)) return;
+        try { await api.post(`/admin/academy-insights/forget/${x.user_id}`); toast.success("Forgotten — nothing more is recorded for this account."); load(); } catch (e) { toast.error(formatApiError(e)); }
+    };
+    const remind = async (u) => {
+        if (!window.confirm(`Send one "complete your registration" email to ${u.email}? This can only be sent once.`)) return;
+        try { await api.post(`/admin/academy-insights/remind/${u.booking_id}`); toast.success("Reminder sent."); load(); } catch (e) { toast.error(formatApiError(e)); }
+    };
+
+    return (
+        <div className="space-y-5" data-testid="academy-insights">
+            <div className="flex flex-wrap items-center gap-2">
+                <select className="border border-[#D1D5DB] px-2.5 py-2 text-sm bg-white" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+                    {[7, 30, 90, 365].map((n) => <option key={n} value={n}>Last {n} days</option>)}
+                </select>
+                <button type="button" className={BTN} onClick={load}><RefreshCw className="w-4 h-4" /> Refresh</button>
+                <span className="text-xs text-[#6B7280] ml-auto">Staff and the office network are never counted. Visits count once per browser session.</span>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                {[["Visits", d.totals.visits], ["Opened registration", d.totals.register_opened], ["Paid bookings", d.totals.paid],
+                    ["Signed-in leads", d.totals.leads], ["Leads with marketing consent", d.totals.leads_with_consent]].map(([k, v]) => (
+                    <div key={k} className="border border-[#E5E7EB] bg-white px-4 py-3"><div className="text-[11px] uppercase tracking-wider text-[#6B7280]">{k}</div><div className="text-2xl font-semibold text-[#002B5C]">{v}</div></div>
+                ))}
+            </div>
+
+            <div className="grid lg:grid-cols-2 gap-4">
+                <div className="border border-[#E5E7EB] bg-white p-4">
+                    <b className="text-[#002B5C]">Visits per day</b>
+                    {d.daily.length === 0 ? <p className="text-sm text-[#6B7280] mt-2">No visits yet in this period.</p> : (
+                        <div className="mt-3 space-y-1 max-h-72 overflow-y-auto">
+                            {d.daily.map((x) => (
+                                <div key={x.day} className="flex items-center gap-2 text-xs">
+                                    <span className="w-20 text-[#6B7280]">{x.day.slice(5)}</span>
+                                    <span className="h-3 bg-[#7C73D9]" style={{ width: `${(x.visits / maxDay) * 70}%` }} />
+                                    <span className="text-[#1F2937]">{x.visits}{x.register ? ` · ${x.register} opened registration` : ""}</span>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+                <div className="border border-[#E5E7EB] bg-white p-4">
+                    <b className="text-[#002B5C]">Registration funnel</b>
+                    <div className="mt-3 space-y-2">
+                        {d.funnel.map((f, i) => (
+                            <div key={f.label} className="text-sm">
+                                <div className="flex justify-between"><span>{f.label}</span><span className="font-semibold">{f.n}{i > 0 && d.funnel[0].n ? <span className="text-xs text-[#6B7280] font-normal"> · {Math.round((f.n / d.funnel[0].n) * 100)}%</span> : null}</span></div>
+                                <div className="h-2 bg-[#F3F4F6]"><div className="h-2 bg-[#2A2163]" style={{ width: `${(f.n / maxF) * 100}%` }} /></div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </div>
+
+            <div className="border border-[#E5E7EB] bg-white p-4">
+                <b className="text-[#002B5C]">What people click</b>
+                {d.clicks.length === 0 ? <p className="text-sm text-[#6B7280] mt-2">No clicks yet.</p> : (
+                    <div className="mt-2 grid md:grid-cols-2 gap-x-6">
+                        {d.clicks.map((c) => <div key={c.key} className="flex justify-between text-sm py-1 border-b border-[#F1F5F9]"><span className="truncate pr-3">{c.key}</span><b>{c.n}</b></div>)}
+                    </div>
+                )}
+            </div>
+
+            <div className="border border-[#E5E7EB] bg-white">
+                <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-[#E5E7EB]">
+                    <b className="text-[#002B5C]">Signed-in leads</b>
+                    <span className="text-xs text-[#6B7280]">Customers who visited while signed in. Only those with marketing consent can be added to a campaign list.</span>
+                    <button type="button" className={`${BTN_P} ml-auto`} disabled={!chosen.length} onClick={toList}>Add selected to a Marketing list ({chosen.length})</button>
+                </div>
+                {d.leads.length === 0 ? <p className="text-sm text-[#6B7280] p-4">No signed-in visitors yet.</p> : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                            <thead><tr className="text-left text-[11px] uppercase tracking-wider text-[#6B7280] bg-[#F9FAFB]">
+                                <th className="p-2 w-8"><input type="checkbox" aria-label="Select all with consent" onChange={(e) => setSel(Object.fromEntries(d.leads.filter((x) => x.can_market).map((x) => [x.email, e.target.checked])))} /></th>
+                                <th className="p-2">Person</th><th className="p-2">Visits</th><th className="p-2">Got to</th><th className="p-2">Clicked</th><th className="p-2">Last seen</th><th className="p-2">Consent</th><th className="p-2" /></tr></thead>
+                            <tbody>
+                                {d.leads.map((x) => (
+                                    <tr key={x.user_id} className="border-t border-[#F1F5F9] align-top">
+                                        <td className="p-2"><input type="checkbox" disabled={!x.can_market} checked={!!sel[x.email]} onChange={(e) => setSel((s) => ({ ...s, [x.email]: e.target.checked }))} title={x.can_market ? "" : "No marketing consent"} /></td>
+                                        <td className="p-2">{x.name || "—"}<div className="text-xs text-[#6B7280]">{x.email}</div>{x.booked && <span className="text-[11px] text-[#166534]">✓ has booked</span>}</td>
+                                        <td className="p-2">{x.visits || 0}</td>
+                                        <td className="p-2 text-xs">{STEP[x.furthest] || "—"}</td>
+                                        <td className="p-2 text-xs">{(x.top_clicks || []).map(([k, n]) => `${k} (${n})`).join(", ") || "—"}</td>
+                                        <td className="p-2 text-xs">{when(x.last_seen)}</td>
+                                        <td className="p-2"><Consent c={x.consent} /></td>
+                                        <td className="p-2 text-right"><button type="button" className="text-xs text-[#CC0033] underline" onClick={() => forget(x)} title="They withdrew consent — delete and stop recording">Forget</button></td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </div>
+
+            <div className="border border-[#E5E7EB] bg-white">
+                <div className="px-4 py-3 border-b border-[#E5E7EB]"><b className="text-[#002B5C]">Started registering, didn't pay</b>
+                    <span className="text-xs text-[#6B7280] ml-2">Your warmest leads. One reminder each, only with marketing consent.</span></div>
+                {d.unfinished.length === 0 ? <p className="text-sm text-[#6B7280] p-4">None in this period.</p> : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                            <thead><tr className="text-left text-[11px] uppercase tracking-wider text-[#6B7280] bg-[#F9FAFB]"><th className="p-2">Person</th><th className="p-2">Seats</th><th className="p-2">Total</th><th className="p-2">When</th><th className="p-2">Consent</th><th className="p-2" /></tr></thead>
+                            <tbody>
+                                {d.unfinished.map((u) => (
+                                    <tr key={u.booking_id} className="border-t border-[#F1F5F9]">
+                                        <td className="p-2">{u.name || "—"}<div className="text-xs text-[#6B7280]">{u.email} · {u.number}</div></td>
+                                        <td className="p-2">{u.seats}</td><td className="p-2">{formatINR(u.total || 0)}</td><td className="p-2 text-xs">{when(u.at)}</td>
+                                        <td className="p-2"><Consent c={u.consent} /></td>
+                                        <td className="p-2 text-right">{u.reminded_at ? <span className="text-xs text-[#6B7280]">Reminded {when(u.reminded_at)}</span>
+                                            : <button type="button" className={BTN} disabled={!u.can_market} title={u.can_market ? "" : "No marketing consent — can't be emailed"} onClick={() => remind(u)}>Send reminder</button>}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}

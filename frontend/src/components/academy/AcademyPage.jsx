@@ -7,6 +7,8 @@ import RegisterModal from "./RegisterModal";
 import { formatINR, mediaUrl, subscribeNewsletter } from "../../lib/api";
 import { fillCard, seatPrice } from "../../lib/workshopPrice";
 import { useFormShield, HoneypotField } from "../../lib/formShield";
+import { trackAcademy, trackAcademyOnce, clickLabel } from "../../lib/academyTrack";
+import { useAuth } from "../../context/AuthContext";
 
 /*
  * Academy page v2 (Dec 2026; backend/academy_page.py) — the approved design
@@ -71,13 +73,18 @@ export default function AcademyPage({ page, ws, preview = false }) {
         navigate(`/academy/register${qs ? `?${qs}` : ""}`, { replace: true });
     }, [canBook, preview, navigate, ws?.max_per_booking]);
     const ctx = { ws, canBook, openReg, waitId, logo: img(intro.logo) || DEFAULT_LOGO };
+    // Insights (Dec 2026): one visit per session + every button/link click on the page.
+    // Never in the staff preview; staff browsers are skipped inside trackAcademy.
+    const { isAuthenticated } = useAuth();
+    useEffect(() => { if (!preview) trackAcademyOnce("visit", "page", isAuthenticated); }, [preview, isAuthenticated]);
+    const onClickCapture = (e) => { if (preview) return; const k = clickLabel(e.target); if (k) trackAcademy("click", k, isAuthenticated); };
 
     const rest = blocks.filter((b) => b.type !== "intro" && (b.type !== "workshop" || ws));
     const navItems = rest.filter((b) => b.nav);
     const firstNav = navItems[0]?.id;
 
     return (
-        <div style={{ background: C.cream }} className="text-[#1F2937]" data-testid="academy-page">
+        <div style={{ background: C.cream }} className="text-[#1F2937]" data-testid="academy-page" onClickCapture={onClickCapture}>
             {/* Tab / Google title: the main heading (+ the sub-heading if different), never "Oakbridge Academy — Oakbridge Academy". */}
             <Seo title={[intro.eyebrow || "Oakbridge Academy", intro.title].filter((x, i, arr) => x && arr.indexOf(x) === i).join(" — ")} description={intro.text} path="/academy" />
             {preview && (
@@ -571,7 +578,11 @@ function Cta({ b, ctx }) {
 
 function Waitlist({ b, band }) {
     const { website, setWebsite, shield } = useFormShield();
+    const { user } = useAuth();
     const [email, setEmail] = useState("");
+    // Signed-in: their email is filled in, so opting in to Academy news is one click
+    // (it goes through the normal newsletter sign-up and its confirmation — that IS the consent).
+    useEffect(() => { if (user?.email && !email) setEmail(user.email); }, [user?.email]); // eslint-disable-line react-hooks/exhaustive-deps
     const [state, setState] = useState("");
     const submit = async (e) => {
         e.preventDefault();

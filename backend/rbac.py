@@ -143,7 +143,7 @@ SECTION_PATHS: dict[str, set[str]] = {
     "spam": {"spam"},
     # /api/admin/workshops. Publishing and cancelling a booking also need a super
     # admin (require_superadmin on those endpoints) — they start sales / free seats.
-    "workshops": {"workshops", "academy-page"},   # + the Academy page editor (academy_page.py)
+    "workshops": {"workshops", "academy-page", "academy-insights"},   # + the Academy page editor (academy_page.py)
     "asterisk-chats": {"asterisk-chats"},
     "audit": {"audit"},
     "careers": {"job-applications", "collections"},

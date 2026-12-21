@@ -6,6 +6,8 @@ import { api, formatApiError, formatINR } from "../../lib/api";
 import { loadRazorpay } from "../../lib/razorpay";
 import { attendeeLines, bookingTotal, seatPrice, EMAIL_RE, GSTIN_RE, WA_RE, INDIAN_STATES, OUTSIDE_INDIA, PIN_RE, POSTAL_RE } from "../../lib/workshopPrice";
 import { Field, Opt, PreviewTools } from "./formParts";
+import { trackAcademy, trackAcademyOnce } from "../../lib/academyTrack";
+import { useAuth } from "../../context/AuthContext";
 
 /*
  * Workshop registration as a pop-up (Academy page v2, Dec 2026). Same rules and
@@ -60,6 +62,14 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
         window.addEventListener("keydown", onKey);
         return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
     }, [open, onClose, asPage]);
+    // Insights: how far people get (registration page -> Books -> Review & pay -> Pay). Not in staff preview.
+    const { isAuthenticated } = useAuth();
+    useEffect(() => {
+        if (!open || preview) return;
+        if (step === 1) trackAcademyOnce("visit", "register", isAuthenticated);
+        if (step === 2) trackAcademyOnce("step", "books", isAuthenticated);
+        if (step === 3) trackAcademyOnce("step", "review", isAuthenticated);
+    }, [open, preview, step, isAuthenticated]);
     useEffect(() => {
         if (asPage) { if (typeof window !== "undefined") window.scrollTo({ top: 0 }); }
         else if (body.current) body.current.scrollTop = 0;
@@ -132,6 +142,7 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
             return;
         }
         if (preview) { toast("Preview — payment is switched off. Use the test tools on this step."); return; }
+        trackAcademy("step", "pay", isAuthenticated);
         setPaying(true);
         const b = { slug: ws.slug, attendees: people, billing, consent: true, whatsapp_opt_in: waOptIn, partner_opt_in: partnerOptIn };
         const sig = JSON.stringify(b);

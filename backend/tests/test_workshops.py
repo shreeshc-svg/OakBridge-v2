@@ -568,7 +568,7 @@ async def main():
     check('async def adm_publish(wid: str, body: PublishIn, user: dict = Depends(require_superadmin))' in src
           and 'async def adm_cancel(wid: str, bid: str, body: CancelIn, user: dict = Depends(require_superadmin))' in src, "publish + cancel are super-admin POSTs")
     rb = open(os.path.join(os.path.dirname(HERE), "rbac.py")).read()
-    check('"workshops": {"workshops", "academy-page"}' in rb, "RBAC section maps /api/admin/workshops")
+    check('"workshops": {"workshops", "academy-page", "academy-insights"}' in rb, "RBAC section maps /api/admin/workshops")
     pay = open(os.path.join(os.path.dirname(HERE), "payments.py")).read()
     check(pay.index("workshops.handle_webhook") < pay.index('order_doc = await db.orders.find_one({"rzp_order_id": rzp_order_id}'), "webhook checks workshop bookings before shop orders")
     srv = open(os.path.join(os.path.dirname(HERE), "server.py")).read()

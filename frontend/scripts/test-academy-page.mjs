@@ -38,6 +38,13 @@ check(/<source media="\(max-width: 767px\)" srcSet=\{img\(s\.image_mobile\)\} \/
 check(/data-testid="reg-offer"/.test(modal), "register: offer line next to the seat badge");
 check(/data-testid="academy-offer-badge"/.test(page) && /w-full flex items-center justify-center gap-2\.5 bg-\[#16A34A\]/.test(page), "price card: offer badge full width, button-sized");
 check(/b\.cta2_link === "register" && b\.cta1_link !== "register" \? amber : ghost/.test(page), "intro: the Register button is the mustard one");
+// Insights tracking (Dec 2026)
+const trk = r("lib/academyTrack.js"), ins = r("components/admin/AcademyInsights.jsx");
+check(/navigator\.webdriver \|\| isStaffBrowser\(\)/.test(trk) && /sendBeacon/.test(trk) && /api\.post\("\/academy\/t"/.test(trk) && !/localStorage\.getItem\("oakbridge_token"\)/.test(trk), "tracking: staff/bots skipped; anonymous by beacon; signed-in via the API client (which alone holds the token)");
+check(/if \(!preview\) trackAcademyOnce\("visit", "page", isAuthenticated\)/.test(page) && /onClickCapture=\{onClickCapture\}/.test(page), "Academy page: one visit per session + clicks (never in staff preview)");
+check(/trackAcademyOnce\("visit", "register", isAuthenticated\)/.test(modal) && /trackAcademy\("step", "pay", isAuthenticated\)/.test(modal) && /if \(!open \|\| preview\) return;/.test(modal), "registration steps tracked (not in preview)");
+check(/disabled=\{!x\.can_market\}/.test(ins) && /disabled=\{!u\.can_market\}/.test(ins), "Insights: only leads with marketing consent can be listed / reminded");
+check(/\["insights", "Insights"\]/.test(adm), "Admin → Academy workshops → Insights tab");
 // routing
 check(/if \(academy\?\.page\) return <AcademyPage/.test(ac) && /data-testid="academy-loading"/.test(ac) && !/WorkshopPage|ComingSoon/.test(ac), "/academy: the Academy page only; a quiet placeholder while loading (no old page flash)");
 check(!existsSync(join(SRC, "components/academy/WorkshopPage.jsx")), "old single-workshop page removed");
