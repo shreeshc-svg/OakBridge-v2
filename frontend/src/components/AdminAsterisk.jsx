@@ -2,19 +2,22 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Send, X } from "lucide-react";
 import { api, formatApiError } from "../lib/api";
+import AsteriskCampaign from "./admin/AsteriskCampaign";
 
 /*
  * Asterisk for Admin (Dec 2026; backend/admin_assistant.py). Super admins only.
  *
  * Ask in plain words — "orders from Suresh Sharma", "unpaid orders this week",
  * "stock of Court Jester", "today's sales", "what's late in OOS". Read-only:
- * it finds and shows; changes are made from the Open links. Nothing is saved:
+ * it finds and shows; changes are made from the Open links. One exception:
+ * "create a campaign" sets up a DRAFT campaign (AsteriskCampaign.jsx) — it never
+ * sends. Nothing else is saved:
  * the conversation lives in this panel until you close the tab.
  *
  * The cards and tables below each answer come straight from the database
  * (the AI only chose which search to run), so every number is the real one.
  */
-const IDEAS = ["Unpaid orders this week", "Orders not shipped yet", "Today's sales", "Low stock", "What's late in OOS"];
+const IDEAS = ["Create a campaign", "Unpaid orders this week", "Orders not shipped yet", "Today's sales", "Low stock", "What's late in OOS"];
 const inr = (v) => `₹${Math.round(Number(v) || 0).toLocaleString("en-IN")}`;
 const day = (s) => (s ? new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—");
 const tone = (s) => ({ paid: "text-[#166534]", failed: "text-[#A61B1B]", pending: "text-[#8A5A00]" }[s] || "text-[#4B5563]");
@@ -39,6 +42,8 @@ function Orders({ rows }) {
 
 function Result({ r }) {
     if (!r) return null;
+    // "Create a campaign …" (assistant_campaign.py): the steps run inside the answer.
+    if (r.kind === "campaign_start") return <AsteriskCampaign topic={r.topic} />;
     if (r.kind === "orders") return r.rows.length ? <Orders rows={r.rows} /> : null;
     if (r.kind === "order" && r.order) {
         const o = r.order;
@@ -111,7 +116,7 @@ function Result({ r }) {
 
 export default function AdminAsterisk() {
     const [open, setOpen] = useState(false);
-    const [msgs, setMsgs] = useState([{ role: "assistant", content: "Hi! I'm Asterisk for Admin. Ask me to find orders, customers, stock, sales or what's late in OOS — I only look things up." }]);
+    const [msgs, setMsgs] = useState([{ role: "assistant", content: "Hi! I'm Asterisk for Admin. Ask me to find orders, customers, stock, sales or what's late in OOS — or say “create a campaign” and I'll set up a draft (I never send)." }]);
     const [input, setInput] = useState("");
     const [busy, setBusy] = useState(false);
     const endRef = useRef(null);
@@ -144,7 +149,7 @@ export default function AdminAsterisk() {
                     <div className="bg-[#002B5C] text-white px-4 py-3 flex items-center justify-between">
                         <div>
                             <div className="font-serif text-lg">Asterisk <span className="text-[#F5B841]">for Admin</span></div>
-                            <div className="text-[10px] uppercase tracking-widest text-white/60">Super admins · read-only · not saved</div>
+                            <div className="text-[10px] uppercase tracking-widest text-white/60">Super admins · creates drafts · never sends</div>
                         </div>
                         <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="p-2 md:hidden"><X size={20} /></button>
                     </div>
@@ -165,7 +170,7 @@ export default function AdminAsterisk() {
                     </div>
                     <div className="border-t border-[#E5E7EB] p-2.5 flex gap-2 [padding-bottom:max(0.625rem,env(safe-area-inset-bottom))]">
                         <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); ask(); } }}
-                            placeholder="Find an order, customer, book…" className="flex-1 border border-[#E5E7EB] px-3 py-2 text-base md:text-sm outline-none focus:border-[#002B5C]" />
+                            placeholder="Ask, or say “create a campaign”…" className="flex-1 border border-[#E5E7EB] px-3 py-2 text-base md:text-sm outline-none focus:border-[#002B5C]" />
                         <button type="button" onClick={() => ask()} disabled={busy || !input.trim()} aria-label="Ask" className="bg-[#002B5C] text-white px-3 disabled:opacity-50"><Send size={16} /></button>
                     </div>
                 </div>

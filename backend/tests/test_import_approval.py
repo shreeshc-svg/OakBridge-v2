@@ -30,7 +30,7 @@ def check(cond, label):
 
 
 src = open(os.path.join(os.path.dirname(HERE), "marketing.py"), encoding="utf-8").read()
-want = {"_approval_refusal", "audience_filter", "_contact_filter"}
+want = {"_approval_refusal", "audience_filter", "audience_core", "_rule_parts", "_contact_filter"}
 fns = [n for n in ast.parse(src).body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in want]
 assert {f.name for f in fns} == want
 dead = [n for n in ast.parse(src).body if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "DEAD_STATUSES" for t in n.targets)]
@@ -62,6 +62,7 @@ check(refusal({**imp, "status": "approved"}, {"email": "ops@oakbridge.in", "role
 
 async def audience():
     db = DB()
+    ns["db"] = db
     people = [
         {"id": "sub", "email_consent": {"status": "subscribed"}, "email_status": "valid", "lists": ["L"]},
         {"id": "new", "email_consent": {"status": "none"}, "permission_pending": True, "email_status": "valid", "lists": ["L"]},

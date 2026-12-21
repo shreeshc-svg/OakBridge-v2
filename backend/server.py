@@ -2239,6 +2239,8 @@ app.include_router(oos_router)
 from chat_log import admin_router as asterisk_admin_router, public_router as asterisk_router  # noqa: E402
 from admin_assistant import router as admin_assistant_router  # noqa: E402  (Asterisk for Admin — super admins, read-only)
 app.include_router(admin_assistant_router)
+from assistant_campaign import router as assistant_campaign_router  # noqa: E402  (Asterisk for Admin — create a campaign DRAFT; never sends)
+app.include_router(assistant_campaign_router)
 from system_health import router as system_health_router  # noqa: E402  (Admin → System health — super admins, read-only)
 app.include_router(system_health_router)
 from stock_alerts import router as stock_alerts_router  # noqa: E402  (low / out-of-stock emails — also registers the job)

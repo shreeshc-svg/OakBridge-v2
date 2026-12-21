@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup — Asterisk for Admin: create a campaign</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  *{box-sizing:border-box} body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#E9EDF2;color:#1F2937}
+  .wrap{display:flex;gap:28px;align-items:flex-start;justify-content:center;padding:28px 16px;flex-wrap:wrap}
+  .serif{font-family:Georgia,'Times New Roman',serif}
+  /* the real panel: 440 wide, navy header, grey body — same as AdminAsterisk.jsx */
+  .panel{width:440px;background:#fff;border:1px solid #E5E7EB;box-shadow:0 20px 50px rgba(0,0,0,.18);display:flex;flex-direction:column}
+  .hd{background:#002B5C;color:#fff;padding:12px 16px}
+  .hd .t{font-size:18px} .hd .t b{color:#F5B841;font-weight:400} .hd .s{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.6)}
+  .bd{background:#F5F7FA;padding:12px;display:flex;flex-direction:column;gap:12px}
+  .me{align-self:flex-end;max-width:90%;background:#002B5C;color:#fff;padding:8px 12px}
+  .ai{align-self:flex-start;max-width:90%;background:#fff;border:1px solid #E5E7EB;color:#002B5C;padding:8px 12px}
+  .card{background:#fff;border:1px solid #E5E7EB;padding:12px;font-size:13px}
+  .card h4{margin:0 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#6B7280}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{border:1px solid #CBD5E1;background:#fff;border-radius:999px;padding:5px 12px;font-size:12px}
+  .chip.on{background:#002B5C;color:#fff;border-color:#002B5C}
+  .row{display:flex;align-items:center;gap:8px;padding:5px 0;border-top:1px solid #F1F5F9}
+  .row:first-of-type{border-top:0} .row .n{margin-left:auto;color:#6B7280;font-variant-numeric:tabular-nums}
+  .tag{font-size:10px;text-transform:uppercase;letter-spacing:.06em;padding:1px 6px;background:#EEF2FF;color:#3730A3}
+  .tag.seg{background:#F3F0FA;color:#5B3FA0}
+  input[type=checkbox]{accent-color:#002B5C;margin:0}
+  .sub{font-size:11px;color:#6B7280}
+  .btn{display:inline-block;background:#002B5C;color:#fff;padding:8px 14px;font-size:13px;border:0}
+  .btn.g{background:#15803D} .btn.o{background:#fff;color:#002B5C;border:1px solid #002B5C}
+  .kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-variant-numeric:tabular-nums}
+  .kv .tot{font-weight:700;color:#002B5C;border-top:1px solid #E5E7EB;padding-top:6px;margin-top:2px}
+  .warn{background:#FFF8E6;border:1px solid #F5D48A;color:#7A5200;padding:6px 8px;font-size:12px}
+  .ok{background:#ECFDF3;border:1px solid #A7E3BF;color:#166534;padding:8px 10px;font-size:13px}
+  .fld{display:block;margin-top:8px} .fld span{display:block;font-size:11px;color:#6B7280}
+  .fld div{border:1px solid #D1D5DB;padding:6px 8px;background:#fff;color:#1F2937}
+  .step{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#94A3B8;text-align:center}
+  .ft{border-top:1px solid #E5E7EB;padding:10px;display:flex;gap:8px}
+  .ft div{flex:1;border:1px solid #E5E7EB;padding:8px 12px;color:#9CA3AF} .ft b{background:#002B5C;color:#fff;padding:8px 12px;font-weight:400}
+  .notes{width:380px;background:#fff;border:1px solid #D7DEE7;padding:18px 20px}
+  .notes h2{margin:0 0 4px;font-size:20px;color:#002B5C} .notes h3{margin:16px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#6B7280}
+  .notes ul{margin:0;padding-left:18px} .notes li{margin:4px 0}
+  .ex{font-size:11px;color:#B45309}
+  .launcher{width:56px;height:56px;border-radius:50%;background:#002B5C;color:#F5B841;display:flex;align-items:center;justify-content:center;font-size:24px;box-shadow:0 6px 18px rgba(0,0,0,.25);margin:10px 0 0 auto}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- ======================= THE PANEL ======================= -->
+<div>
+<div class="panel">
+  <div class="hd">
+    <div class="t serif">Asterisk <b>for Admin</b></div>
+    <div class="s">Super admins · creates drafts · never sends</div>
+  </div>
+  <div class="bd">
+
+    <div class="step">① you ask</div>
+    <div class="me">Create a campaign for the DPDP workshop</div>
+
+    <div class="step">② channel</div>
+    <div class="ai">Sure. Email or WhatsApp?</div>
+    <div class="chips"><span class="chip on">Email</span><span class="chip">WhatsApp</span></div>
+
+    <div class="step">③ who gets it — you tick, Asterisk never picks</div>
+    <div class="ai">Which lists and segments should it go to?</div>
+    <div class="card">
+      <h4>Send to</h4>
+      <div class="row"><input type="checkbox" checked><span>Boutique Law Firms</span><span class="tag">list</span><span class="n">412</span></div>
+      <div class="row"><input type="checkbox" checked><span>MSME</span><span class="tag">list</span><span class="n">538</span></div>
+      <div class="row"><input type="checkbox" checked><span>PSUs</span><span class="tag">list</span><span class="n">196</span></div>
+      <div class="row"><input type="checkbox"><span>Medium</span><span class="tag">list</span><span class="n">143</span></div>
+      <div class="row"><input type="checkbox"><span>Large</span><span class="tag">list</span><span class="n">88</span></div>
+      <div class="row"><input type="checkbox" checked><span>Academy leads (consented)</span><span class="tag seg">segment</span><span class="n">27</span></div>
+      <div class="row"><input type="checkbox"><span>Bought a DPDP book</span><span class="tag seg">segment</span><span class="n">64</span></div>
+      <div class="sub" style="margin-top:4px">Search lists… · showing 7 of 14</div>
+
+      <h4 style="margin-top:12px">Leave out</h4>
+      <div class="row"><input type="checkbox" checked><span>Already booked the workshop</span><span class="tag seg">segment</span><span class="n">0</span></div>
+      <div class="row"><input type="checkbox"><span>Legal Tech Exhibitors</span><span class="tag">list</span><span class="n">31</span></div>
+
+      <h4 style="margin-top:12px">Address quality</h4>
+      <div class="chips"><span class="chip on">✓ Verified</span><span class="chip on">✓ Valid</span><span class="chip">Risky</span></div>
+      <div style="margin-top:10px"><span class="btn">Show audience &amp; price</span></div>
+    </div>
+
+    <div class="step">④ audience &amp; price — counted in the database</div>
+    <div class="ai">Here's who it reaches and what it costs.</div>
+    <div class="card">
+      <h4>Audience</h4>
+      <div class="kv">
+        <span>In the ticked lists &amp; segments</span><span>1,173</span>
+        <span class="sub">− in more than one list (counted once)</span><span class="sub">−64</span>
+        <span class="sub">− no marketing consent</span><span class="sub">−58</span>
+        <span class="sub">− unsubscribed / bounced / erased</span><span class="sub">−21</span>
+        <span class="sub">− risky (not ticked)</span><span class="sub">−97</span>
+        <span class="tot">Will receive it</span><span class="tot">933</span>
+      </div>
+      <div class="sub" style="margin-top:4px">Verified 402 · Valid 531</div>
+
+      <h4 style="margin-top:12px">Price</h4>
+      <div class="kv">
+        <span>Sending — Amazon SES<br><span class="sub">$0.10 per 1,000 · ₹88 / $</span></span><span>₹8.21</span>
+        <span>Mailbox checks before sending<br><span class="sub">288 never checked · ₹0.88 each · optional</span></span><span>up to ₹253.44</span>
+        <span class="tot">Total</span><span class="tot">up to ₹261.65</span>
+      </div>
+      <div class="sub" style="margin-top:4px">SES check budget left this month: ₹612.00</div>
+      <div class="warn" style="margin-top:8px">Same count and price as the Send screen in Marketing → Campaigns — it is the same calculation.</div>
+    </div>
+
+    <div class="step">⑤ name &amp; subject — drafted, you edit</div>
+    <div class="ai">I've drafted a name and subject. Change anything, then create the draft.</div>
+    <div class="card">
+      <label class="fld"><span>Campaign name</span><div>DPDP Readiness Lab — Hot Seat offer</div></label>
+      <label class="fld"><span>Subject</span><div>DPDP Act: half a day to get your organisation ready — ₹3,500 Hot Seat</div></label>
+      <label class="fld"><span>Preview line</span><div>5 Feb 2027 · Constitution Club of India, New Delhi · limited seats</div></label>
+      <label class="fld"><span>Start the content from</span><div>Workshop template — banner, price, Register button ▾</div></label>
+      <div style="margin-top:10px;display:flex;gap:8px"><span class="btn g">Create draft</span><span class="btn o">Change audience</span></div>
+      <div class="sub" style="margin-top:6px">Creates a draft only. Nothing is sent.</div>
+    </div>
+
+    <div class="step">⑥ done</div>
+    <div class="ok">✓ Draft created: <b>DPDP Readiness Lab — Hot Seat offer</b><br>
+      933 recipients · up to ₹261.65 · nothing sent.<br>
+      <u>Open in Marketing → Campaigns →</u></div>
+    <div class="ai">Edit the content, send yourself a test, and press Send there when ready.</div>
+  </div>
+  <div class="ft"><div>Ask, or say "create a campaign"…</div><b>➤</b></div>
+</div>
+<div class="launcher">✳</div>
+</div>
+
+<!-- ======================= NOTES ======================= -->
+<div class="notes">
+  <h2 class="serif">How it works</h2>
+  <div class="ex">Counts, prices and the three segments on the left are examples. The list names are your real imports. The live picker shows every list and segment you have in Marketing → Lists &amp; segments.</div>
+
+  <h3>What Asterisk does</h3>
+  <ul>
+    <li>Say “create a campaign…” in plain words. It asks <b>Email or WhatsApp</b>, then shows the picker.</li>
+    <li>The lists and segments come from Marketing. <b>You tick them</b>; the AI never chooses who gets mail.</li>
+    <li>It shows the <b>audience and price</b> from the database, using the same calculation as the Send screen.</li>
+    <li>It drafts a name, subject and preview line. You can edit them.</li>
+    <li>It <b>creates a draft</b> in Marketing → Campaigns and links to it.</li>
+  </ul>
+
+  <h3>What it never does</h3>
+  <ul>
+    <li>Send, schedule or test-send. Sending stays in Marketing, with its usual confirmation.</li>
+    <li>Pay for mailbox checks. The price only shows what checks <i>would</i> cost.</li>
+    <li>Reach people without consent. The usual rules apply: subscribed only; unsubscribed, bounced and erased are always left out.</li>
+  </ul>
+
+  <h3>WhatsApp</h3>
+  <ul>
+    <li>Same steps. Price = recipients × your marketing rate × 1.18 GST. You pick an approved template instead of a subject.</li>
+  </ul>
+
+  <h3>Who can use it</h3>
+  <ul>
+    <li>Super admins, as Asterisk for Admin today. The header changes from “read-only” to “creates drafts · never sends”.</li>
+  </ul>
+</div>
+
+</div>
+</body>
+</html>

@@ -198,3 +198,46 @@ def summary(tool: str, args: dict, result: dict) -> str:
         late = sum(1 for r in rows if r.get("urgency") == "overdue")
         return f"{late} late and {len(rows) - late} due today in OOS." if rows else "Nothing late or due today in OOS."
     return ""
+
+
+# ------------------------------------------------- create a campaign (Dec 2026) ---
+# "Create a campaign …" opens the campaign steps in the panel (assistant_campaign.py):
+# deterministic, no model — the admin then ticks the lists, sees the price and
+# creates a DRAFT. The model only ever drafts the name / subject / preview line.
+_CAMPAIGN_ASK = re.compile(
+    r"\b(create|make|new|start|draft|set\s*up|build|prepare|write)\b[^.?!]{0,60}\bcampaign\b", re.I)
+
+
+def wants_campaign(message: str) -> bool:
+    return bool(_CAMPAIGN_ASK.search(message or ""))
+
+
+SUGGEST = (
+    "You write marketing email copy for Oakbridge Publishing, an Indian publisher of law, tax and academic books "
+    "that also runs Oakbridge Academy workshops. From the admin's request, draft a campaign. Reply with JSON only: "
+    '{"name": "<internal campaign name, max 80 chars>", "subject": "<email subject, max 90 chars>", '
+    '"preheader": "<preview line shown after the subject, max 110 chars>"}. '
+    "Plain, specific, no emojis, no ALL CAPS, no invented facts, prices or dates — only what the request says. "
+    "For WhatsApp, subject and preheader are empty strings."
+)
+
+
+def clean_suggestion(text: str, topic: str, channel: str) -> dict:
+    """The model's draft, cut to size; anything missing falls back to the
+    admin's own words. Never trusted beyond being text in a form they edit."""
+    out = {"name": "", "subject": "", "preheader": ""}
+    m = re.search(r"\{.*\}", text or "", re.S)
+    if m:
+        try:
+            d = json.loads(m.group(0))
+            if isinstance(d, dict):
+                out = {"name": _text(d.get("name"), 80), "subject": _text(d.get("subject"), 90), "preheader": _text(d.get("preheader"), 110)}
+        except ValueError:
+            pass
+    if not out["name"]:
+        t = re.sub(_CAMPAIGN_ASK, "", topic or "").strip(" .,:-")
+        t = re.sub(r"^(for|about|on)\s+(the\s+)?", "", t, flags=re.I) or "New campaign"
+        out["name"] = _text(t[:1].upper() + t[1:], 80)
+    if channel != "email":
+        out["subject"] = out["preheader"] = ""
+    return out

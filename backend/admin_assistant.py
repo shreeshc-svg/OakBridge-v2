@@ -1,7 +1,9 @@
 """Asterisk for Admin — POST /api/admin/assistant (Dec 2026).
 
 Super admins only (require_superadmin, and the /api/admin/assistant path is in
-no section, so require_admin fails closed for everyone else too). Read-only.
+no section, so require_admin fails closed for everyone else too). Read-only —
+except "create a campaign", which makes a DRAFT (assistant_campaign.py) and
+never sends.
 Conversations are NOT saved; each search is written to the audit log (who
 looked up what — it's access to customers' personal data).
 
@@ -213,6 +215,10 @@ async def ask(body: AskBody, user: dict = Depends(require_superadmin)):
     message = " ".join((body.message or "").split())[:500]
     if not message:
         raise HTTPException(status_code=400, detail="Ask something.")
+    if core.wants_campaign(message):
+        # "Create a campaign …": the steps run in the panel (assistant_campaign.py) —
+        # pick channel, tick lists, see the price, create a draft. No model here.
+        return {"reply": "Sure. Email or WhatsApp?", "tool": "campaign", "result": {"kind": "campaign_start", "topic": message}}
     plan = await _plan(message, body.history or [])
     tool = plan.get("tool")
     if tool == "none" or tool not in core.TOOLS:

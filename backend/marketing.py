@@ -1374,33 +1374,71 @@ async def _rule_emails(rule: dict) -> Optional[set]:
     return None
 
 
+async def _rule_parts(rules: list) -> list:
+    """Segment / campaign rules -> Mongo conditions, all of which must hold."""
+    parts = []
+    for r in rules or []:
+        if r.get("type") == "source":
+            parts.append({"source": r.get("value")})
+        elif r.get("type") == "status":
+            parts.append({"email_status": r.get("value")})
+        else:
+            emails = await _rule_emails(r)
+            if emails is not None:
+                parts.append({"email_norm": {"$in": list(emails)}})
+    return parts
+
+
+async def audience_core(aud: dict) -> dict:
+    """Who is in the ticked lists and segments, minus the left-out ones —
+    BEFORE consent, suppression and address quality (audience_filter adds
+    those). Also used by the Asterisk campaign quote to say why people drop.
+
+    Segments (Dec 2026): a segment has no members of its own — it is whoever
+    its rules match. Ticking one used to add its id to `lists $in`, which no
+    contact carries, so a campaign "to" a segment silently reached nobody from
+    it. Now each ticked segment adds its own rules as one more "or", and a
+    left-out segment removes whoever its rules match."""
+    flt: dict = {}
+    ids = [i for i in aud.get("list_ids") or [] if isinstance(i, str)]
+    out_ids = [i for i in aud.get("exclude_list_ids") or [] if isinstance(i, str)]
+    segs: dict = {}
+    if ids or out_ids:
+        async for sg in db.mk_lists.find({"id": {"$in": ids + out_ids}, "kind": "segment"}, {"_id": 0, "id": 1, "rules": 1}):
+            segs[sg["id"]] = sg.get("rules") or []
+    ors = []
+    static_in = [i for i in ids if i not in segs]
+    if static_in:
+        ors.append({"lists": {"$in": static_in}})
+    for i in ids:
+        if i in segs:
+            parts = await _rule_parts(segs[i])
+            ors.append({"$and": parts} if parts else {})
+    and_parts = await _rule_parts(aud.get("rules") or [])
+    if ors:
+        flt["$or"] = ors
+    static_out = [i for i in out_ids if i not in segs]
+    if static_out:
+        flt["lists"] = {"$nin": static_out}
+    nor = []
+    for i in out_ids:
+        if i in segs:
+            parts = await _rule_parts(segs[i])
+            nor.append({"$and": parts} if parts else {})
+    if nor:
+        and_parts.append({"$nor": nor})
+    if and_parts:
+        flt["$and"] = and_parts
+    return flt
+
+
 async def audience_filter(campaign: dict) -> dict:
     """Mongo filter for who a campaign MAY go to. Consent and suppression are
     applied here, always — no option skips them. For email, which of these
     candidates are actually sent is decided when the campaign is prepared
     (mailbox checks + risk rules, core.send_decision)."""
     aud = campaign.get("audience") or {}
-    flt: dict = {}
-    ors = []
-    if aud.get("list_ids"):
-        ors.append({"lists": {"$in": aud["list_ids"]}})
-    rules = aud.get("rules") or []
-    and_parts = []
-    for r in rules:
-        if r.get("type") == "source":
-            and_parts.append({"source": r.get("value")})
-        elif r.get("type") == "status":
-            and_parts.append({"email_status": r.get("value")})
-        else:
-            emails = await _rule_emails(r)
-            if emails is not None:
-                and_parts.append({"email_norm": {"$in": list(emails)}})
-    if ors:
-        flt["$or"] = ors
-    if and_parts:
-        flt["$and"] = and_parts
-    if aud.get("exclude_list_ids"):
-        flt["lists"] = {"$nin": aud["exclude_list_ids"]}
+    flt = await audience_core(aud)
     if campaign.get("channel") == "whatsapp":
         flt["wa_consent.status"] = "subscribed"
         flt["phone"] = {"$nin": [None, ""]}
@@ -3968,6 +4006,13 @@ async def adm_audience(cid: str):
     c = await db.mk_campaigns.find_one({"id": cid}, {"_id": 0})
     if not c:
         raise HTTPException(status_code=404, detail="Campaign not found")
+    return await audience_quote(c)
+
+
+async def audience_quote(c: dict) -> dict:
+    """Count + price for a campaign (saved or not yet). The Send screen and
+    Asterisk for Admin's "create a campaign" (assistant_campaign.py) both call
+    this, so they can never show different numbers."""
     flt = await audience_filter(c)
     # Counted in the database (aggregation), not by loading every contact.
     by: dict = {}

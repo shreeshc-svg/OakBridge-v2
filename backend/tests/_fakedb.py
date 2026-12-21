@@ -50,6 +50,10 @@ def _match(doc, q):
             if not all(_match(doc, s) for s in v):
                 return False
             continue
+        if k == "$nor":
+            if any(_match(doc, s) for s in v):
+                return False
+            continue
         vals = _values(doc, k)
         present = bool(vals)
         flat = _flat(vals)
