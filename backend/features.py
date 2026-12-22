@@ -464,12 +464,6 @@ def _unsub_page(title: str, body: str, status: int = 200) -> Response:
     )
 
 
-async def is_opted_out(email: str) -> bool:
-    """True if this inbox has asked not to receive product email."""
-    key = normalise_email(email or "")
-    return bool(key) and await db.email_optouts.find_one({"email_key": key}) is not None
-
-
 async def _apply_unsubscribe(token: str) -> bool:
     from emailer import email_from_unsubscribe_token
 

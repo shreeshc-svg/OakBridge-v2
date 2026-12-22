@@ -153,11 +153,6 @@ def clean_sections(sections: dict) -> dict:
     return out
 
 
-def clean_areas(areas: dict) -> dict:
-    """Legacy (per-area) access, kept for old records; new saves use sections."""
-    return {a: v for a, v in (areas or {}).items() if a in AREAS and v in LEVELS and v != "none"}
-
-
 def restrict(stages: dict, access: Optional[dict], superadmin: bool) -> dict:
     """A title's stages as this person may see them: a Hidden stage keeps only
     its status (so the 13-step bar still reads right) and is marked restricted
@@ -213,10 +208,6 @@ def stage_settings(overrides: Optional[dict]) -> dict:
         out[s["key"]] = {"days": int(days) if isinstance(days, int) and 0 < days <= 365 else s["days"],
                          "owner": o.get("owner") or None}
     return out
-
-
-def add_days(start: date, days: int) -> str:
-    return (start + timedelta(days=days)).isoformat()
 
 
 # ------------------------------------------------------ working days (Dec 2026) ---

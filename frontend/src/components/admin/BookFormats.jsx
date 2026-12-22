@@ -58,7 +58,7 @@ export default function BookFormats({ book, onAnchorPrice, onChanged }) {
 
     useEffect(() => {
         adminGetBookFormats(book.id).then(fromServer).catch((e) => toast.error(formatApiError(e)));
-    }, [book.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [book.id]);
 
     const startFresh = () => {
         const mine = GUESS(book.binding);

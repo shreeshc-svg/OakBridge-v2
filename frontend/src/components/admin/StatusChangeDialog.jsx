@@ -116,7 +116,7 @@ export default function StatusChangeDialog({ order, nextStatus, busy, onConfirm,
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [busy, onCancel]);  // eslint-disable-line react-hooks/exhaustive-deps
+    }, [busy, onCancel]);
 
     return (
         <div

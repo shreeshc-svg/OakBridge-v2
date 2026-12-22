@@ -974,7 +974,6 @@ export const mkExportList = (id, format = "xlsx", q = "") =>
 export const mkCreateList = (body) => api.post("/admin/marketing/lists", body).then((r) => r.data);
 export const mkRenameList = (id, name) => api.patch(`/admin/marketing/lists/${id}`, { name }).then((r) => r.data);
 export const mkRenameImport = (id, name) => api.patch(`/admin/marketing/imports/${id}`, { name }).then((r) => r.data);
-export const mkDeleteList = (id) => api.delete(`/admin/marketing/lists/${id}`).then((r) => r.data);
 export const mkCampaigns = () => api.get("/admin/marketing/campaigns").then((r) => r.data);
 // Who got which email, and when (backend/marketing_people.py).
 export const mkPeopleSearch = (q) => api.get("/admin/marketing/people", { params: { q } }).then((r) => r.data);

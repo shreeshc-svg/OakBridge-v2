@@ -39,7 +39,6 @@ function save(next) {
     listeners.forEach((f) => f());
 }
 
-export const wishlistIds = () => load();
 export const isWished = (id) => load().includes(id);
 
 /** Add or remove; returns true when the book is now on the list. */

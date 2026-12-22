@@ -458,7 +458,3 @@ def validate_subjects(raw: Optional[dict], subject: str, preheader: str, context
         return None, "no suggestion passed the checks"
     return {"subjects": out[:3], "preheader": pre}, ""
 
-
-# ======================================================= next actions ===
-def next_action_findings(actions: list) -> list:
-    return [f"{a['title']} — {a['audience']} people." for a in actions]
