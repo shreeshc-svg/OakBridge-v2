@@ -198,6 +198,28 @@ def balances(emp: dict, fy: str, today: date, requests: list, adjustments: list)
     return out
 
 
+def left_for_approver(emp: dict, req: dict, requests: list, adjustments: list, today: date) -> dict:
+    """What the person has left, for whoever is approving `req` (Dec 2026).
+
+    `req` itself is taken out first: a pending request already holds its days,
+    so the plain balance would read "0 left" for someone asking for their last
+    2 — and look like they can't afford it. `after` = what remains of the asked
+    type if this is approved. Their OTHER pending requests still count as taken.
+
+    Counted in the leave year the request falls in, and as of its first day
+    when that is still ahead — the same date check_request() tests earned leave
+    and comp-offs on — so `after` can't go below 0 for a request the rules allowed."""
+    start = d(req["start"])
+    fy, on = hr_core.fiscal_year(start), max(today, start)
+    others = [r for r in requests if r.get("id") != req.get("id")]
+    b = balances(emp, fy, on, others, adjustments)
+    left = {t: max(0.0, b[t]["available"]) for t in ("CL", "SL", "EL", "OPT", "COMP")}
+    lt = req.get("type")
+    return {"fy": fy, "confirmed": is_confirmed(emp, on), "left": left,
+            "after": max(0.0, left[lt] - float(req.get("days") or 0)) if lt in left else None,
+            "lop_used": b["LOP"]["used"]}
+
+
 # --------------------------------------------------------------- checking ---
 class Refused(ValueError):
     pass

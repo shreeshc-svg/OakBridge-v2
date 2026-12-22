@@ -319,10 +319,16 @@ async def leave_approvals(user: dict = Depends(get_current_user)):
     people, me, acc = await _ctx(user)
     if not _member(me, acc):
         raise HTTPException(status_code=403, detail="Not set up in the HRM.")
-    reqs = [r for r in await _all_requests() if _waiting_for(r, me, acc)]
+    everything = await _all_requests()
+    reqs = [r for r in everything if _waiting_for(r, me, acc)]
     names = {p["id"]: p.get("name", "") for p in people.values()}
     reqs.sort(key=lambda r: r["start"])
-    return {"rows": [{**r, "name": names.get(r["emp_id"], ""), "label": LABEL.get(r["type"], r["type"])} for r in reqs]}
+    # What each person has left, beside their name (Dec 2026) — only for the
+    # requests this approver is deciding, so nobody sees a balance they couldn't already.
+    adjs = await _adjustments() if reqs else []
+    return {"rows": [{**r, "name": names.get(r["emp_id"], ""), "label": LABEL.get(r["type"], r["type"]),
+                      "balance": core.left_for_approver(people[r["emp_id"]], r, everything, adjs, _today()) if r["emp_id"] in people else None}
+                     for r in reqs]}
 
 
 class DecideBody(BaseModel):

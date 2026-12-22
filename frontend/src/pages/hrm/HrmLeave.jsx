@@ -15,6 +15,8 @@ import {
  */
 export const fmt = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—");
 const span = (r) => (r.start === r.end ? fmt(r.start) : `${fmt(r.start)} – ${fmt(r.end)}`);
+// The leave year today falls in (April–March), as the server writes it: "2026-27".
+const fyNow = () => { const t = new Date(); const y = t.getMonth() >= 3 ? t.getFullYear() : t.getFullYear() - 1; return `${y}-${String(y + 1).slice(-2)}`; };
 const n = (x) => (Number.isInteger(x) ? String(x) : (Math.round(x * 2) / 2).toFixed(1));
 const FLAG = {
     medical_certificate_needed: "Medical certificate needed (over 3 days)",
@@ -246,6 +248,23 @@ function MyRequests({ rows, onChange }) {
     );
 }
 
+/* "Left: Casual 3 → 1 · Sick 6 · …" beside the name, so the approver needn't
+   look anything up. The asked-for type is bold and shows what would remain.
+   Numbers from hr_leave_core.left_for_approver (this request not yet taken off). */
+function LeftText({ r }) {
+    const b = r.balance;
+    if (!b) return null;
+    if (!b.confirmed) return <span className="text-xs text-[#92400E]" data-testid="hrm-approval-left">On probation — no paid leave yet{b.lop_used ? ` · Loss of pay used ${n(b.lop_used)}` : ""}</span>;
+    return (
+        <span className="text-xs text-[#4B5563]" data-testid="hrm-approval-left">
+            Left{b.fy === fyNow() ? "" : ` (${b.fy})`}: {KIND.map(([k, label], i) => (
+                <React.Fragment key={k}>{i > 0 && " · "}
+                    {k === r.type ? <b className="text-[#002B5C]">{label} {n(b.left[k])} → {n(b.after)} after this</b> : `${label} ${n(b.left[k])}`}</React.Fragment>
+            ))}{b.lop_used ? ` · Loss of pay used ${n(b.lop_used)}` : ""}
+        </span>
+    );
+}
+
 export function Approvals({ hr, onChange, compact = false }) {
     const [rows, setRows] = useState(null);
     const load = useCallback(() => leaveApprovals().then(setRows).catch(() => setRows([])), []);
@@ -270,8 +289,8 @@ export function Approvals({ hr, onChange, compact = false }) {
                 <ul className={`divide-y divide-[#F3F4F6] ${compact ? "" : "mt-2"}`}>
                     {rows.slice(0, compact ? 5 : 200).map((r) => (
                         <li key={r.id} className={`${compact ? "py-2" : "px-4 py-3"} text-sm`}>
+                            <div className="flex flex-wrap items-baseline gap-x-2 mb-1"><b className="text-[#002B5C]">{r.name}</b><LeftText r={r} /></div>
                             <div className="flex flex-wrap items-center gap-2">
-                                <b className="text-[#002B5C]">{r.name}</b>
                                 <span>{r.label}</span>
                                 <span className="text-[#4B5563]">{r.type === "COMP_EARN" ? `working ${fmt(r.worked_on)}` : `${span(r)} · ${r.days} day(s)`}</span>
                                 {r.stage === "hr" && <span className="text-[10px] uppercase tracking-wider text-[#B4750F]">HR step</span>}
@@ -426,7 +445,7 @@ function HrTools({ superadmin }) {
     const [rows, setRows] = useState([]);
     const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
     useEffect(() => { hrmPeople().then(setPeople).catch(() => {}); leaveAdjustments().then(setRows).catch(() => {}); }, []);
-    const thisFy = (() => { const d = new Date(); const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${String(y + 1).slice(-2)}`; })();
+    const thisFy = fyNow();
     const add = async (e) => {
         e.preventDefault();
         try { await leaveAdjust({ ...f, fy: f.fy || thisFy, days: Number(f.days) }); toast.success("Saved."); setF({ ...f, days: "", note: "" }); setRows(await leaveAdjustments()); }

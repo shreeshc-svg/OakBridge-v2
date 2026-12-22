@@ -67,6 +67,25 @@ check("probation" in refused(chk, NEW, "EL", "2026-11-20"), "on probation: EL re
 check(chk(NEW, "LOP", "2026-11-20")["days"] == 1, "on probation: LOP allowed")
 check(L.balances(NEW, FY, TODAY, [], [])["CL"]["entitled"] == 0, "no CL until confirmed")
 
+print("-- what the approver sees beside the name --")
+two = req(E, "CL", "2026-11-26", "2026-11-27", status="pending")
+rs = [req(E, "CL", "2026-06-01", "2026-06-04"), two, req(E, "SL", "2026-07-06")]
+b = L.left_for_approver(E, two, rs, [], TODAY)
+check(L.balances(E, FY, TODAY, rs, [])["CL"]["available"] == 0 and b["left"]["CL"] == 2 and b["after"] == 0,
+      "asking for the last 2 CL reads 2 -> 0, not '0 left'")
+check(b["left"]["SL"] == 5 and b["left"]["OPT"] == 1 and set(b["left"]) == {"CL", "SL", "EL", "OPT", "COMP"}, "every other type is listed too")
+other = req(E, "CL", "2026-12-01", status="pending")
+check(L.left_for_approver(E, other, [two, other], [], TODAY)["left"]["CL"] == 4, "their other pending requests still count as taken")
+far = {**req(E, "EL", "2027-02-15"), "status": "pending"}
+check(L.left_for_approver(E, far, [far], [], TODAY)["left"]["EL"] == L.el_balance(E, FY, date(2027, 2, 15), [], [])["available"],
+      "earned leave counted up to the day the leave starts, as the rules check it")
+nxt = {**req(E, "CL", "2027-04-20"), "status": "pending"}
+check(L.left_for_approver(E, nxt, rs + [nxt], [], TODAY)["fy"] == "2027-28" and L.left_for_approver(E, nxt, rs + [nxt], [], TODAY)["left"]["CL"] == 6,
+      "leave in April uses next year's balance")
+lop = {**req(NEW, "LOP", "2026-11-20"), "status": "pending"}
+b = L.left_for_approver(NEW, lop, [lop], [], TODAY)
+check(not b["confirmed"] and b["after"] is None and b["lop_used"] == 0, "probation is flagged; loss of pay has no balance to go down")
+
 print("-- work from home --")
 w = chk(NEW, "WFH", "2026-11-09", "2026-11-13")
 check(w["days"] == 4 and not w["needs_hr"], "WFH: open on probation, counts working days only (Deepavali skipped), manager approves")
@@ -237,6 +256,8 @@ async def flow():
     await expect(HL.leave_apply(LB(type="CL", start="2026-11-20", emp_id="z"), A), 403, "employee can't apply for someone else")
     await expect(HL.leave_apply(LB(type="CL", start="2026-11-20"), Z), 400, "probation: CL refused with a message")
     check((await HL.leave_approvals(M))["rows"][0]["id"] == r["id"], "manager sees it in Approvals")
+    ap = (await HL.leave_approvals(M))["rows"][0]
+    check(ap["balance"]["after"] == ap["balance"]["left"][ap["type"]] - ap["days"], "with what she has left, and after this")
     check((await HL.leave_approvals(A))["rows"] == [], "nobody approves their own leave")
     await expect(HL.leave_decide(r["id"], HL.DecideBody(approve=True), Z), 404, "someone else can't decide it")
     d1 = await HL.leave_decide(r["id"], HL.DecideBody(approve=True, note="ok"), M)
