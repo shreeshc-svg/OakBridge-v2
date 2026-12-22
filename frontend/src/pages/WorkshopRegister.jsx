@@ -7,7 +7,8 @@ import { api } from "../lib/api";
 /*
  * /academy/register — the workshop registration form as a full page (Dec 2026):
  * one link to share ("register here"), works on its own without opening the
- * Academy page first. Same form, rules and booking API as the pop-up
+ * Academy page first — so it starts with the event itself (date, venue, what you
+ * get, price) before the first fields. Same form, rules and booking API as the pop-up
  * (RegisterModal, asPage). ?seats=3 starts with 3 attendees; tracking tags
  * (utm_*) are simply left in the address.
  */

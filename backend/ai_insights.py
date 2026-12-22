@@ -117,6 +117,8 @@ async def ai_growth(days: int = 30, start: Optional[str] = None, end: Optional[s
         prev = await g.adm_funnel(days=span, start=ps.strftime("%Y-%m-%d"), end=pe.strftime("%Y-%m-%d"))
         if prev.get("since") != ps.strftime("%Y-%m-%d"):
             prev = None   # counting began inside that period: not a like-for-like comparison
+        elif now.get("people_since") and ps.strftime("%Y-%m-%d") < now["people_since"] <= now["until"]:
+            prev = None   # visits switched to people-only in between (growth.py): the lower number is the rule, not a drop
     facts = ai.growth_facts(now, prev, ins)
     findings, actions = ai.growth_findings(facts)
     return await _explain("growth", f"{facts['period']['from']}_{facts['period']['to']}", facts, findings, actions, refresh)

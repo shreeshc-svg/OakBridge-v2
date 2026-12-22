@@ -23,16 +23,46 @@ check(iso(w[0]) === "2026-12-02" && iso(w[1]) === "2026-12-07", "after 2 pm IST 
 w = D.deliveryWindow("1-2 days", Date.UTC(2026, 10, 29, 4, 0));
 check(iso(w[0]) === "2026-12-01", "a Sunday order starts Monday");
 const pdp = readFileSync(join(SRC, "pages/BookDetail.jsx"), "utf8");
-check(/!oos && !preorder\.active && !pod && \(\s*<DeliveryEstimate text=\{settings\?\.pdp_delivery/.test(pdp), "dates shown only for an in-stock book, from the admin's own text");
+check(/const deliveryText = settings\?\.pdp_delivery/.test(pdp) && /!oos && !preorder\.active && !pod && \(\s*<DeliveryEstimate text=\{deliveryText\}/.test(pdp), "dates shown only for an in-stock book, from the admin's own text");
 check(/<StickyBuyBar targetId="pdp-add-to-cart"/.test(pdp) && /id="pdp-add-to-cart"/.test(pdp), "sticky bar tracks the real Add to Cart button");
 check(/pdp-you-save/.test(pdp) && /pdp-other-format-in-stock/.test(pdp), "'Save ₹X (N%)' and 'The Hardback is in stock' link");
 const bar = readFileSync(join(SRC, "components/StickyBuyBar.jsx"), "utf8");
-check(/md:hidden/.test(bar) && /right-\[84px\]/.test(bar) && /--tray-h/.test(bar), "phones only, above the bottom tray, clear of the chat button");
+const css = readFileSync(join(SRC, "index.css"), "utf8");
+check(/md:hidden fixed inset-x-0/.test(bar) && /paddingBottom: "var\(--tray-h\)"/.test(bar), "phones only, full width, above the bottom tray");
+check(/setProperty\("--buybar-h", BAR_H\)/.test(bar) && /removeProperty\("--buybar-h"\)/.test(bar)
+    && ["", "-2", "-3"].every((n) => new RegExp(`\\.bottom-above-tray${n} \\{ bottom: calc\\(var\\(--tray-h\\) \\+ var\\(--buybar-h, 0px\\)`).test(css))
+    && /chat-launcher[\s\S]{0,400}bottom-above-tray right-5/.test(readFileSync(join(SRC, "components/ChatWidget.jsx"), "utf8")),
+    "clear of the chat button: it steps up while the bar shows, and back down after");
 const code = bar.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 check(/document\.getElementById\(targetId\)/.test(code.slice(code.indexOf("const check"))) && !/new IntersectionObserver/.test(code),
     "re-finds the button on each scroll (a mount-time observer watched a detached copy live)");
 check(/r\.bottom < 0 \|\| r\.top > window\.innerHeight/.test(code), "sticky bar shows while the real button is off screen BELOW as well as above (Dec 2026: it sat ~1,500 px down on phones)");
 check(/<StickyBuyBar[^>]*mrp=\{book\.original_price\}/.test(pdp), "sticky bar shows the struck MRP like the page does");
+check(/if \(isPrerender\(\)\) return undefined;/.test(code), "never baked into the prerendered page (a node the first client render lacks is React #418)");
+check(/freeShipping \? deliveryWindow\(delivery\) : null/.test(code) && /delivery=\{deliveryText\} freeShipping=\{freeShipping\}/.test(pdp), "bar's \"Free · by …\" uses the page's own promise, and only when delivery is free");
+const rng = (a, b) => D.fmtRange([new Date(a), new Date(b)]);
+check(rng("2026-12-26", "2026-12-30") === "26–30 Dec" && /^30 Dec – 3 Jan$/.test(rng("2026-12-30", "2027-01-03")) && rng("2026-12-26", "2026-12-26") === "26 Dec", "short date range: same month, across months, one day");
+
+console.log("\n-- first screen on phones --");
+const pdpCode = pdp.replace(/\/\*[\s\S]*?\*\//g, "");
+const at = (s) => { const i = pdpCode.indexOf(s); if (i < 0) throw new Error(`not found: ${s}`); return i; };
+// The phone order of the part holding `marker`: the last order-* before it, or its own.
+const orderOf = (marker) => {
+    const i = at(marker);
+    const line = pdpCode.slice(pdpCode.lastIndexOf("<", i), pdpCode.indexOf(">", i));
+    const own = [...line.matchAll(/\border-\[?(\d+)/g)].pop();
+    return Number((own || [...pdpCode.slice(0, i).matchAll(/\border-\[?(\d+)/g)].pop())[1]);
+};
+const phone = ["<FormatSwitcher", 'data-testid="book-price"', 'data-testid="preorder-panel"', "<DeliveryEstimate", 'id="pdp-add-to-cart"',
+    'data-testid="pod-info"', "<WhyBuyHere", 'data-testid="look-inside-strip"', 'data-testid="pdp-endorsements"', 'data-testid="pdp-wishlist"'].map(orderOf);
+check(phone.every((n, i) => i === 0 || n > phone[i - 1]), `phones: formats, price, countdown, delivery, buttons, terms, trust row, look inside, readers, the rest (${phone.join(" ")})`);
+check(/grid-cols-\[auto_minmax\(0,1fr\)\][^"]*md:grid-cols-1 lg:grid-cols-12/.test(pdpCode) && /className="contents md:block lg:col-span-7"/.test(pdpCode), "phones: cover beside the title; desktop columns unchanged");
+check((pdpCode.match(/data-testid="book-title"/g) || []).length === 1 && (pdpCode.match(/id="pdp-add-to-cart"/g) || []).length === 1
+    && (pdpCode.match(/"buy-now-button"/g) || []).length === 1, "one title and one of each buy button, not a second copy for phones");
+check(!/innerWidth|matchMedia|useMediaQuery/.test(pdpCode), "no window-width check (the page is prerendered)");
+check(/<div className="hidden md:block">\s*<Breadcrumbs/.test(pdpCode) && /"@type": "BreadcrumbList"/.test(pdpCode), "breadcrumb trail off phones, its structured data on every page");
+check(/preview\.page_count > 0 && \(\s*<div className="order-11 md:hidden[^"]*" data-testid="look-inside-strip"/.test(pdpCode) && /onClick=\{\(\) => openPreview\(i\)\}/.test(pdpCode), "look-inside strip only when pages exist; a page opens the viewer there");
+check(/const hasRating = Number\(book\.review_count\) > 0 && Number\(book\.rating_avg\) > 0;/.test(pdpCode) && !/book\.rating\b/.test(pdpCode), "stars only from real reviews, never the default rating");
 
 console.log("\n-- why buy from OakBridge --");
 const why = readFileSync(join(SRC, "components/WhyBuyHere.jsx"), "utf8");

@@ -59,7 +59,7 @@ async def _picks(contact, camp, pool=None):
     return []
 
 _mod("marketing", contact_fields=_fields, _camp_lists=lambda c: list((c.get("audience") or {}).get("list_ids") or []),
-     _for_you_count=lambda c: 0, attach_picks=_picks, get_settings=_settings)
+     _for_you_count=lambda c: 0, attach_picks=_picks, get_settings=_settings, email_brand=lambda st: {})
 
 import marketing_people as P  # noqa: E402
 

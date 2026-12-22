@@ -1,5 +1,6 @@
 """Academy insights (academy_insights_core + academy_insights.py), Dec 2026.
-Fake DB; growth/marketing/audit are stubs. Run: python backend/tests/test_academy_insights.py"""
+Fake DB; marketing/audit are stubs, growth is real (its counting rule is what
+is tested) except its request filter and its email sender. Run: python backend/tests/test_academy_insights.py"""
 import asyncio
 import json
 import os
@@ -85,10 +86,12 @@ _mod("fastapi", APIRouter=_Router, HTTPException=HTTPException, Depends=lambda *
 _mod("fastapi.responses", Response=lambda status_code=200: {"status": status_code})
 _mod("pydantic", BaseModel=BaseModel)
 _mod("audit", audit_log=_audit)
-_mod("extensions", db=db, require_admin=None, get_current_user_optional=_user_opt)
-_mod("growth", _beacon=_beacon, _send_auto=_send_auto)
+_mod("extensions", db=db, require_admin=None, require_superadmin=None, get_current_user=None, get_current_user_optional=_user_opt)
 _mod("rbac", ADMIN_ROLES=frozenset({"admin", "editor", "fulfilment", "manager", "superadmin", "warehouse"}))
 _mod("marketing_core", normalise_email=lambda e: (e or "").strip().lower())
+_mod("marketing", SITE="https://www.oakbridge.in")
+import growth  # noqa: E402
+growth._beacon, growth._send_auto = _beacon, _send_auto
 import academy_insights_core as core  # noqa: E402
 import academy_insights as ai  # noqa: E402
 
@@ -213,6 +216,52 @@ async def main():
     check('"academy-insights"' in rb, "RBAC: Academy workshops section")
 
 
+async def people_only():
+    """Dec 2026: from the first proven visit on, only people are counted."""
+    print("-- people, not machines --")
+    T = lambda body, **k: ai.track(Req(json.dumps(body), **k))  # noqa: E731
+    today = ai._day()
+    for c in ("academy_stats", "academy_leads", "visit_stats", "workshop_bookings"):
+        await getattr(db, c).delete_many({})
+    growth._PEOPLE["since"] = None
+    old_day = ai._day(datetime.now(timezone.utc) - timedelta(days=3))
+    await db.academy_stats.insert_one({"day": old_day, "kind": "visit", "key": "page", "n": 7})   # counted the old way, days ago
+    await T({"kind": "visit", "key": "page"})                                                     # an old tab, hours before the switch
+    s = await ai.summary(days=30)
+    check(s["people_since"] is None and s["machines"] == 0 and s["totals"]["visits"] == 8, "before the switch: counted as before, no switch day, no machines")
+
+    await growth.track_visit(Req(json.dumps({"proven": 1, "path": "/academy/register"})))         # the first proven visit = the switch
+    await T({"kind": "visit", "key": "register", "utm_source": "email", "proven": 1})
+    await T({"kind": "step", "key": "books", "proven": 1})
+    await T({"kind": "click", "key": "Next", "proven": 1})
+    await T({"kind": "visit", "key": "page"})                                                     # an old tab after it
+    await T({"kind": "visit", "key": "page"}, token="tok-cust2")
+    await growth.track_visit(Req(json.dumps({"machine": 1, "path": "/academy"})))
+    await growth.track_visit(Req(json.dumps({"machine": 1, "path": "/academy/register"})))
+    await growth.track_visit(Req(json.dumps({"machine": 1, "path": "/books/academy"})))
+    s = await ai.summary(days=30)
+    f = {x["label"]: x for x in s["funnel"]}
+    check(s["people_since"] == today and s["machines"] == 2, "switch day known; only machines that landed on the Academy")
+    check(s["totals"]["visits"] == 7 and next(d for d in s["daily"] if d["day"] == today)["visits"] == 0, "old days untouched; unmarked calls on the switch day left out")
+    check(s["totals"]["register_opened"] == 1 and s["totals"]["from_email"] == 1 and f["Reached Books"]["n"] == 1 and s["clicks"] == [{"key": "Next", "n": 1}], "proven visit, step, click and email source counted")
+    check(await db.academy_leads.count_documents({}) == 0, "an unmarked call after the switch leaves no lead either")
+
+    print("-- a funnel step larger than the one above explains itself --")
+    await db.academy_stats.delete_many({"day": old_day})
+    f = (await ai.summary(days=30))["funnel"]
+    check(f[0]["n"] == 0 and f[1]["n"] == 1 and "directly" in f[1]["note"] and not any(x["note"] for x in (f[0], f[2], f[3])), "registration > page: says many links open it directly")
+    check("bookings" in core.funnel_notes([("Pressed Pay", 0), ("Paid", 2)])[1]["note"] and "before this period" in core.funnel_notes([("Opened registration", 1), ("Reached Books", 2)])[1]["note"], "...and the other steps too")
+
+    print("-- click labels can't grow without end --")
+    core.CLICK_KEYS_PER_DAY = 3
+    for i in range(6):
+        await T({"kind": "click", "key": f"junk {i}", "proven": 1})
+    await T({"kind": "click", "key": "Next", "proven": 1})
+    c = {x["key"]: x["n"] for x in (await ai.summary(days=30))["clicks"]}
+    check(c == {"Next": 2, "junk 0": 1, "junk 1": 1, "(other)": 4}, f"past the daily limit new labels share one row; known ones still count ({c})")
+
+
 asyncio.run(main())
+asyncio.run(people_only())
 print(f"\n{failed} FAILED" if failed else "\nALL PASSED")
 sys.exit(1 if failed else 0)

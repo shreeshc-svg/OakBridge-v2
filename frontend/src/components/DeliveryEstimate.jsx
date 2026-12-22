@@ -4,7 +4,8 @@ import { deliveryWindow, fmtDay, parseDays } from "../lib/delivery";
 import { isPrerender } from "../lib/runtime";
 
 /*
- * Under the Add to Cart button for an in-stock book (lib/delivery.js has why).
+ * Beside the Add to Cart button for an in-stock book — above it on phones,
+ * under it on wider screens (lib/delivery.js has why).
  *
  * Dates only AFTER mount. Book pages are prerendered at build time, so dates
  * worked out during the prerender were the BUILD day's ("Tue 1 Dec – Sat 5
@@ -15,7 +16,7 @@ import { isPrerender } from "../lib/runtime";
  * ("delivered in 3–7 business days"); the real dates replace it once the page
  * is running in the reader's browser, on the reader's day.
  */
-export default function DeliveryEstimate({ text, freeShipping = false }) {
+export default function DeliveryEstimate({ text, freeShipping = false, className = "" }) {
     const [now, setNow] = useState(null);
     // Not during the build: the prerender is a real browser, runs this effect
     // too, and baked the build day's dates in anyway (seen live 27 Nov 2026).
@@ -24,7 +25,7 @@ export default function DeliveryEstimate({ text, freeShipping = false }) {
     if (!days) return null;
     const w = now ? deliveryWindow(text, now) : null;
     return (
-        <p className="mt-4 flex items-start gap-2 text-sm text-[#002B5C]" data-testid="pdp-delivery-estimate">
+        <p className={`mt-2.5 md:mt-4 flex items-start gap-2 text-sm text-[#002B5C] ${className}`} data-testid="pdp-delivery-estimate">
             <Truck size={16} strokeWidth={1.5} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
             <span>
                 {w ? (

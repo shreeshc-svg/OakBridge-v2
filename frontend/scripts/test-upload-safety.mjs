@@ -76,7 +76,9 @@ check(/uploads_guard\.require_safe_pdf\(data, "CV"\)/.test(feat) && /def require
 check((feat.match(/uploads_guard\.require_safe_pdf\(/g) || []).length >= 4,
       "and so do the eBook, preview and document intakes");
 check(/PDF_MAGIC = b"%PDF-"/.test(guard), "against the real signature");
-check(/uploads_guard\.require_safe_pdf\([\s\S]{0,400}?import pypdfium2/.test(feat),
+// The parsing lives in _render_pdf_pages (Dec 2026); its ONE caller must check first.
+check(/uploads_guard\.require_safe_pdf\(data, "Preview PDF"[^\n]*\n\s*paths, source_pages = await _render_pdf_pages\(data,/.test(feat)
+      && (feat.match(/_render_pdf_pages\(/g) || []).length === 2 && (feat.match(/PdfDocument\(/g) || []).length === 1,
       "the preview check runs BEFORE pypdfium2 parses it — handing a rendering library the wrong "
       + "format is how a parser bug becomes a crash on the request thread");
 

@@ -85,7 +85,7 @@ export default function ReviewsSection({ bookId }) {
         : null;
 
     return (
-        <div data-testid="reviews-section" className="border-t border-[#E5E7EB] pt-14 mt-14">
+        <div data-testid="reviews-section" className="border-t border-[#E5E7EB] pt-8 mt-8 md:pt-14 md:mt-14">
             <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
                     <div className="overline">Reader Reviews</div>

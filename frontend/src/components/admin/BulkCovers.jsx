@@ -17,6 +17,16 @@ import { adminUploadCover, adminUpdateBook, formatApiError } from "../../lib/api
  * takes the next batch whenever it comes. Files whose ISBN matches no book,
  * or two files for one book, are listed and skipped — never guessed.
  */
+// Shared with "Look inside by ISBN" (BulkPreviews.jsx), so both match alike.
+export const booksByIsbn = (books) => {
+    const m = {};
+    for (const b of books || []) {
+        const k = String(b.isbn || "").replace(/[^0-9Xx]/g, "").toUpperCase();
+        if (k) m[k] = b;
+    }
+    return m;
+};
+
 const ISBN_RE = /(97[89]\d{10}|\d{9}[\dXx])/;
 
 export const isbnFromName = (name) => {
@@ -30,14 +40,7 @@ export default function BulkCovers({ books, onClose, onDone }) {
     const [busy, setBusy] = useState(false);
     const [done, setDone] = useState({});   // isbn -> "ok" | error text
 
-    const byIsbn = useMemo(() => {
-        const m = {};
-        for (const b of books || []) {
-            const k = String(b.isbn || "").replace(/[^0-9Xx]/g, "").toUpperCase();
-            if (k) m[k] = b;
-        }
-        return m;
-    }, [books]);
+    const byIsbn = useMemo(() => booksByIsbn(books), [books]);
 
     const rows = useMemo(() => {
         const seen = {};

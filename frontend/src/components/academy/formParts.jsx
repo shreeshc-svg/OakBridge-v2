@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { toast } from "sonner";
-import { Check } from "lucide-react";
+import { CalendarDays, Check, MapPin } from "lucide-react";
 import { api, formatApiError, formatINR } from "../../lib/api";
 import { EMAIL_RE } from "../../lib/workshopPrice";
 
@@ -19,14 +19,19 @@ export const Was = ({ list, price, className = "" }) =>
  * Admin-only test tools on the preview page: send what a real booking sends —
  * each attendee's confirmation (codes, books, WhatsApp note), the GST invoice
  * PDF and the team alert — ONLY to the address typed here, marked TEST. Uses
- * the attendees filled in above, or one sample attendee if the form is empty.
+ * the attendees filled in above, or one sample attendee.
  * Takes no seats or codes and makes no booking (backend/workshops.py).
+ *
+ * `ready` = every attendee's details AND address pass the form's own checks.
+ * The addresses are typed on this same step (Dec 2026), so the form is often
+ * half filled when someone presses Send. The server quietly swaps an incomplete
+ * attendee for the sample one; sending the sample on purpose, and saying so
+ * here, means nobody mistakes the sample's email for a test of their own form.
  */
-export function PreviewTools({ wid, people, billing }) {
+export function PreviewTools({ wid, people, billing, ready }) {
     const [to, setTo] = useState("");
     const [busy, setBusy] = useState("");
-    const filled = people.some((a) => a.name.trim() || a.email.trim());
-    const body = () => ({ to: to.trim(), attendees: filled ? people : [], billing });
+    const body = () => ({ to: to.trim(), attendees: ready ? people : [], billing });
     const send = async () => {
         if (!EMAIL_RE.test(to.trim())) { toast.error("Type the email address to send the test to."); return; }
         setBusy("mail");
@@ -47,9 +52,9 @@ export function PreviewTools({ wid, people, billing }) {
     return (
         <div className="border-t border-dashed border-[#F59E0B] bg-[#FFFBEB] px-4 py-4" data-testid="workshop-preview-tools">
             <div className="text-[11px] font-bold tracking-wider uppercase text-[#92400E]">Preview test tools · staff only</div>
-            <p className="text-xs text-[#7A4B00] mt-1">Sends the attendee confirmation{people.length > 1 ? "s" : ""}, the invoice and the team alert {filled ? "for the attendees above" : "for a sample attendee (the form is empty)"} — only to this address, marked TEST. No seats, codes or bookings are used.</p>
+            <p className="text-xs text-[#7A4B00] mt-1">Sends the attendee confirmation{ready && people.length > 1 ? "s" : ""}, the invoice and the team alert {ready ? "for the attendees above" : "for a sample attendee (complete every address above to test with yours)"} — only to this address, marked TEST. No seats, codes or bookings are used.</p>
             <div className="flex gap-2 mt-2">
-                <input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="you@oakbridge.in" className="flex-1 min-w-0 px-3 py-2 border border-[#D1D5DB] text-sm bg-white" data-testid="workshop-test-to" />
+                <input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="you@oakbridge.in" aria-label="Email address for the test" className="flex-1 min-w-0 px-3 py-2 border border-[#D1D5DB] text-sm bg-white" data-testid="workshop-test-to" />
                 <button type="button" onClick={send} disabled={!!busy} className="bg-[#002B5C] text-white px-3 py-2 text-sm disabled:opacity-60" data-testid="workshop-test-send">{busy === "mail" ? "Sending…" : "Send test emails"}</button>
             </div>
             <button type="button" onClick={invoice} disabled={!!busy} className="mt-2 text-sm text-[#002B5C] underline disabled:opacity-60" data-testid="workshop-test-invoice">{busy === "pdf" ? "Making invoice…" : "Open test invoice (PDF)"}</button>
@@ -57,13 +62,80 @@ export function PreviewTools({ wid, people, billing }) {
     );
 }
 
-export function Field({ label, value, onChange, err, hint, type = "text", autoComplete }) {
+/*
+ * One labelled input. `id` is required and does three jobs: it ties the label to
+ * the box, it ties the error to the box (aria-describedby), and it is how
+ * RegisterModal finds the first bad field to scroll to (`reg-<error key>`).
+ *
+ * The error sits OUTSIDE the <label>: inside it, a screen reader reads the error
+ * as part of the field's name every time. It has no role="alert" of its own —
+ * one press of Continue can flag a dozen fields and each would be read out in
+ * turn. The form moves focus to the first bad field instead, which reads that
+ * field's name, "invalid" and its error, once.
+ *
+ * SCROLL_ROOM keeps a focused field clear of the sticky header above it and, on
+ * phones, of the page's bottom tray + total/Continue bar below it (64 + 68 px):
+ * the browser honours scroll-margin when it brings a focused field into view.
+ * The 16px minimum that stops iOS zooming is a site-wide rule in index.css.
+ */
+export const SCROLL_ROOM = "scroll-mt-28 scroll-mb-40";
+export const inputClass = (err) => `block w-full mt-1 px-3 py-2.5 border text-sm bg-white text-[#1F2937] ${SCROLL_ROOM} ${err ? "border-[#CC0033]" : "border-[#D1D5DB]"}`;
+export const errorProps = (id, err) => (err ? { "aria-invalid": true, "aria-describedby": `${id}-err` } : {});
+export const FieldError = ({ id, err }) => (err ? <div id={`${id}-err`} className="text-xs text-[#CC0033] mt-1">{err}</div> : null);
+
+export function Field({ id, label, value, onChange, err, type = "text", inputMode, autoComplete, placeholder }) {
     return (
-        <label className="block text-xs text-[#4B5563]">{label}
-            <input type={type} value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete}
-                className={`w-full mt-1 px-3 py-2.5 border text-sm bg-white text-[#1F2937] ${err ? "border-[#CC0033]" : "border-[#D1D5DB]"}`} />
-            {err ? <div className="text-[11px] text-[#CC0033] mt-1">{err}</div> : hint ? <div className="text-[11px] text-[#15803D] mt-1 flex gap-1"><Check className="w-3 h-3 mt-0.5 shrink-0" />{hint}</div> : null}
-        </label>
+        <div className="text-xs text-[#4B5563]">
+            <label htmlFor={id}>{label}</label>
+            <input id={id} type={type} inputMode={inputMode} value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete} placeholder={placeholder}
+                className={inputClass(err)} {...errorProps(id, err)} />
+            <FieldError id={id} err={err} />
+        </div>
+    );
+}
+
+/*
+ * What the event is, above the registration form (/academy/register, step 1).
+ * 52 people opened that page from an email and none got past step 1: on a phone
+ * it opened on a price and eight empty boxes, with no date, venue or reason to
+ * come. Everything here is the workshop's own data, so an edit in Admin shows
+ * without a deploy; an empty value drops its line rather than showing a gap.
+ */
+export const workshopDate = (d) => {
+    const at = new Date(`${d}T00:00:00+05:30`);
+    return Number.isNaN(at.getTime()) ? "" : at.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+};
+
+/* One line — the pop-up, and steps 2 and 3 of the page, where the visitor already knows the event. */
+export const EventLine = ({ ws }) => {
+    const text = [workshopDate(ws.date), ws.venue].filter(Boolean).join(" · ");
+    return text ? <div className="text-xs md:text-sm text-[#4B5563] mt-0.5" data-testid="reg-event-line">{text}</div> : null;
+};
+
+export function EventIntro({ ws, children }) {
+    const date = workshopDate(ws.date);
+    // Titles only, and four at most: the form has to stay within reach on a phone.
+    const benefits = (ws.benefits || []).map((b) => b?.title).filter(Boolean).slice(0, 4);
+    return (
+        <section aria-labelledby="reg-title" className="md:grid md:grid-cols-2 bg-[#2A2163] text-white" data-testid="reg-event">
+            <div className="px-4 md:px-6 py-5 md:py-7">
+                <div className="flex items-start justify-between gap-3">
+                    <div className="text-xs font-bold tracking-[0.12em] uppercase text-[#D9D5F8]">OakBridge Academy workshop</div>
+                    {children}
+                </div>
+                <h1 id="reg-title" className="font-serif text-[26px] md:text-3xl leading-tight mt-1">{ws.title}</h1>
+                {ws.lead && <p className="text-sm text-[#E5E2FA] mt-1.5 line-clamp-4 md:line-clamp-none">{ws.lead}</p>}
+                <div className="mt-3 space-y-1.5 text-sm">
+                    {(date || ws.time_text) && <div className="flex gap-2"><CalendarDays className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" /><span>{date && <b>{date}</b>}{date && ws.time_text ? " · " : ""}{ws.time_text}</span></div>}
+                    {ws.venue && <div className="flex gap-2"><MapPin className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" /><span>{ws.venue}</span></div>}
+                </div>
+            </div>
+            {benefits.length > 0 && (
+                <ul className="px-4 md:px-6 py-3.5 md:py-7 space-y-1.5 md:space-y-2.5 text-sm text-[#2A2163] bg-[#F6F5FD] md:flex md:flex-col md:justify-center" data-testid="reg-benefits">
+                    {benefits.map((t, i) => <li key={i} className="flex gap-2"><Check className="w-4 h-4 mt-0.5 shrink-0 text-[#16A34A]" aria-hidden="true" />{t}</li>)}
+                </ul>
+            )}
+        </section>
     );
 }
 

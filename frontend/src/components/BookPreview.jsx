@@ -10,7 +10,7 @@ import { mediaUrl } from "../lib/api";
  * can't be downloaded or reassembled. Right-click, drag and the native image
  * context menu are disabled as a further deterrent.
  */
-export default function BookPreview({ open, onClose, pages = [], title, totalPages }) {
+export default function BookPreview({ open, onClose, pages = [], title, totalPages, startAt = 0 }) {
     const [i, setI] = useState(0);
     const [zoom, setZoom] = useState(1);
     const [loaded, setLoaded] = useState({});
@@ -26,13 +26,13 @@ export default function BookPreview({ open, onClose, pages = [], title, totalPag
         [count],
     );
 
-    // reset when reopened
+    // reset when reopened — at the page that was tapped in the book page's strip
     useEffect(() => {
         if (open) {
-            setI(0);
+            setI(startAt);
             setZoom(1);
         }
-    }, [open]);
+    }, [open, startAt]);
 
     // keyboard nav + lock background scroll
     useEffect(() => {

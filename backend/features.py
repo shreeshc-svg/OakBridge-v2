@@ -1728,10 +1728,22 @@ async def admin_repair_book_authors(confirm: bool = False):
 # those images are ever served. The source PDF is never exposed, so the preview
 # can't be downloaded or re-assembled — the approach Amazon/Google Preview use.
 PREVIEW_MAX_PAGES = int(os.environ.get("PREVIEW_MAX_PAGES", "40"))
+# One preview is read and rendered at a time, whatever the browsers do: a
+# single upload can hold 60 MB of PDF plus a page bitmap on a 512 MB server. The "Look inside by ISBN" screen sends files
+# one after another, but two admins (or two tabs) could still overlap — the
+# second simply waits here, its file still spooled on disk.
+_PREVIEW_LOCK = asyncio.Lock()
 
 
-def _render_pdf_pages(data: bytes, book_id: str, max_pages: int) -> list[str]:
-    """Render a PDF to web-sized JPEGs in storage. Returns the stored paths.
+async def _render_pdf_pages(data: bytes, book_id: str, max_pages: int) -> tuple[list[str], int]:
+    """Render a PDF to web-sized JPEGs in storage. Returns (stored paths, pages in the PDF).
+
+    One page at a time, handing the event loop back between pages: rendering a
+    whole 40-page sample in one go stopped the API — the live store included —
+    for as long as it took, which a bulk run would repeat for every file. The
+    pdfium calls stay ON the loop's thread on purpose: pdfium must never run in
+    two threads at once, and the upload checks (uploads_guard.pdf_threats) call
+    it there. Only the JPEG encoding and the storage write go to a worker.
 
     Uses pypdfium2 (Apache-2.0/BSD) rather than PyMuPDF, which is AGPL and would
     impose source-disclosure obligations on a commercial site.
@@ -1747,19 +1759,33 @@ def _render_pdf_pages(data: bytes, book_id: str, max_pages: int) -> list[str]:
             detail="pypdfium2/Pillow not installed on the server (pip install pypdfium2 pillow)",
         ) from exc
 
-    doc = pdfium.PdfDocument(data)
-    total = min(len(doc), max_pages)
-    batch = uuid.uuid4().hex[:8]
-    paths: list[str] = []
-    for i in range(total):
-        pil = doc[i].render(scale=150 / 72).to_pil().convert("RGB")
+    try:
+        doc = pdfium.PdfDocument(data)
+    except pdfium.PdfiumError as exc:
+        # Damaged, or needs a password. This was an unexplained 500, which in a
+        # 50-file upload doesn't tell anyone which PDF to export again, or why.
+        raise HTTPException(
+            status_code=400,
+            detail="This PDF could not be opened — it is damaged or password-protected. Export it again and retry.",
+        ) from exc
+
+    def _store(pil, path: str) -> None:
         buf = io.BytesIO()
         pil.save(buf, "JPEG", quality=82, optimize=True, progressive=True)
-        path = f"{APP_NAME}/previews/{book_id}/{batch}/p{i + 1:03d}.jpg"
         put_object(path, buf.getvalue(), "image/jpeg")
-        paths.append(path)
-    doc.close()
-    return paths
+
+    try:
+        source_pages = len(doc)
+        batch = uuid.uuid4().hex[:8]
+        paths: list[str] = []
+        for i in range(min(source_pages, max_pages)):
+            pil = doc[i].render(scale=150 / 72).to_pil().convert("RGB")
+            path = f"{APP_NAME}/previews/{book_id}/{batch}/p{i + 1:03d}.jpg"
+            await asyncio.to_thread(_store, pil, path)
+            paths.append(path)
+        return paths, source_pages
+    finally:
+        doc.close()
 
 
 @public_router.get("/books/{book_id}/preview")
@@ -1778,6 +1804,31 @@ async def get_book_preview(book_id: str):
     }
 
 
+@admin_router.get("/books/previews")
+async def admin_list_previews():
+    """Which books have "Look inside" pages: {book_id: {pages, filename, uploaded_at}}.
+
+    The admin book list is GET /books, whose response model has no preview
+    fields, so the Books screen had no way to know: its form always offered
+    "Upload" (never "N pages live" / Remove) after a reload. One small read
+    answers the form, the "X of Y books" count and the bulk upload's
+    "already has pages — replace?".
+    """
+    rows = await db.books.find(
+        {"preview_paths": {"$exists": True}},
+        {"_id": 0, "id": 1, "preview_paths": 1, "preview_filename": 1, "preview_uploaded_at": 1},
+    ).to_list(5000)
+    return {
+        b["id"]: {
+            "pages": len(b["preview_paths"]),
+            "filename": b.get("preview_filename") or "",
+            "uploaded_at": b.get("preview_uploaded_at"),
+        }
+        for b in rows
+        if b.get("id") and b.get("preview_paths")
+    }
+
+
 @admin_router.post("/books/{book_id}/preview")
 async def admin_upload_preview(book_id: str, file: UploadFile = File(...), max_pages: int = PREVIEW_MAX_PAGES):
     book = await db.books.find_one({"id": book_id}, {"_id": 0})
@@ -1785,20 +1836,15 @@ async def admin_upload_preview(book_id: str, file: UploadFile = File(...), max_p
         raise HTTPException(status_code=404, detail="Book not found")
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are accepted")
-    data = await uploads_guard.read_limited(file, 60 * 1024 * 1024, "File")
-    # Checked before pypdfium2 touches it. Handing a rendering library a file
-    # that is not the format it expects is how a parser bug becomes a crash on
-    # the API process, and this one runs inline on the request.
-    uploads_guard.require_safe_pdf(data, "Preview PDF", allow_encrypted=True)
-
-    try:
-        import pypdfium2 as pdfium
-
-        source_pages = len(pdfium.PdfDocument(data))
-    except ImportError:
-        source_pages = 0
-
-    paths = _render_pdf_pages(data, book_id, max(1, int(max_pages)))
+    async with _PREVIEW_LOCK:
+        data = await uploads_guard.read_limited(file, 60 * 1024 * 1024, "File")
+        # Checked before pypdfium2 touches it. Handing a rendering library a file
+        # that is not the format it expects is how a parser bug becomes a crash on
+        # the API process.
+        uploads_guard.require_safe_pdf(data, "Preview PDF", allow_encrypted=True)
+        paths, source_pages = await _render_pdf_pages(data, book_id, max(1, int(max_pages)))
+    if not paths:
+        raise HTTPException(status_code=400, detail="This PDF has no pages")
     await db.books.update_one(
         {"id": book_id},
         {

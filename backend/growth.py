@@ -4,7 +4,8 @@ personal discount codes, the Google Merchant Center feed, and two automated
 emails (abandoned checkout, review request). Pure rules: growth_core.py.
 
 PRIVACY
-* Visits are counted with a cookie-free beacon, once per browser session:
+* Visits are counted with a cookie-free beacon, once per browser session, and
+  only once the visitor has behaved like a person (lib/attribution.js):
   channel, partner code and landing path only — no IP, no identifier, no
   referrer path (host only). Nothing about a person is stored, so it needs no
   consent banner (same reasoning as lib/attribution.js).
@@ -84,6 +85,29 @@ SETTINGS_KEY = "growth_settings"
 # but are never read for the funnel: the window simply starts at the first v=2
 # day, so no inaccurate count is ever mixed in and nothing has to be deleted.
 VISIT_V = 2
+# Dec 2026: PEOPLE ONLY. The site now sends a visit, a step or an Academy count
+# only after the visitor behaved like a person, marked "proven"; those tallies
+# carry v=3 (visit_stats, visit_dims, step_stats, academy_stats). The first day
+# that has one is `people_since`, and gc.counts() picks ONE rule per day: v=3
+# from that day on, whatever was counted before it. Old days are neither
+# corrected nor deleted.
+#
+# Unmarked beacons (a tab still running the site from before) are counted the
+# old way until the first proven visit arrives — so nothing is lost if the API
+# is deployed before the site — and ignored afterwards: we can't tell a person
+# from a scanner in them, so they are neither. On the switch day itself the few
+# hours counted the old way are left out, so no day ever mixes the two rules.
+PEOPLE_V = 3
+VISIT_VS = {"$in": [VISIT_V, PEOPLE_V]}
+# Sessions that never behaved like a person go to visit_machines ({day, area,
+# n}), a collection of their own, so no reader of visits can add them in by mistake.
+#
+# How many different landing pages / referring sites one day may hold. Anyone
+# can post to /t/visit, and a made-up path is a new row each time: past this,
+# they share one row. A real day has far fewer.
+DIM_KEYS_PER_DAY = 1000
+OTHER_KEY = "(other)"
+_PEOPLE: dict = {"since": None}
 _SETTINGS_CACHE: dict = {"at": 0.0, "v": None}
 
 
@@ -98,6 +122,33 @@ async def growth_settings(fresh: bool = False) -> dict:
     return v
 
 
+async def people_since() -> Optional[str]:
+    """The IST day counting people began (first proven visit), or None before
+    that. It never changes once set, so it is looked up until found, then kept."""
+    if _PEOPLE["since"] is None:
+        first = await db.visit_stats.find_one({"v": PEOPLE_V}, {"_id": 0, "day": 1}, sort=[("day", 1)])
+        _PEOPLE["since"] = (first or {}).get("day")
+    return _PEOPLE["since"]
+
+
+async def machines_between(start_day: str, end_day: str, area: Optional[str] = None) -> int:
+    """Sessions left out as machines in these days (0 before people_since)."""
+    q = {"day": {"$gte": start_day, "$lte": end_day}, **({"area": area} if area else {})}
+    return sum([int(x.get("n") or 0) async for x in db.visit_machines.find(q, {"_id": 0, "n": 1})])
+
+
+async def is_countable(d: dict) -> bool:
+    """Proven, or unmarked while the old rule still applies (see PEOPLE_V)."""
+    return bool(d.get("proven")) or await people_since() is None
+
+
+def rule_of(d: dict) -> dict:
+    """The rule a visit_dims / step_stats / academy_stats row is counted under. Rows from before
+    Dec 2026 have no v at all, so "no v" is part of the key: an old tab's
+    correction can't land on a new row."""
+    return {"v": PEOPLE_V if d.get("proven") else {"$exists": False}}
+
+
 _INDEXED = {"done": False}
 
 
@@ -108,6 +159,8 @@ async def _ensure_indexes() -> None:
         return
     try:
         await db.visit_stats.create_index([("day", 1), ("channel", 1), ("ref", 1)])
+        await db.visit_stats.create_index([("v", 1), ("day", 1)])   # when did each rule start
+        await db.visit_machines.create_index([("day", 1), ("area", 1)])
         await db.visit_dims.create_index([("day", 1), ("dim", 1), ("key", 1)])
         await db.step_stats.create_index([("day", 1), ("channel", 1), ("step", 1)])
     except Exception:  # noqa: BLE001 — counting must never fail on an index
@@ -143,9 +196,11 @@ async def _beacon(request: Request) -> Optional[tuple]:
 
 @public_router.post("/t/visit")
 async def track_visit(request: Request):
-    """One count per browser session (sent by the site with sendBeacon as
-    text/plain, so no CORS preflight). Bots, our prerenderer, signed-in staff
-    (the site never sends it for them) and the office network are ignored.
+    """One verdict per browser session (sent by the site with sendBeacon as
+    text/plain, so no CORS preflight): {proven: 1, …} once the visitor behaved
+    like a person, or {machine: 1, path} when they left without. Bots, our
+    prerenderer, signed-in staff (the site never sends it for them) and the
+    office network are ignored.
 
     Besides the channel count it keeps three cookie-free tallies per day:
     landing page, referring site (host only) and device type. Nothing that
@@ -154,16 +209,55 @@ async def track_visit(request: Request):
     if not b:
         return Response(status_code=204)
     d, attr, channel, ua = b
+    path = gc.landing_key(str(d.get("path") or "/"))
+    if path.lower() == "/unsubscribe":
+        return Response(status_code=204)   # not a visit to the shop, nor a machine
     day = _ist_day()
-    key = {"day": day, "channel": channel, "ref": gc.norm_code(attr.get("ref")) if channel == "Partner" else "", "v": VISIT_V}
+    if d.get("machine"):
+        await db.visit_machines.update_one({"day": day, "area": gc.area_of(path)}, {"$inc": {"n": 1}}, upsert=True)
+        return Response(status_code=204)
+    if not await is_countable(d):
+        return Response(status_code=204)
+    key = _visit_key(d, day, channel, attr)
     await db.visit_stats.update_one(key, {"$inc": {"n": 1}, "$setOnInsert": key}, upsert=True)
-    dims = [("device", gc.device_of(ua)), ("landing", gc.landing_key(str(d.get("path") or "/")))]
+    for dim, k in _dims(path, attr, ua):
+        row = {"day": day, "dim": dim, "key": k, **rule_of(d)}
+        r = await db.visit_dims.update_one(row, {"$inc": {"n": 1}})
+        if not getattr(r, "matched_count", 0):   # first of the day: is there room for a new row?
+            if await db.visit_dims.count_documents({"day": day, "dim": dim}) >= DIM_KEYS_PER_DAY:
+                row["key"] = OTHER_KEY
+            await db.visit_dims.update_one(row, {"$inc": {"n": 1}}, upsert=True)
+    # They had left without proof, were reported as a machine, then came back
+    # (back/forward cache, or Forward) and proved it: take that machine back.
+    try:
+        when = _recent(d.get("machine_at")) if d.get("proven") else None
+    except ValueError:   # the usual case: it never was a machine
+        when = None
+    if when:
+        await db.visit_machines.update_one({"day": _ist_day(when), "area": gc.area_of(path), "n": {"$gt": 0}}, {"$inc": {"n": -1}})
+    return Response(status_code=204)
+
+
+def _visit_key(d: dict, day: str, channel: str, attr: dict) -> dict:
+    return {"day": day, "channel": channel, "ref": gc.norm_code(attr.get("ref")) if channel == "Partner" else "",
+            "v": PEOPLE_V if d.get("proven") else VISIT_V}
+
+
+def _dims(path: str, attr: dict, ua: str) -> list:
+    dims = [("device", gc.device_of(ua)), ("landing", path)]
     host = gc.referrer_host(attr.get("referrer") or "")
     if host and not host.endswith("oakbridge.in"):
         dims.append(("referrer", host[:80]))
-    for dim, k in dims:
-        await db.visit_dims.update_one({"day": day, "dim": dim, "key": k}, {"$inc": {"n": 1}}, upsert=True)
-    return Response(status_code=204)
+    return dims
+
+
+def _recent(at) -> Optional[datetime]:
+    """A browser-sent time as UTC, if it is one a correction may be made for
+    (the last two days). Raises ValueError when it isn't a time at all."""
+    when = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when if _now() - timedelta(days=2) <= when <= _now() + timedelta(minutes=5) else None
 
 
 class UnvisitBody(BaseModel):
@@ -175,6 +269,7 @@ class UnvisitBody(BaseModel):
     referrer: Optional[str] = ""
     path: Optional[str] = "/"
     steps: Optional[list] = None
+    proven: Optional[int] = 0
 
 
 @public_router.post("/t/unvisit")
@@ -187,31 +282,26 @@ async def untrack_visit(body: UnvisitBody, request: Request, user: dict = Depend
     if user.get("role") not in rbac.ADMIN_ROLES:
         raise HTTPException(status_code=403, detail="Staff only")
     try:
-        when = datetime.fromisoformat(body.at.replace("Z", "+00:00"))
+        when = _recent(body.at)
     except ValueError:
         raise HTTPException(status_code=400, detail="Bad time")
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
-    if not (_now() - timedelta(days=2) <= when <= _now() + timedelta(minutes=5)):
+    if not when:
         return {"ok": True, "undone": 0}
     day = _ist_day(when)
     ua = request.headers.get("user-agent", "")
     attr = {k: str(getattr(body, k) or "")[:120] for k in ("utm_source", "utm_medium", "utm_campaign", "ref", "referrer")}
     attr["in_app"] = gc.in_app(ua)
     channel = gc.channel_of(attr, partner_codes=await _partner_codes())
-    key = {"day": day, "channel": channel, "ref": gc.norm_code(attr.get("ref")) if channel == "Partner" else "", "v": VISIT_V}
+    rule = {"proven": body.proven}   # take it back from where it was counted
+    key = _visit_key(rule, day, channel, attr)
     undone = 0
     r = await db.visit_stats.update_one({**key, "n": {"$gt": 0}}, {"$inc": {"n": -1}})
     undone += getattr(r, "modified_count", 0) or 0
-    dims = [("device", gc.device_of(ua)), ("landing", gc.landing_key(body.path or "/"))]
-    host = gc.referrer_host(attr.get("referrer") or "")
-    if host and not host.endswith("oakbridge.in"):
-        dims.append(("referrer", host[:80]))
-    for dim, k in dims:
-        await db.visit_dims.update_one({"day": day, "dim": dim, "key": k, "n": {"$gt": 0}}, {"$inc": {"n": -1}})
+    for dim, k in _dims(gc.landing_key(body.path or "/"), attr, ua):
+        await db.visit_dims.update_one({"day": day, "dim": dim, "key": k, **rule_of(rule), "n": {"$gt": 0}}, {"$inc": {"n": -1}})
     for step in (body.steps or [])[:len(gc.STEPS)]:
         if step in gc.STEPS:
-            await db.step_stats.update_one({"day": day, "channel": channel, "step": step, "n": {"$gt": 0}}, {"$inc": {"n": -1}})
+            await db.step_stats.update_one({"day": day, "channel": channel, "step": step, **rule_of(rule), "n": {"$gt": 0}}, {"$inc": {"n": -1}})
     return {"ok": True, "undone": undone}
 
 
@@ -225,10 +315,9 @@ async def track_step(request: Request):
         return Response(status_code=204)
     d, _attr, channel, _ua = b
     step = str(d.get("step") or "")
-    if step not in gc.STEPS:
+    if step not in gc.STEPS or not await is_countable(d):
         return Response(status_code=204)
-    key = {"day": _ist_day(), "channel": channel, "step": step}
-    await db.step_stats.update_one(key, {"$inc": {"n": 1}, "$setOnInsert": key}, upsert=True)
+    await db.step_stats.update_one({"day": _ist_day(), "channel": channel, "step": step, **rule_of(d)}, {"$inc": {"n": 1}}, upsert=True)
     return Response(status_code=204)
 
 
@@ -272,7 +361,7 @@ async def _window(days: int = 30, start: Optional[str] = None, end: Optional[str
         b = min(b, today)
         a = max(a, b - timedelta(days=400))
     want = a.strftime("%Y-%m-%d")
-    first = await db.visit_stats.find_one({"v": VISIT_V}, {"_id": 0, "day": 1}, sort=[("day", 1)])
+    first = await db.visit_stats.find_one({"v": VISIT_VS}, {"_id": 0, "day": 1}, sort=[("day", 1)])
     first_day = first.get("day") if first else None
     start_day = max(want, first_day) if first_day else want
     end_day = b.strftime("%Y-%m-%d")
@@ -329,11 +418,15 @@ def _days_q(w: dict) -> dict:
 async def adm_funnel(days: int = 30, start: Optional[str] = None, end: Optional[str] = None):
     """Visits → viewed a book → cart → checkout → payment → paid, per channel."""
     w = await _window(days, start, end)
+    ps = await people_since()
     visits: dict = {}
-    async for v in db.visit_stats.find({"day": _days_q(w), "v": VISIT_V}, {"_id": 0, "channel": 1, "n": 1}):
-        visits[v["channel"]] = visits.get(v["channel"], 0) + int(v.get("n") or 0)
+    async for v in db.visit_stats.find({"day": _days_q(w), "v": VISIT_VS}, {"_id": 0, "day": 1, "v": 1, "channel": 1, "n": 1}):
+        if gc.counts(v, ps):
+            visits[v["channel"]] = visits.get(v["channel"], 0) + int(v.get("n") or 0)
     steps: dict = {}
-    async for x in db.step_stats.find({"day": _days_q(w)}, {"_id": 0, "channel": 1, "step": 1, "n": 1}):
+    async for x in db.step_stats.find({"day": _days_q(w)}, {"_id": 0, "day": 1, "v": 1, "channel": 1, "step": 1, "n": 1}):
+        if not gc.counts(x, ps):
+            continue
         steps.setdefault(x["channel"], {}).setdefault(x["step"], 0)
         steps[x["channel"]][x["step"]] += int(x.get("n") or 0)
     orders = await _funnel_orders(w)
@@ -345,6 +438,7 @@ async def adm_funnel(days: int = 30, start: Optional[str] = None, end: Optional[
     tot["steps"] = {k: sum(r["steps"][k] for r in rows) for k in gc.STEPS}
     return {"days": days, "since": w["start_day"], "until": w["end_day"], "clamped": w["clamped"], "empty": w["empty"],
             "requested": w["requested"], "rows": rows, "total": tot,
+            "people_since": ps, "machines": await machines_between(w["start_day"], w["end_day"]),
             "step_labels": gc.STEP_LABELS, "steps_since": await _first_day(db.step_stats)}
 
 
@@ -358,14 +452,16 @@ async def adm_insights(days: int = 30, start: Optional[str] = None, end: Optiona
     """Top landing pages and referring sites, device split, and a daily
     visits / paid-orders trend — same window as the funnel."""
     w = await _window(days, start, end)
+    ps = await people_since()
     dims: dict = {"landing": {}, "referrer": {}, "device": {}}
-    async for x in db.visit_dims.find({"day": _days_q(w)}, {"_id": 0, "dim": 1, "key": 1, "n": 1}):
-        if x.get("dim") in dims:
+    async for x in db.visit_dims.find({"day": _days_q(w)}, {"_id": 0, "day": 1, "v": 1, "dim": 1, "key": 1, "n": 1}):
+        if x.get("dim") in dims and gc.counts(x, ps):
             dims[x["dim"]][x["key"]] = dims[x["dim"]].get(x["key"], 0) + int(x.get("n") or 0)
     top = lambda d, n: [{"key": k, "n": v} for k, v in sorted(d.items(), key=lambda kv: -kv[1])[:n]]  # noqa: E731
     daily: dict = {}
-    async for v in db.visit_stats.find({"day": _days_q(w), "v": VISIT_V}, {"_id": 0, "day": 1, "n": 1}):
-        daily.setdefault(v["day"], {"visits": 0, "paid": 0})["visits"] += int(v.get("n") or 0)
+    async for v in db.visit_stats.find({"day": _days_q(w), "v": VISIT_VS}, {"_id": 0, "day": 1, "v": 1, "n": 1}):
+        if gc.counts(v, ps):
+            daily.setdefault(v["day"], {"visits": 0, "paid": 0})["visits"] += int(v.get("n") or 0)
     for o in await _funnel_orders(w):
         if o["paid"] and o["day"]:
             daily.setdefault(o["day"], {"visits": 0, "paid": 0})["paid"] += 1
@@ -379,7 +475,7 @@ async def adm_insights(days: int = 30, start: Optional[str] = None, end: Optiona
             d += timedelta(days=1)
     return {"since": w["start_day"], "until": w["end_day"], "clamped": w["clamped"], "empty": w["empty"], "dates": dates,
             "landing": top(dims["landing"], 12), "referrer": top(dims["referrer"], 12),
-            "device": dims["device"], "daily": daily, "dims_since": await _first_day(db.visit_dims)}
+            "device": dims["device"], "daily": daily, "people_since": ps, "machines": await machines_between(w["start_day"], w["end_day"]), "dims_since": await _first_day(db.visit_dims)}
 
 
 class GrowthSettingsBody(BaseModel):
@@ -429,10 +525,12 @@ async def adm_partners(days: int = 90):
     revenue, copies) in the last N days."""
     since = (_now() - timedelta(days=max(1, min(days, 365)))).isoformat()
     since_day = since[:10]
+    ps = await people_since()
     out = []
     for p in await db.partners.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000):
         code = p["code"]
-        v = sum([int(x.get("n") or 0) async for x in db.visit_stats.find({"ref": code, "day": {"$gte": since_day}}, {"_id": 0, "n": 1})])
+        v = sum([int(x.get("n") or 0) async for x in db.visit_stats.find({"ref": code, "day": {"$gte": since_day}}, {"_id": 0, "day": 1, "v": 1, "n": 1})
+                 if gc.counts(x, ps)])
         paid = await db.orders.find({"created_at": {"$gte": since}, "payment_status": "paid",
                                      "$or": [{"coupon_code": code}, {"attribution.ref": code}]},
                                     {"_id": 0, "total": 1, "items": 1}).to_list(5000)
@@ -609,7 +707,7 @@ async def _send_auto(kind: str, contact: dict, order: dict, subject: str, blocks
         raise
     L = mk._links(sid)
     html_doc, text_doc = core.render_email(
-        blocks, brand={"name": "Oakbridge Publishing", "logo": st.get("logo"), "footer": st.get("footer")},
+        blocks, brand=mk.email_brand(st),
         contact=contact, link_for=lambda u: L["click"](links.index(u)) if u in links else u,
         open_pixel=L["open"], unsubscribe_url=L["unsub_page"])
     raw = mk.build_mime(st=st, to=contact["email"], subject=core.personalise(subject, contact),

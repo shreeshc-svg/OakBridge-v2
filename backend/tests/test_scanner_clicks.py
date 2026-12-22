@@ -78,7 +78,7 @@ ns = {"db": db, "core": core, "re": re, "datetime": datetime, "Optional": __impo
       "SITE": "https://www.oakbridge.in", "_secret": lambda: "s", "_iso": lambda: NOW.isoformat(), "_now": lambda: NOW,
       "_consent": lambda st, so, by="": {"status": st, "source": so}, "mark_contact_proven": _proven,
       "audit_log": _audit, "refresh_campaign_stats": _refresh, "Depends": lambda *a: None, "require_superadmin": None,
-      "UndoLapseBody": None, "Request": None}
+      "DryRunBody": None, "Request": None}
 core_check = core.check_sig
 core.check_sig = lambda *a: True
 exec(compile(ast.Module(body=fns, type_ignores=[]), "<m>", "exec"), ns)
@@ -106,7 +106,7 @@ async def run():
     print("-- live clicks --")
     r = await ns["track_click"]("s1", 0, "sig", Req(CHROME))
     s1 = await db.mk_sends.find_one({"id": "s1"}, {"_id": 0})
-    check("utm_source=email" in r.url, "a scanner is still sent on to the page")
+    check("utm_source=email" in r.url and r.url.endswith("&oak_auto=1"), "a scanner is still sent on to the page, marked so the page's own counters skip it")
     check(not s1.get("clicked_at") and not s1.get("opened_at") and s1.get("bot_clicks") == 1, "…but it is not a click or an open")
     c = await db.mk_contacts.find_one({"id": "p1"}, {"_id": 0})
     check(c["email_consent"]["status"] == "none" and not PROVEN, "…and never a re-confirm 'yes'")

@@ -134,11 +134,12 @@ check(/typ == "email\.delivered":\s*\n\s*await note_delivered\(/.test(mk) && /db
 check(/len\(domains\) < 1000/.test(mk) && /domains -= set\(core\.WEBMAIL\) \| own/.test(mk), "throwaway list: broken download ignored, never blocks webmail / our domain");
 check(/\| await disposable_domains\(\)/.test(mk), "throwaway list used by verification");
 check(/"made_up": bool\(core\.looks_made_up\(/.test(mk), "made-up detector feeds the score");
-check(/"since_engaged": 1\}/.test(mk) && /"since_engaged": 0, "last_engaged_at"/.test(mk), "engagement counter: +1 per send, reset on open/click");
-check(/not reconfirm and core\.sunset_state\(/.test(mk), "retired addresses skipped — except by a re-confirm campaign");
+// Owner, 22 Dec 2026: quiet readers are never dropped — the counter, the two Settings and the skip are gone.
+check(!/since_engaged|sunset_|inactive_after/.test(mk) && !/since_engaged|sunset_after|inactive_after/.test(page), "no rule stops emails to people who don't open them");
 check(/if \(camp or \{\}\)\.get\("kind"\) == "reconfirm":/.test(mk) && /"email_consent\.status": \{"\$nin": \["unsubscribed", "complained"\]\}/.test(mk),
     "re-confirm: a click renews consent, never over an unsubscribe");
-check(/_consent\("lapsed"/.test(mk) && /"email_consent\.at": \{"\$lt":/.test(mk), "re-confirm: non-clickers lapse, unless they re-subscribed since");
+check(/async def close_permission_asks/.test(mk) && !/lapse_reconfirm/.test(mk) && !/"email_consent\.status": "subscribed", "email_consent\.at"/.test(mk),
+    "re-confirm: subscribers who don't click keep their emails; only never-agreed imports are closed");
 check(/"rows": row_report/.test(mk) && /function RowReport/.test(page), "import shows every row");
 
 console.log("-- import vs erased (bug 2026-10-12) --");

@@ -4,7 +4,7 @@ the two automated emails — the pure decisions, no I/O (tested in
 tests/test_growth_core.py). growth.py does the database and HTTP.
 
 CHANNELS
-Every visit (a cookie-free beacon, once per browser session) and every order
+Every visit (a cookie-free beacon, once per person's browser session) and every order
 (its stored first-touch attribution) is put in exactly one channel, by the same
 function, so "visits → checkouts → paid" lines up per channel. A partner code
 (?ref=CODE on the link, or the code typed at checkout) wins over everything:
@@ -154,6 +154,22 @@ def landing_key(path: str) -> str:
     if not p.startswith("/"):
         p = "/" + p
     return p.rstrip("/") or "/"
+
+
+def area_of(path: str) -> str:
+    """Which screen's "Machines, left out" a machine belongs to. Two values, on
+    purpose: the page itself isn't kept for machines."""
+    p = (path or "").lower()
+    return "academy" if p == "/academy" or p.startswith("/academy/") else "site"
+
+
+def counts(row: dict, people_since: Optional[str]) -> bool:
+    """Does this tally row count for its day? One rule per day: from
+    `people_since` on, only rows counted as people (v=3); before it, the rows
+    of that time. See growth.PEOPLE_V."""
+    if people_since and row.get("day", "") >= people_since:
+        return row.get("v") == 3
+    return row.get("v") != 3
 
 
 STEPS = ("view_item", "add_to_cart", "checkout", "payment")

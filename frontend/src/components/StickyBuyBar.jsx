@@ -1,27 +1,38 @@
 import React, { useEffect, useState } from "react";
 import { ShoppingBag } from "lucide-react";
 import { formatINR } from "../lib/api";
+import { deliveryWindow, fmtRange } from "../lib/delivery";
+import { isPrerender } from "../lib/runtime";
 
 /*
- * Phones only: price + Add to Cart within thumb reach whenever the page's own
- * Add to Cart button is OFF SCREEN — below the fold as well as scrolled past.
+ * Phones only: price, delivery date and Add to Cart within thumb reach
+ * whenever the page's own Add to Cart button is OFF SCREEN — below the fold as
+ * well as scrolled past — and gone while that button is visible, so the two
+ * never sit on screen together.
  *
- * Dec 2026: it used to appear only once the button had scrolled ABOVE the
- * screen. On a phone the button sits ~1,500 px down (measured on an 812 px
- * screen: the whole first screen is the cover), so a reader who looked at the
- * cover and the price never saw a way to buy without scrolling two screens —
- * while the funnel showed 96% of book viewers leaving without adding to cart.
- * Now it shows from the first screen and hides while the real button is
- * visible, so the two never sit on screen together.
+ * Dec 2026: full width, directly on top of the bottom tray. It used to be a
+ * small card that stopped 84px short of the right edge to leave room for the
+ * chat button; that left a ~110px button. Now the chat button (and back-to-top,
+ * and the cookie notice) move UP instead: while the bar shows it sets
+ * --buybar-h on <html>, which the .bottom-above-tray rules in index.css add to
+ * their offset. Cleared when the bar hides or the page is left.
  *
- * It sits just above the bottom tray and stops short of the chat button on
- * the right, so it covers neither.
+ * The bar runs to the bottom of the screen and is padded by --tray-h: the tray
+ * (z-40, above it) is a few px shorter than --tray-h, and a bar that merely
+ * sat at bottom: var(--tray-h) showed a sliver of page between the two.
  */
-// No "Free delivery" here: at 375 px it truncated to "Free de…" beside the
-// price (seen live 10 Dec 2026); the site-wide top bar already says it.
-export default function StickyBuyBar({ targetId, title, price, mrp, onAdd }) {
+const BAR_H = "3.75rem";
+// The tray covers the bottom 4rem of the screen, so a button that is only
+// "on screen" behind it is not one the reader can see or press.
+const TRAY_PX = 64;
+
+export default function StickyBuyBar({ targetId, price, mrp, onAdd, delivery, freeShipping = false }) {
     const [show, setShow] = useState(false);
     useEffect(() => {
+        // Never in the prerender: the build runs effects too, and a bar baked
+        // into the HTML is a node the first client render doesn't have
+        // (React #418, see DeliveryEstimate).
+        if (isPrerender()) return undefined;
         // Looked up on every scroll, not observed once: on the live site the
         // button is re-created after first paint (prerendered HTML replaced on
         // hydration, loading -> loaded), and an IntersectionObserver set up at
@@ -34,7 +45,7 @@ export default function StickyBuyBar({ targetId, title, price, mrp, onAdd }) {
             const el = document.getElementById(targetId);
             if (!el) return setShow(false);
             const r = el.getBoundingClientRect();
-            setShow(r.bottom < 0 || r.top > window.innerHeight);
+            setShow(r.bottom < 0 || r.top > window.innerHeight - TRAY_PX);
         };
         const onScroll = () => { if (!raf) raf = requestAnimationFrame(check); };
         check();
@@ -49,21 +60,31 @@ export default function StickyBuyBar({ targetId, title, price, mrp, onAdd }) {
             if (raf) cancelAnimationFrame(raf);
         };
     }, [targetId]);
+    useEffect(() => {
+        if (!show) return undefined;
+        const root = document.documentElement;
+        root.style.setProperty("--buybar-h", BAR_H);
+        return () => { root.style.removeProperty("--buybar-h"); };
+    }, [show]);
     if (!show) return null;
     const struck = Number(mrp) > Number(price) ? Number(mrp) : null;
+    // Same promise and same dates as the line on the page (lib/delivery.js).
+    const w = freeShipping ? deliveryWindow(delivery) : null;
     return (
-        <div className="md:hidden fixed left-2 right-[84px] z-30 bg-white border border-[#002B5C] shadow-lg flex items-center gap-2 px-3 py-2"
-            style={{ bottom: "calc(var(--tray-h) + 0.5rem)" }} data-testid="sticky-buy-bar">
-            <div className="min-w-0 flex-1">
-                <div className="text-[11px] text-[#4B5563] truncate">{title}</div>
-                <div className="flex items-baseline gap-1.5 leading-tight">
-                    <span className="font-serif text-lg text-[#002B5C]">{formatINR(price)}</span>
-                    {struck && <span className="text-[11px] text-[#6B7280] line-through">{formatINR(struck)}</span>}
+        <div className="md:hidden fixed inset-x-0 bottom-0 z-30 bg-white border-t border-[#002B5C] shadow-[0_-4px_14px_rgba(0,30,70,0.12)]"
+            style={{ paddingBottom: "var(--tray-h)" }} data-testid="sticky-buy-bar">
+            <div className="flex items-center gap-3 px-4" style={{ height: BAR_H }}>
+                <div className="flex-shrink-0 leading-tight whitespace-nowrap">
+                    <div className="flex items-baseline gap-1.5">
+                        <span className="font-serif text-xl leading-6 text-[#002B5C]">{formatINR(price)}</span>
+                        {struck && <span className="text-[11px] text-[#6B7280] line-through">{formatINR(struck)}</span>}
+                    </div>
+                    {w && <div className="text-[11px] font-semibold text-[#15803D]" data-testid="sticky-delivery">Free · by {fmtRange(w)}</div>}
                 </div>
+                <button type="button" onClick={onAdd} className="flex-1 min-w-0 h-11 inline-flex items-center justify-center gap-2 bg-[#002B5C] text-white px-3 text-base font-medium whitespace-nowrap" data-testid="sticky-add-to-cart">
+                    <ShoppingBag size={17} strokeWidth={1.5} /> Add to cart
+                </button>
             </div>
-            <button type="button" onClick={onAdd} className="inline-flex items-center gap-1.5 bg-[#002B5C] text-white px-3 py-2 text-sm font-medium whitespace-nowrap" data-testid="sticky-add-to-cart">
-                <ShoppingBag size={15} strokeWidth={1.5} /> Add to cart
-            </button>
         </div>
     );
 }

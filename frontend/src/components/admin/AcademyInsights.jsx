@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { RefreshCw } from "lucide-react";
 import { api, formatApiError, formatINR } from "../../lib/api";
+import { PeopleNote } from "../marketing/GrowthInsights";
 
 /*
  * Admin → Academy workshops → Insights (Dec 2026; backend/academy_insights.py).
@@ -78,7 +79,9 @@ export default function AcademyInsights() {
                 A link straight to registration counts under “Opened registration”, not “Visits to the Academy page”
                 {d.totals.from_email ? `; ${d.totals.from_email} of the visits and registrations came from email` : ""}.
                 Some company browsers block page tracking, so registrations can be lower than email clicks.
+                {d.people_since ? ` Machines, left out: ${d.machines}.` : ""}
             </p>
+            <PeopleNote d={d} />
 
             <div className="grid lg:grid-cols-2 gap-4">
                 <div className="border border-[#E5E7EB] bg-white p-4">
@@ -105,6 +108,7 @@ export default function AcademyInsights() {
                                     registration straight from an email link without visiting the Academy page. */}
                                     {i > 0 && d.funnel[i - 1].n && f.n <= d.funnel[i - 1].n ? <span className="text-xs text-[#6B7280] font-normal"> · {Math.round((f.n / d.funnel[i - 1].n) * 100)}%</span> : null}</span></div>
                                 <div className="h-2 bg-[#F3F4F6]"><div className="h-2 bg-[#2A2163]" style={{ width: `${(f.n / maxF) * 100}%` }} /></div>
+                                {f.note && <p className="text-[11px] text-[#6B7280] mt-0.5">{f.note}</p>}
                             </div>
                         ))}
                     </div>

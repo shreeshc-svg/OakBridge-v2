@@ -64,22 +64,34 @@ function persist(value) {
     }
 }
 
-const COUNTED_KEY = "oakbridge_counted"; // what THIS session sent: { at, ...fields, path, steps: [] }
+// What THIS session has counted so far — see "PEOPLE, NOT MACHINES" below.
+const COUNTED_KEY = "oakbridge_counted";
 
 /**
  * Called by AuthContext when a staff account is signed in on this browser.
- * Marks the browser so it is never counted again, and returns this session's
- * already-sent visit (and steps) so the caller can take them back with the
- * signed-in POST /t/unvisit — the "first visit from a staff browser" gap.
- * Returns null when there is nothing to undo (or it was already undone).
+ * Marks the browser so it is never counted again. If this session had not been
+ * counted yet, whatever was waiting is thrown away and it never will be. If it
+ * had, the counted visit (and its steps) is returned so the caller can take it
+ * back with the signed-in POST /t/unvisit — the "first visit from a staff
+ * browser" gap. Returns null when there is nothing to undo (or it was undone).
  */
 export function markStaffBrowser() {
     try {
         localStorage.setItem(STAFF_KEY, "1");
-        const c = JSON.parse(sessionStorage.getItem(COUNTED_KEY) || "null");
-        if (!c || c.undone) return null;
-        sessionStorage.setItem(COUNTED_KEY, JSON.stringify({ ...c, undone: true }));
-        return c;
+    } catch {
+        /* storage blocked: this page load is still stopped below */
+    }
+    try {
+        // The saved copy matters too: marked staff in ANOTHER tab, this tab's
+        // reload never starts counting, but its earlier visit still needs undoing.
+        const was = session || savedSession();
+        if (!was) return null;
+        const counted = was.state === "person";
+        session = { ...was, state: "staff" };
+        saveSession();
+        stopWatching();
+        queue = [];
+        return counted ? { ...sourceOf(was), path: was.path, at: was.at, steps: was.steps, proven: 1 } : null;
     } catch {
         return null;
     }
@@ -142,23 +154,275 @@ export function readAttribution() {
     }
 }
 
+/*
+ * PEOPLE, NOT MACHINES (Dec 2026)
+ *
+ * Company mail-security scanners open every link of a campaign in a real,
+ * headful browser seconds after it is sent, and crawlers with ordinary user
+ * agents open hundreds of pages, one page per "session". All of that was being
+ * counted as visits. So arriving is no longer enough: a session counts once
+ * someone behaves like a person —
+ *
+ *   - they scroll, tap, click or type (PROOF_EVENTS, browser-made events only), or
+ *   - the site has been VISIBLE for 5 seconds in total (PROOF_MS). Background
+ *     time does not count; moving between pages of the site does not reset it.
+ *
+ * Until then the visit, the shopping steps and the Academy counts wait in
+ * memory. Proof sends them in the order they happened; no proof, and they are
+ * dropped. What is sent describes the ARRIVAL page and source, noted at arrival.
+ *
+ * ONE VERDICT PER SESSION, decided when the page goes away
+ *
+ * An unproven session tells the server "machine" on `pagehide` — not when the
+ * tab is hidden. On a phone people switch apps and come back all the time, so
+ * hidden is not an ending. The price: a tab the phone kills in the background
+ * is counted as nothing at all, so "Machines, left out" is a floor, never an
+ * exaggeration.
+ *
+ * `pagehide` is not always an ending either: back/forward cache (every browser,
+ * iPhones most of all) brings the page back to life, and Forward after a quick
+ * Back loads it again in the same tab. So proof is still watched for after the
+ * machine message, and if it comes, the visit carries `machine_at` and the
+ * server takes that machine back. Whatever the order, one session ends up
+ * counted once.
+ *
+ * session.state:
+ *   waiting  no proof yet
+ *   machine  left without proof (server told at machine_at); may still prove it
+ *   scanner  the server had already judged this click automatic (?oak_auto=1);
+ *            final — nothing in this session counts
+ *   person   proven, visit sent
+ *   staff    a staff account signed in; nothing (more) counts
+ *
+ * It lives in sessionStorage, holds no identifier, and dies with the tab. Where
+ * storage is blocked it lives in memory instead: one page load is then the session.
+ */
+const PROOF_MS = 5000;
+// `scroll` is deliberately not here: browsers mark a scroll made by a SCRIPT as
+// trusted too, and this site scrolls itself (route changes, restored position).
+// A person's scroll always starts with one of these — wheel, finger, scrollbar
+// or key. Mouse MOVES are out for the same reason: a window opening under a
+// resting pointer gets one without anybody there. `click` covers assistive
+// technology, which clicks without a pointer.
+const PROOF_EVENTS = ["pointerdown", "touchstart", "wheel", "keydown", "click"];
+const LISTEN = { passive: true, capture: true };
+const QUEUE_MAX = 40; // far more than a page produces before anybody has touched it
+
+let base = ""; // API address, set by sendVisitBeacon
+let session = null; // null = not counting (staff, automated browser, not started)
+let queue = []; // jobs waiting for proof, oldest first
+const asked = new Set(); // oncePerSession flags already waiting or sent on this page load
+let visibleMs = 0;
+let visibleFrom = null; // performance.now() while the page is on screen
+let timer = null;
+
+const memory = new Map();
+const read = (k) => {
+    if (memory.has(k)) return memory.get(k);
+    try {
+        return sessionStorage.getItem(k);
+    } catch {
+        return null;
+    }
+};
+const write = (k, v) => {
+    try {
+        sessionStorage.setItem(k, v);
+    } catch {
+        memory.set(k, v);
+    }
+};
+
+function savedSession() {
+    try {
+        const c = JSON.parse(read(COUNTED_KEY) || "null");
+        // No `state` = left by the version before this rule, in a tab that has
+        // since reloaded: start over, so the session is judged by the new rule.
+        return c && c.state ? c : null;
+    } catch {
+        return null;
+    }
+}
+
+const saveSession = () => write(COUNTED_KEY, JSON.stringify(session));
+const sourceOf = ({ utm_source, utm_medium, utm_campaign, ref, referrer }) => ({ utm_source, utm_medium, utm_campaign, ref, referrer });
+
 /**
- * One cookie-free visit count per browser session, for Marketing → Growth
- * (visits → checkouts → paid, by channel). Sends only the tags, partner code,
- * referring SITE (host) and landing path — nothing that identifies a person —
- * so, like the attribution above, it needs no consent. text/plain + sendBeacon
- * means no CORS preflight and it never delays the page. Skipped for automated
- * browsers (our own prerenderer runs this code too).
+ * Note where this session arrived, once. False while there is no arrival to
+ * note: the page an email's "unsubscribe" link opens is not a visit to the shop
+ * (scanners open it for every recipient). Someone who goes on from there
+ * arrives at the page they went on to, and their 5 seconds start there.
+ */
+function noteArrival() {
+    if (session.path) return true;
+    const path = window.location.pathname;
+    if (/^\/unsubscribe\/?$/i.test(path)) return false;
+    session = { ...session, ...beaconFields(), path: path.slice(0, 120) };
+    saveSession();
+    visibleMs = 0;
+    if (visibleFrom !== null) visibleFrom = performance.now();
+    return true;
+}
+
+function startClock() {
+    if (visibleFrom !== null || document.visibilityState === "hidden") return;
+    visibleFrom = performance.now();
+    timer = setTimeout(onTimer, Math.ceil(PROOF_MS - visibleMs));
+}
+
+function stopClock() {
+    clearTimeout(timer);
+    if (visibleFrom !== null) visibleMs += performance.now() - visibleFrom;
+    visibleFrom = null;
+}
+
+function onTimer() {
+    try {
+        stopClock();
+        if (!noteArrival()) visibleMs = 0; // still on /unsubscribe: look again in 5 s
+        if (visibleMs >= PROOF_MS) prove();
+        else startClock();
+    } catch {
+        /* counting must never break the page */
+    }
+}
+
+function onAct(e) {
+    try {
+        if (e.isTrusted && noteArrival()) prove();
+    } catch {
+        /* as above */
+    }
+}
+
+const onVisibility = () => (document.visibilityState === "hidden" ? stopClock() : startClock());
+
+function onLeave() {
+    try {
+        stopClock();
+        if (session.state !== "waiting" || !session.path) return;
+        if (visibleMs >= PROOF_MS) {
+            prove(); // the 5 seconds were up, the browser was just late with the timer
+            return;
+        }
+        session = { ...session, state: "machine", machine_at: new Date().toISOString() };
+        saveSession();
+        sendMachine();
+    } catch {
+        /* as above */
+    }
+}
+
+function watch() {
+    PROOF_EVENTS.forEach((n) => window.addEventListener(n, onAct, LISTEN));
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onLeave);
+    window.addEventListener("pageshow", startClock); // back from the back/forward cache
+    startClock();
+}
+
+function stopWatching() {
+    stopClock();
+    PROOF_EVENTS.forEach((n) => window.removeEventListener(n, onAct, LISTEN));
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("pagehide", onLeave);
+    window.removeEventListener("pageshow", startClock);
+}
+
+const sendMachine = () => send(`${base}/t/visit`, { machine: 1, path: session.path });
+
+/** A person: count the visit, then everything that was waiting, in order. */
+function prove() {
+    stopWatching();
+    const jobs = queue;
+    queue = [];
+    if (isStaffBrowser()) { // signed in from another tab while this one waited
+        session = { ...session, state: "staff" };
+        saveSession();
+        return;
+    }
+    const tookBack = session.machine_at ? { machine_at: session.machine_at } : {};
+    session = { ...session, state: "person", at: new Date().toISOString(), steps: [] };
+    saveSession();
+    send(`${base}/t/visit`, { ...sourceOf(session), path: session.path, proven: 1, ...tookBack });
+    jobs.forEach((job) => {
+        try {
+            job();
+        } catch {
+            /* one failed count must not lose the ones after it */
+        }
+    });
+}
+
+/** Run a count now if this session is a person's, else when it proves to be, else never. */
+export function whenPerson(job) {
+    if (!session) return;
+    if (session.state === "person") {
+        job();
+        return;
+    }
+    if (session.state !== "waiting" && session.state !== "machine") return;
+    noteArrival();
+    if (queue.length < QUEUE_MAX) queue.push(job);
+}
+
+/** whenPerson, at most once per session. Marked as done when it is SENT, so a count dropped with an unproven page load isn't lost to the next one. */
+export function oncePerSession(flag, job) {
+    if (asked.has(flag) || read(flag)) return;
+    asked.add(flag);
+    whenPerson(() => {
+        write(flag, "1");
+        job();
+    });
+}
+
+/**
+ * The campaign click redirect (backend/marketing.py) adds oak_auto=1 when it
+ * has already judged the click to be a scanner's. Read it and take it off the
+ * address bar, so a link copied from there doesn't switch counting off for
+ * whoever opens it. The rest of the URL is kept exactly as it was, not re-encoded.
+ */
+function takeAutoFlag() {
+    const { pathname, search, hash } = window.location;
+    const parts = search.slice(1).split("&");
+    const rest = parts.filter((p) => !/^oak_auto(=|$)/.test(p));
+    if (rest.length === parts.length) return false;
+    try {
+        window.history.replaceState(window.history.state, "", `${pathname}${rest.length ? `?${rest.join("&")}` : ""}${hash || ""}`);
+    } catch {
+        /* the address keeps the flag; counting still obeys it */
+    }
+    return parts.includes("oak_auto=1");
+}
+
+/**
+ * Start counting this session, for Marketing → Growth (visits → checkouts →
+ * paid, by channel). Called once per page load, by App.js, before anything
+ * navigates. One cookie-free visit per browser session, sent when a person is
+ * proven (above). Sends only the tags, partner code, referring SITE (host) and
+ * landing path — nothing that identifies a person — so, like the attribution
+ * above, it needs no consent. text/plain + sendBeacon means no CORS preflight
+ * and it never delays the page. Skipped for automated browsers (our own
+ * prerenderer runs this code too) and staff.
  */
 export function sendVisitBeacon(apiBase) {
     try {
-        if (!apiBase || navigator.webdriver || isStaffBrowser() || sessionStorage.getItem("oakbridge_visit_sent")) return;
-        sessionStorage.setItem("oakbridge_visit_sent", "1");
-        const body = { ...beaconFields(), path: window.location.pathname.slice(0, 120) };
-        send(`${apiBase}/t/visit`, body);
-        sessionStorage.setItem(COUNTED_KEY, JSON.stringify({ ...body, at: new Date().toISOString(), steps: [] }));
+        const auto = takeAutoFlag();
+        if (!apiBase || session || navigator.webdriver || isStaffBrowser()) return;
+        base = apiBase;
+        session = savedSession() || { state: "waiting" };
+        if (session.state !== "waiting" && session.state !== "machine") return; // already decided
+        const arrived = noteArrival();
+        if (auto) {
+            const told = session.state === "machine";
+            session = { ...session, state: "scanner" };
+            saveSession();
+            if (arrived && !told) sendMachine();
+            return;
+        }
+        watch();
     } catch {
-        /* private mode / old browser: no count, nothing breaks */
+        /* old browser: no count, nothing breaks */
     }
 }
 
@@ -192,19 +456,19 @@ function send(url, body) {
  * One count per session per shopping step — "view_item" (a book page),
  * "add_to_cart", "checkout" (checkout page), "payment" (Razorpay opened) — so
  * Marketing → Growth shows where buyers drop out. Same rules as the visit
- * count: no cookies, nothing personal, never for staff or automated browsers.
+ * count: people only, no cookies, nothing personal, never for staff or
+ * automated browsers. Each step carries the ARRIVAL's source, so a channel's
+ * steps always belong to that channel's visits.
  */
 export function trackStep(apiBase, step) {
     try {
         if (!apiBase || navigator.webdriver || isStaffBrowser()) return;
-        const flag = `oakbridge_step_${step}`;
-        if (sessionStorage.getItem(flag)) return;
-        sessionStorage.setItem(flag, "1");
-        send(`${apiBase}/t/step`, { ...beaconFields(), step });
-        const c = JSON.parse(sessionStorage.getItem(COUNTED_KEY) || "null");
-        if (c && !c.undone) sessionStorage.setItem(COUNTED_KEY, JSON.stringify({ ...c, steps: [...(c.steps || []), step] }));
+        oncePerSession(`oakbridge_step_${step}`, () => {
+            send(`${apiBase}/t/step`, { ...sourceOf(session), step, proven: 1 });
+            session = { ...session, steps: [...(session.steps || []), step] };
+            saveSession();
+        });
     } catch {
         /* nothing breaks */
     }
 }
-

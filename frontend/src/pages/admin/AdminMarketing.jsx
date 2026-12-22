@@ -11,10 +11,11 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { isSuperadmin, canDelete } from "../../lib/rbac";
 import { LineChart, BarChart, Funnel, Donut, Kpi, pct, inr } from "../../components/marketing/Charts";
-import { StepsTable, GrowthInsights, OfficeNetwork } from "../../components/marketing/GrowthInsights";
+import { StepsTable, GrowthInsights, OfficeNetwork, VisitKpis } from "../../components/marketing/GrowthInsights";
 import { AIInsightCard, NextActions, SubjectCoach, AISwitch } from "../../components/marketing/AIInsights";
 import { GROWTH_PERIODS, growthPeriod, growthPeriodLabel } from "../../lib/dateRange";
 import CampaignAttachments from "../../components/marketing/CampaignAttachments";
+import BookEmails from "../../components/marketing/BookEmails";
 
 /**
  * Admin → Marketing (backend/marketing.py).
@@ -402,12 +403,13 @@ function CampaignList({ onOpen, onTemplates }) {
     return (
         <div className="space-y-4">
             <PeopleSearch onOpen={onOpen} />
-            <div className="flex gap-2">
+            <BookEmails onOpen={onOpen} onMade={load} />
+            <div className="flex flex-wrap gap-2">
                 <button type="button" className={`${btn} bg-[#002B5C] text-white inline-flex items-center gap-2`} onClick={() => create("email")} data-testid="mk-new-email"><Mail size={15} /> New email campaign</button>
                 <button type="button" className={`${btn} border border-[#002B5C] text-[#002B5C]`} onClick={onTemplates} data-testid="mk-from-template">Start from a template</button>
                 <button type="button" className={`${btn} border border-[#15803D] text-[#15803D] inline-flex items-center gap-2`} onClick={() => create("whatsapp")}><MessageCircle size={15} /> New WhatsApp campaign</button>
                 <button type="button" className={`${btn} border border-[#7c3aed] text-[#7c3aed]`} onClick={() => create("email", "reconfirm")} data-testid="mk-new-reconfirm"
-                    title="Ask an old list to click to stay subscribed; those who don't stop getting campaigns">New re-confirm campaign</button>
+                    title="Ask people for permission, or an old list to confirm. Subscribers who don't click keep getting your emails">New re-confirm campaign</button>
             </div>
             <BulkBar count={sel.sel.size} onClear={sel.clear}>
                 {canDelete(user) && <button type="button" className={bulkBtn} onClick={() => del([...sel.sel])} data-testid="mk-camp-bulk-delete">Delete</button>}
@@ -703,7 +705,7 @@ function CampaignActivity({ id, status }) {
     );
 }
 
-const BLOCK_TYPES = [["heading", "Heading"], ["text", "Text"], ["image", "Image"], ["button", "Button"], ["book", "Book"], ["for_you", "Picked for you"], ["divider", "Divider"], ["spacer", "Space"]];
+const BLOCK_TYPES = [["hero", "Main book"], ["duo", "Two small books"], ["event", "Workshop / event"], ["heading", "Heading"], ["text", "Text"], ["image", "Image"], ["button", "Button"], ["book", "Book"], ["for_you", "Picked for you"], ["divider", "Divider"], ["spacer", "Space"]];
 
 function CampaignEditor({ c, setC, reload }) {
     const [saving, setSaving] = useState(false);
@@ -763,7 +765,7 @@ function CampaignEditor({ c, setC, reload }) {
     const send = async () => {
         // Template placeholders like "[book title]" left in (markdown links
         // "[text](url)" are not placeholders).
-        const left = placeholdersIn([c.subject, c.preheader, ...(c.blocks || []).flatMap((b) => [b.text, b.label])]);
+        const left = placeholdersIn([c.subject, c.preheader, ...(c.blocks || []).flatMap((b) => [b.text, b.label, b.kicker, b.body, b.when, b.where, b.note])]);
         if (left.length && !window.confirm(`This email still has placeholder text: ${left.slice(0, 6).join(", ")}.\n\nSend anyway?`)) return;
         const s = await save(true);
         if (!s) return;
@@ -802,7 +804,7 @@ function CampaignEditor({ c, setC, reload }) {
                     <div className="border border-[#7c3aed] bg-white p-3 text-sm space-y-2" data-testid="mk-reconfirm-info">
                         <b className="text-[#5b21b6]">Re-confirm campaign</b>
                         <p>Anyone who <b>clicks any link</b> in it is re-confirmed: their address becomes verified and their consent is renewed (opens don't count — Apple Mail opens everything).
-                            Those who don't click stop getting campaigns after the window below. Inactive (retired) addresses are included — this is their way back.</p>
+                            <b>Subscribers who don't click keep getting your emails.</b> People imported as “not known to us” get only this one email: if they don't click within the window below, they never agreed, so they aren't mailed again.</p>
                         <label className="flex items-center gap-2">Window <input type="number" min="7" max="90" className="border border-[#E5E7EB] px-2 py-1 w-20" value={c.reconfirm_days || 30}
                             onChange={(e) => patch({ reconfirm_days: e.target.value })} /> days</label>
                     </div>
@@ -839,6 +841,14 @@ function CampaignEditor({ c, setC, reload }) {
                 )}
                 <Panel title="Audience">
                     <div className="space-y-2 text-sm">
+                        {/* Book emails carry their audience as a rule (book_emails.py). Said here, because the
+                            ticks below would NARROW it to people who are also in those lists. */}
+                        {(audSel.rules || []).filter((r) => r.type === "book_round").map((r) => (
+                            <div key={r.kind} className="border border-[#002B5C] bg-[#F5F7FA] p-2 text-[#002B5C]" data-testid="mk-book-round">
+                                Goes to <b>{{ law: "law professionals", business: "business & compliance", readers: "curious readers" }[r.kind] || r.kind}</b>
+                                {Number(r.wave) >= 4 ? ", everyone subscribed" : `, step ${r.wave} of 4`}. Leave the lists unticked: a tick narrows it to people in that list.
+                            </div>
+                        ))}
                         {lists.map((l) => (
                             <label key={l.id} className="flex items-center gap-2">
                                 <input type="checkbox" checked={(audSel.list_ids || []).includes(l.id)} onChange={() => toggleList(l.id)} />
@@ -966,8 +976,8 @@ function Growth({ onOpen }) {
                 </div>}>
                 {!f ? <p className="text-sm text-[#4B5563]">Loading…</p> : (
                     <>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
-                            <Kpi label="Visits" value={f.total.visits.toLocaleString("en-IN")} />
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-3">
+                            <VisitKpis f={f} />
                             <Kpi label="Checkouts started" value={f.total.checkouts} />
                             <Kpi label="Paid orders" value={f.total.paid} />
                             <Kpi label="Revenue" value={inr(f.total.revenue)} sub={`${pctTxt(f.total.visit_to_paid)} of visits buy`} />
@@ -984,7 +994,7 @@ function Growth({ onOpen }) {
                             {f.empty
                                 ? <>Visits were not being counted yet in this period (counting began later), so there is nothing to compare. </>
                                 : f.clamped && <>Visits have only been counted since {growthPeriodLabel({ start: f.since, end: f.since })}, so the period starts there and the rates compare like with like. </>}
-                            Visits are counted once per browser session without cookies; bots, staff browsers and the office network are excluded, and so are staff accounts' own orders.
+                            Visits are counted once per browser session, once someone scrolls, taps, types or stays 5 seconds, without cookies; bots, staff browsers and the office network are excluded, and so are staff accounts' own orders.
                             Orders use the link the buyer first arrived from (remembered for 30 days when they allowed analytics cookies). A partner code wins over everything else.
                         </p>
                         {!f.empty && (
@@ -1384,7 +1394,7 @@ function BlockEditor({ blocks, setBlocks }) {
             {blocks.map((b, i) => (
                 <div key={i} className="border border-[#E5E7EB] p-3 space-y-2 text-sm" data-testid="mk-block">
                     <div className="flex items-center gap-2 text-xs text-[#4B5563]">
-                        <b className="uppercase tracking-wider">{b.type}</b>
+                        <b className="uppercase tracking-wider">{(BLOCK_TYPES.find(([t]) => t === b.type) || [])[1] || b.type}</b>
                         <span className="ml-auto inline-flex gap-1">
                             <button type="button" aria-label="Move up" onClick={() => move(i, -1)}><ArrowUp size={14} /></button>
                             <button type="button" aria-label="Move down" onClick={() => move(i, 1)}><ArrowDown size={14} /></button>
@@ -1413,6 +1423,16 @@ function BlockEditor({ blocks, setBlocks }) {
                         </div>
                     )}
                     {b.type === "book" && <BookPicker block={b} onPick={(p) => upd(i, p)} />}
+                    {b.type === "hero" && <HeroFields b={b} upd={(p) => upd(i, p)} />}
+                    {b.type === "event" && <EventFields b={b} upd={(p) => upd(i, p)} />}
+                    {b.type === "duo" && (
+                        <>
+                            <input className={box} value={b.text || ""} onChange={(e) => upd(i, { text: e.target.value })} placeholder="Small heading, e.g. Also in law" />
+                            {[0, 1].map((k) => (
+                                <BookPicker key={k} block={(b.books || [])[k] || {}} onPick={(p) => { const n = [...(b.books || [])]; n[k] = p; upd(i, { books: n.filter(Boolean) }); }} />
+                            ))}
+                        </>
+                    )}
                     {b.type === "for_you" && (
                         <div className="grid sm:grid-cols-[1fr_auto] gap-2 items-center">
                             <input className={box} value={b.text ?? "Picked for you"} onChange={(e) => upd(i, { text: e.target.value })} placeholder="Small heading above the books" />
@@ -1471,6 +1491,41 @@ function ImageDrop({ src, onUploaded }) {
     );
 }
 
+/* The main book (marketing_core "hero"): coloured band, cover in a white frame, title, author, price, one button. */
+function HeroFields({ b, upd }) {
+    return (
+        <>
+            <BookPicker block={b} onPick={upd} />
+            <input className={box} value={b.text || ""} onChange={(e) => upd({ text: e.target.value })} placeholder="Headline — two short lines read best on a phone" />
+            <div className="grid sm:grid-cols-2 gap-2">
+                <input className={box} value={b.kicker || ""} onChange={(e) => upd({ kicker: e.target.value })} placeholder="Small line above, e.g. NEW IN LAW" />
+                <select className={box} aria-label="Colour" value={b.tone || "law"} onChange={(e) => upd({ tone: e.target.value })}>
+                    <option value="law">Law professionals (navy)</option><option value="business">Business &amp; compliance (slate)</option><option value="readers">Curious readers (dark plum)</option>
+                </select>
+                <input className={box} value={b.label || ""} onChange={(e) => upd({ label: e.target.value })} placeholder="Button text (See the book)" />
+                <input className={box} value={b.note || ""} onChange={(e) => upd({ note: e.target.value })} placeholder="After the price, e.g. Free delivery" />
+            </div>
+        </>
+    );
+}
+
+/* A workshop / event (marketing_core "event"): when, where, price and the button before anything else. */
+function EventFields({ b, upd }) {
+    const f = (k, ph) => <input className={box} value={b[k] || ""} onChange={(e) => upd({ [k]: e.target.value })} placeholder={ph} aria-label={ph} />;
+    return (
+        <>
+            {f("text", "Headline")}
+            {f("body", "One line under it (optional)")}
+            <div className="grid sm:grid-cols-2 gap-2">
+                {f("when", "When, e.g. Fri, 5 February 2027, 4 PM onwards")}{f("where", "Where")}
+                {f("price", "Price, e.g. ₹3,500")}{f("mrp", "Struck-through price (optional)")}
+                {f("note", "After the price, e.g. Hot Seat · next price ₹4,500")}{f("label", "Button text (Book my seat)")}
+            </div>
+            {f("url", "Button link — https://www.oakbridge.in/academy/register")}
+        </>
+    );
+}
+
 function BookPicker({ block, onPick }) {
     const [q, setQ] = useState("");
     const dq = useDebounced(q);
@@ -1488,7 +1543,8 @@ function BookPicker({ block, onPick }) {
                     {res.map((b) => (
                         <li key={b.id}>
                             <button type="button" className="w-full text-left px-2 py-1.5 text-xs hover:bg-[#F5F7FA]" onClick={() => {
-                                onPick({ book_id: b.id, title: b.title, author: b.author, price: b.price ? `₹${b.price}` : "",
+                                onPick({ book_id: b.id, title: b.title, author: b.author, price: b.price ? `₹${Number(b.price).toLocaleString("en-IN")}` : "",
+                                    mrp: Number(b.original_price) > Number(b.price) ? `₹${Number(b.original_price).toLocaleString("en-IN")}` : "",
                                     cover: mediaUrl(b.cover_image) || b.cover_image || "", url: `${SITE}/books/${b.id}` });
                                 setQ("");
                             }}>{b.title} <span className="text-[#6B7280]">— {b.author}</span></button>
@@ -1549,9 +1605,9 @@ function CampaignReport({ id, status, reload }) {
             {r.campaign.note && <div className="border p-2 text-sm">{r.campaign.note}</div>}
             {r.campaign.kind === "reconfirm" && (
                 <div className="border border-[#7c3aed] text-[#5b21b6] p-2 text-sm" data-testid="mk-reconfirm-report">
-                    Re-confirm: <b>{(r.stats || {}).clicked || 0}</b> clicked and stay subscribed.{" "}
-                    {r.campaign.lapsed_at ? <>After {r.campaign.reconfirm_days} days, <b>{r.campaign.lapsed_count}</b> who didn't click stopped getting campaigns ({when(r.campaign.lapsed_at)}).</>
-                        : <>Those who don't click stop getting campaigns {r.campaign.reconfirm_days || 30} days after sending finishes.</>}
+                    Re-confirm: <b>{(r.stats || {}).clicked || 0}</b> clicked.{" "}
+                    {r.campaign.lapsed_at ? <>The {r.campaign.reconfirm_days}-day window closed on {when(r.campaign.lapsed_at)}.</>
+                        : <>Subscribers who don't click keep getting your emails. People who never agreed get only this one; it closes {r.campaign.reconfirm_days || 30} days after sending finishes.</>}
                 </div>
             )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
@@ -1752,7 +1808,6 @@ function Contacts() {
                                         {!["verified", "invalid", "suppressed"].includes(c.email_status) && <ScoreChip score={c.score} />}
                                         {c.ses_checked && <span className="ml-1 text-[10px] border border-[#E5E7EB] px-1" title="Mailbox checked by Amazon SES">SES ✓</span>}
                                         {c.email_status === "risky" && c.risk_kind && <div className="text-[#B4750F]">{RISK_LABEL[c.risk_kind] || c.risk_kind}</div>}
-                                        {(c.since_engaged || 0) >= 6 && <div className="text-[#B4750F]">no opens or clicks in {c.since_engaged} emails</div>}
                                         {c.reasons?.length ? <div className="text-[#6B7280] max-w-[24ch]">{c.reasons.join("; ")}</div> : null}</td>
                                     <td className="text-xs">{c.email_consent?.status}{c.email_consent?.status === "subscribed" && <button type="button" className="block underline text-[#CC0033]" onClick={() => unsub(c.id, "email_consent")}>unsubscribe</button>}</td>
                                     <td className="text-xs">{c.wa_consent?.status}{c.wa_consent?.status === "subscribed" && <button type="button" className="block underline text-[#CC0033]" onClick={() => unsub(c.id, "wa_consent")}>opt out</button>}</td>
@@ -2555,7 +2610,6 @@ function Settings() {
                 ses_validation: !!s.ses_validation, ses_budget_inr: Math.max(0, Number(s.ses_budget_inr) || 0), usd_inr: Number(s.usd_inr) || 88,
                 risk_policy: Object.fromEntries(Object.entries(s.risk_policy || {}).map(([k, v]) => [k, k !== "role" && v === "send" ? "tail" : v])), tail_max_bounce: Number(s.tail_max_bounce),
                 score_valid: Math.round(Number(s.score_valid) || 65), score_invalid: Math.round(Number(s.score_invalid) || 35), auto_learn: !!s.auto_learn,
-                inactive_after: Math.max(0, Math.round(Number(s.inactive_after) || 0)), sunset_after: Math.max(0, Math.round(Number(s.sunset_after) || 0)),
                 wa_rate_marketing: Number(s.wa_rate_marketing), wa_rate_utility: Number(s.wa_rate_utility),
                 extra_disposable: s.extra_disposable_text.split(/\s+/).filter(Boolean) };
             await mkSaveSettings(body);
@@ -2615,12 +2669,7 @@ function Settings() {
                             {F("score_valid", "Valid from", { type: "number", min: "50", max: "90" })}
                             {F("score_invalid", "Invalid below", { type: "number", min: "10", max: "60" })}
                         </div>
-                        <div className="text-sm font-medium text-[#002B5C] pt-1">Inactive addresses (counted in campaign emails since the last open or click)</div>
-                        <div className="grid grid-cols-2 gap-2">
-                            {F("inactive_after", "Mark inactive after (lowers the score)", { type: "number", min: "0", max: "100" })}
-                            {F("sunset_after", "Stop mailing after (0 = never)", { type: "number", min: "0", max: "100" })}
-                        </div>
-                        <p className="text-xs text-[#6B7280]">Abandoned inboxes are where providers set spam traps. A re-confirm campaign is the way back for stopped addresses.</p>
+                        <p className="text-xs text-[#6B7280]">Quiet readers are never dropped: not opening emails doesn't stop the next one. Only an unsubscribe, a spam complaint, a bounce or an erasure does.</p>
                         <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={s.auto_learn !== false} disabled={!su}
                             onChange={(e) => setS({ ...s, auto_learn: e.target.checked })} data-testid="mk-auto-learn" />
                             <span>Learn from real bounces <span className="text-xs text-[#6B7280]">— daily, it adjusts how much each signal counts (±20 at most) and moves “Valid from” one step at a time (55–85). See the Dashboard for what it changed.</span></span></label>

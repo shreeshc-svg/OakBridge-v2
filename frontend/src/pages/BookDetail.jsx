@@ -66,6 +66,14 @@ const BADGE_ICONS = [
 const badgeIcon = (label) =>
     (BADGE_ICONS.find(([re]) => re.test(label || "")) || [])[1] || null;
 
+/*
+ * The phone's one-line back link ("← Law books"). Keyed by the category ids in
+ * CATEGORIES_SEED (backend/server.py), which are reconciled on every start and
+ * not editable, so a map here saves a /categories request on every book page.
+ * An id that isn't here links to the whole bookstore instead.
+ */
+const SHELF_NAMES = { law: "Law books", tax: "Tax books", academic: "Academic books", bgr: "Business & General books" };
+
 export default function BookDetail() {
     const { id } = useParams();
     /*
@@ -84,6 +92,9 @@ export default function BookDetail() {
     const warm = useRef(bootHas(`${k}:book`));
     const [preview, setPreview] = useBootState(`${k}:preview`, { pages: [], page_count: 0 });
     const [previewOpen, setPreviewOpen] = useState(false);
+    // The page the viewer opens at: the first, or the one tapped in the strip.
+    const [previewAt, setPreviewAt] = useState(0);
+    const openPreview = (at = 0) => { setPreviewAt(at); setPreviewOpen(true); };
     // Which cover is shown: 0 = front, then the book's gallery (back cover …).
     const [shot, setShot] = useState(0);
     useEffect(() => { setShot(0); }, [id]);
@@ -365,6 +376,11 @@ export default function BookDetail() {
     // Front cover, then the gallery (back cover first). A hamper uses the same
     // field for its photos, but hampers render on HamperDetail, not here.
     const covers = [book.cover_image, ...(Array.isArray(book.gallery) ? book.gallery : [])].filter(Boolean);
+    const hasRating = Number(book.review_count) > 0 && Number(book.rating_avg) > 0;
+    const endorsed = Array.isArray(book.endorsements) && book.endorsements.length > 0;
+    // One delivery promise for the page and the phone buy bar.
+    const deliveryText = settings?.pdp_delivery ?? "3–7 business days";
+    const freeShipping = Number(settings?.free_ship_threshold ?? 1500) === 0;
     const coverName = (i) => (i === 0 ? "Front" : i === 1 ? "Back" : `View ${i + 1}`);
 
     const LOW_STOCK = 5;
@@ -492,7 +508,27 @@ export default function BookDetail() {
 
     return (
         <div data-testid="book-detail-page">
-            <Breadcrumbs items={[{ label: "Bookstore", to: "/books" }, { label: book.title }]} />
+            {/*
+             * PHONES vs DESKTOP — one DOM, responsive classes (Dec 2026).
+             *
+             * Measured at 390px: the cover filled the first screen, the title
+             * started ~820px down, the price ~1,250px and Add to Cart ~1,360px;
+             * 2,204 visits looked at a book and 103 added one to the cart. On
+             * phones (below md) the cover is now a 128px thumbnail beside the
+             * title, and price, delivery date and both buttons follow on the
+             * first screen. From md up the page is as it was.
+             *
+             * The parts after the title are in DESKTOP order in the source and
+             * carry order-* classes; those act only on phones, where their
+             * wrapper is a flex column (it is a plain block from md up). No
+             * window-width check anywhere: the page is prerendered, and a
+             * width-dependent render would be a hydration mismatch. Nothing is
+             * rendered twice either — StickyBuyBar and ChatWidget look the buy
+             * buttons up by id / data-testid.
+             */}
+            <div className="hidden md:block">
+                <Breadcrumbs items={[{ label: "Bookstore", to: "/books" }, { label: book.title }]} />
+            </div>
             <Seo
                 title={bookSeoTitle(book)}
                 description={seoDesc}
@@ -501,42 +537,58 @@ export default function BookDetail() {
                 type="book"
                 jsonLd={[bookLd, crumbLd]}
             />
-            <div className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 pt-10 pb-8">
+            <div className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 pt-3 pb-3 md:pt-10 md:pb-8">
+                <Link
+                    to={SHELF_NAMES[book.category] ? `/books?category=${book.category}` : "/books"}
+                    data-testid="back-to-shelf-link"
+                    className="md:hidden inline-flex items-center gap-1.5 text-xs text-[#4B5563]"
+                >
+                    <ArrowLeft size={13} strokeWidth={1.5} /> {SHELF_NAMES[book.category] || "All books"}
+                </Link>
                 <Link
                     to="/books"
                     data-testid="back-to-catalog-link"
-                    className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-[#4B5563] hover:text-[#002B5C]"
+                    className="hidden md:inline-flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-[#4B5563] hover:text-[#002B5C]"
                 >
                     <ArrowLeft size={12} strokeWidth={1.5} /> Back to catalogue
                 </Link>
             </div>
 
-            <section className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 grid grid-cols-1 lg:grid-cols-12 gap-12 pb-20">
-                {/* Cover */}
-                <div className="lg:col-span-5">
-                    <div className="sticky top-24 max-w-[300px] sm:max-w-[340px] lg:max-w-[380px] mx-auto lg:mx-0">
+            <section className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 md:grid-cols-1 lg:grid-cols-12 md:gap-12 pb-12 md:pb-20">
+                {/* Cover: beside the title on phones (112px on the narrowest), its own column from lg. */}
+                <div className="w-28 min-[360px]:w-32 md:w-auto lg:col-span-5">
+                    <div className="md:sticky md:top-24 md:max-w-[340px] lg:max-w-[380px] md:mx-auto lg:mx-0">
                         <div className="relative aspect-[2/3] bg-[#F5F7FA] border border-[#E5E7EB] overflow-hidden shadow-sm group">
-                            <img
-                                src={mediaUrl(covers[Math.min(shot, covers.length - 1)] || book.cover_image)}
-                                alt={shot === 0
-                                    ? (book.author ? `${book.title} — book cover, by ${book.author}` : `${book.title} — book cover`)
-                                    : `${book.title} — ${coverName(shot).toLowerCase()}`}
-                                className="absolute inset-0 w-full h-full object-contain"
-                            />
+                            {covers.length > 0 ? (
+                                <img
+                                    src={mediaUrl(covers[Math.min(shot, covers.length - 1)])}
+                                    alt={shot === 0
+                                        ? (book.author ? `${book.title} — book cover, by ${book.author}` : `${book.title} — book cover`)
+                                        : `${book.title} — ${coverName(shot).toLowerCase()}`}
+                                    className="absolute inset-0 w-full h-full object-contain"
+                                />
+                            ) : (
+                                // No cover on file: an <img> without a src printed its
+                                // alt text across the box, over the title beside it.
+                                <span className="absolute inset-0 flex items-center justify-center text-[#9CA3AF]" aria-hidden="true">
+                                    <BookOpen size={32} strokeWidth={1} />
+                                </span>
+                            )}
                             {book.bestseller && (
-                                <span className="absolute top-4 left-4 bg-[#002B5C] text-[#FFFFFF] text-[10px] font-mono uppercase tracking-widest px-2 py-1">
+                                <span className="absolute top-0 left-0 md:top-4 md:left-4 bg-[#002B5C] text-[#FFFFFF] text-[10px] font-mono uppercase tracking-widest px-2 py-1">
                                     Bestseller
                                 </span>
                             )}
                             {preview.page_count > 0 && (
                                 <button
                                     type="button"
-                                    onClick={() => setPreviewOpen(true)}
+                                    onClick={() => openPreview()}
                                     data-testid="look-inside-cover"
                                     aria-label="Look inside this book"
                                     className="absolute inset-0 flex items-end justify-center bg-[#002B5C]/0 hover:bg-[#002B5C]/20 transition-colors"
                                 >
-                                    <span className="mb-5 inline-flex items-center gap-2 bg-[#F59E0B] text-[#002B5C] text-[11px] font-mono uppercase tracking-widest px-4 py-2 shadow-lg translate-y-0 group-hover:-translate-y-1 transition-transform">
+                                    {/* Wider than the phone's cover; the button under it says the same. */}
+                                    <span className="mb-5 hidden md:inline-flex items-center gap-2 bg-[#F59E0B] text-[#002B5C] text-[11px] font-mono uppercase tracking-widest px-4 py-2 shadow-lg translate-y-0 group-hover:-translate-y-1 transition-transform">
                                         <BookOpen size={13} strokeWidth={2} />
                                         Look inside
                                     </span>
@@ -546,14 +598,14 @@ export default function BookDetail() {
                         {/* Front, back and any other covers the admin added
                             (Admin → Books → "Back cover" / more images). */}
                         {covers.length > 1 && (
-                            <div className="mt-3 flex gap-2 overflow-x-auto" role="tablist" aria-label="Book covers" data-testid="cover-thumbs">
+                            <div className="mt-2 md:mt-3 flex gap-1.5 md:gap-2 overflow-x-auto" role="tablist" aria-label="Book covers" data-testid="cover-thumbs">
                                 {covers.map((u, i) => (
-                                    <button key={u} type="button" role="tab" aria-selected={shot === i} onClick={() => setShot(i)}
-                                        className={`flex-shrink-0 w-16 text-center ${shot === i ? "" : "opacity-70 hover:opacity-100"}`}>
+                                    <button key={u} type="button" role="tab" aria-selected={shot === i} aria-label={`${coverName(i)} cover`} onClick={() => setShot(i)}
+                                        className={`flex-shrink-0 w-[38px] md:w-16 text-center ${shot === i ? "" : "opacity-70 hover:opacity-100"}`}>
                                         <span className={`block aspect-[2/3] bg-[#F5F7FA] border overflow-hidden ${shot === i ? "border-[#002B5C] ring-1 ring-[#002B5C]" : "border-[#E5E7EB]"}`}>
                                             <img src={mediaUrl(u)} alt="" loading="lazy" className="w-full h-full object-contain" />
                                         </span>
-                                        <span className="block mt-1 text-[10px] font-mono uppercase tracking-wider text-[#4B5563]">{coverName(i)}</span>
+                                        <span className="hidden md:block mt-1 text-[10px] font-mono uppercase tracking-wider text-[#4B5563]">{coverName(i)}</span>
                                     </button>
                                 ))}
                             </div>
@@ -561,35 +613,44 @@ export default function BookDetail() {
                         {preview.page_count > 0 && (
                             <button
                                 type="button"
-                                onClick={() => setPreviewOpen(true)}
+                                onClick={() => openPreview()}
                                 data-testid="look-inside-button"
-                                className="mt-4 w-full inline-flex items-center justify-center gap-2 border border-[#002B5C] text-[#002B5C] px-5 py-3 text-sm font-medium hover:bg-[#F5F7FA] transition-colors"
+                                className="mt-2 md:mt-4 w-full inline-flex items-center justify-center gap-1.5 md:gap-2 border border-[#002B5C] text-[#002B5C] px-1 md:px-5 py-2 md:py-3 text-[13px] md:text-sm font-medium hover:bg-[#F5F7FA] transition-colors"
                             >
                                 <BookOpen size={15} strokeWidth={1.5} />
-                                Look inside · {preview.page_count} pages
+                                Look inside<span className="hidden md:inline"> · {preview.page_count} pages</span>
                             </button>
                         )}
                     </div>
                 </div>
 
-                {/* Details */}
-                <div className="lg:col-span-7">
-                    <div className="overline">{book.subject}</div>
+                {/* Details. `contents` on phones: the title block becomes the grid
+                    cell beside the cover and everything after it a full-width row. */}
+                <div className="contents md:block lg:col-span-7">
+                <div className="min-w-0" data-testid="book-headline">
+                    <div className="overline hidden md:block">{book.subject}</div>
+                    {/* A few law titles run past 100 characters: one size down on
+                        phones so the block stays about as tall as the cover. */}
                     <h1
                         data-testid="book-title"
-                        className="font-serif text-4xl md:text-5xl mt-3 text-[#002B5C] leading-[1.05]"
+                        className={`font-serif ${book.title.length > 100 ? "text-[17px]" : "text-[19px]"} leading-[1.2] break-words md:text-5xl md:leading-[1.05] md:mt-3 text-[#002B5C]`}
                     >
                         {book.title}
                     </h1>
                     {book.subtitle && (
-                        <p className="font-serif text-xl italic text-[#4B5563] mt-2">
+                        <p className="font-serif text-[13px] leading-snug md:text-xl italic text-[#4B5563] mt-1.5 md:mt-2">
                             {book.subtitle}
                         </p>
+                    )}
+                    {/* Phones only (wider screens keep their old header), and only when the title doesn't already say it. */}
+                    {editionLabel(book.edition) && !/edition/i.test(`${book.title} ${book.subtitle || ""}`) && (
+                        <p className="md:hidden mt-1.5 text-[13px] text-[#4B5563]" data-testid="book-edition-line">{editionLabel(book.edition)}</p>
                     )}
                     {/* The byline links to each author's page: those pages are what
                         rank for author searches, and the only other link to them
                         sat inside a tab crawlers do not open. */}
-                    <p className="mt-4 text-[#4B5563]" data-testid="book-byline">
+                    {(bookAuthors.length > 0 || book.author) && (
+                    <p className="mt-1.5 text-[13px] md:mt-4 md:text-base text-[#4B5563]" data-testid="book-byline">
                         by{" "}
                         {bookAuthors.length > 0 ? (
                             bookAuthors.map((a, i) => (
@@ -607,6 +668,17 @@ export default function BookDetail() {
                             <span className="text-[#002B5C] font-medium">{book.author}</span>
                         )}
                     </p>
+                    )}
+                    {/* Phones only: the binding badge and the Specifications tab say this on wider screens. */}
+                    {(book.binding || Number(book.pages) > 0 || isPack) && (
+                        <p className="md:hidden mt-1.5 text-xs text-[#6B7280]" data-testid="book-meta-line">
+                            {[
+                                isPack && packItems.length > 0 ? `Pack of ${packItems.length} books` : "",
+                                book.binding,
+                                !isVolumeSet && Number(book.pages) > 0 ? `${book.pages} pages` : "",
+                            ].filter(Boolean).join(" · ")}
+                        </p>
+                    )}
 
                     {/* Stated next to the title, not left to the Specifications
                         tab. The price below is for the whole set, and a buyer
@@ -615,18 +687,25 @@ export default function BookDetail() {
                     {isVolumeSet && (
                         <p
                             data-testid="volume-set-note"
-                            className="mt-3 inline-flex items-center border border-[#002B5C] text-[#002B5C] font-mono uppercase tracking-widest text-[10px] px-2 py-1"
+                            className="mt-2 md:mt-3 inline-flex items-center border border-[#002B5C] text-[#002B5C] font-mono uppercase tracking-wide md:tracking-widest text-[10px] px-2 py-1"
                         >
                             Set of {volumes.length} volumes · {book.pages} pages
                         </p>
                     )}
+                </div>
+
+                {/* Phones: a flex column, ordered by the order-* classes below —
+                    rating, formats, price, options, stock/countdown, delivery,
+                    buttons, terms, trust row, pack contents, look inside, what
+                    readers say, then the rest. md up: source order. */}
+                <div className="col-span-2 min-w-0 flex flex-col md:block" data-testid="book-buy-column">
 
                     {/* A pack is sold as one shrink-wrapped product with its own
                         ISBN and stock. The books are listed so the buyer knows
                         exactly what is in the box; they link to their own
                         pages, but the pack's price and stock are the pack's. */}
                     {isPack && packItems.length > 0 && (
-                        <div className="mt-5" data-testid="pack-items">
+                        <div className="order-10 mt-5" data-testid="pack-items">
                             <p className="inline-flex items-center border border-[#002B5C] text-[#002B5C] font-mono uppercase tracking-widest text-[10px] px-2 py-1">
                                 Pack of {packItems.length} books
                             </p>
@@ -671,8 +750,8 @@ export default function BookDetail() {
                         counted by the server). Every book used to show 4.5 —
                         the default it was created with — next to "No reviews
                         yet": a score no reader gave. */}
-                    <div className="mt-6 flex items-center gap-4" data-testid="book-rating-row">
-                        {Number(book.review_count) > 0 && Number(book.rating_avg) > 0 && (
+                    <div className={`order-1 mt-3 md:mt-6 items-center gap-2 md:gap-4 ${hasRating ? "flex" : "hidden md:flex"}`} data-testid="book-rating-row">
+                        {hasRating && (
                             <div className="flex items-center gap-1 text-[#F59E0B]" data-testid="book-rating">
                                 {Array.from({ length: 5 }).map((_, i) => (
                                     <Star
@@ -685,10 +764,9 @@ export default function BookDetail() {
                             </div>
                         )}
                         <span className="text-xs text-[#4B5563] font-mono">
-                            {Number(book.review_count) > 0 && Number(book.rating_avg) > 0
-                                ? `${Number(book.rating_avg).toFixed(1)} (${book.review_count} review${Number(book.review_count) === 1 ? "" : "s"}) · `
-                                : ""}
-                            ISBN {book.isbn}
+                            {hasRating && `${Number(book.rating_avg).toFixed(1)} (${book.review_count} review${Number(book.review_count) === 1 ? "" : "s"})`}
+                            {/* Phones: the ISBN is in Specifications. */}
+                            <span className="hidden md:inline">{hasRating && " · "}ISBN {book.isbn}</span>
                         </span>
                     </div>
 
@@ -700,8 +778,9 @@ export default function BookDetail() {
                         binding badge below would only repeat it. */}
                     {/* Endorsements: quotes from named people, entered in Admin →
                         Catalogue → Reviews from a real source (reviews_admin.py). */}
-                    {Array.isArray(book.endorsements) && book.endorsements.length > 0 && (
-                        <div className="mt-6 space-y-3" data-testid="pdp-endorsements">
+                    {endorsed && (
+                        <div className="order-12 mt-8 md:mt-6 space-y-3" data-testid="pdp-endorsements">
+                            <div className="md:hidden font-serif text-lg text-[#002B5C]">What readers say</div>
                             {book.endorsements.slice(0, 3).map((e, i) => (
                                 <blockquote key={i} className="border-l-2 border-[#F59E0B] pl-4">
                                     <p className="font-serif text-[#002B5C] leading-snug">&ldquo;{e.quote}&rdquo;</p>
@@ -710,13 +789,13 @@ export default function BookDetail() {
                             ))}
                         </div>
                     )}
-                    <FormatSwitcher book={book} />
-                    <div className="mt-4 flex items-center gap-3 flex-wrap">
+                    <div className="order-2"><FormatSwitcher book={book} /></div>
+                    <div className="order-[15] mt-4 flex items-center gap-3 flex-wrap">
                         {book.binding && !(book.formats?.length > 1) && (
                             <>
                                 <span
                                     data-testid="book-binding-badge"
-                                    className="inline-flex items-center gap-2 border border-[#002B5C]/20 bg-[#F5F7FA] px-3 py-1.5"
+                                    className="hidden md:inline-flex items-center gap-2 border border-[#002B5C]/20 bg-[#F5F7FA] px-3 py-1.5"
                                 >
                                     <BookOpen size={14} strokeWidth={1.5} className="text-[#002B5C]" />
                                     <span className="font-mono text-[11px] uppercase tracking-widest text-[#002B5C]">
@@ -724,7 +803,7 @@ export default function BookDetail() {
                                     </span>
                                 </span>
                                 {book.size && (
-                                    <span className="font-mono text-[11px] text-[#4B5563]">
+                                    <span className="hidden md:inline font-mono text-[11px] text-[#4B5563]">
                                         {book.size}
                                     </span>
                                 )}
@@ -739,8 +818,8 @@ export default function BookDetail() {
                      * page has one price block and nothing beside it to line up
                      * with, so the eBook line simply appears or doesn't.
                      */}
-                    <div className="mt-8 pb-8 border-b border-[#E5E7EB]">
-                        <div className="flex items-baseline gap-4">
+                    <div className="order-3 mt-4 md:mt-8 md:pb-8 md:border-b md:border-[#E5E7EB]">
+                        <div className="flex flex-wrap md:flex-nowrap items-baseline gap-x-2.5 md:gap-4">
                             {/* Labelled whenever a second line follows it, which now
                                 includes the out-of-print case where that line reads
                                 "Coming soon". An unlabelled struck price above a
@@ -757,7 +836,7 @@ export default function BookDetail() {
                                    "out of stock" wording beside it -- a struck price
                                    says that already, and the panel further down says
                                    it once more in full. */
-                                className={`font-serif text-5xl text-[#002B5C] ${oos ? "line-through opacity-45" : ""}`}
+                                className={`font-serif text-[32px] leading-10 md:text-5xl text-[#002B5C] ${oos ? "line-through opacity-45" : ""}`}
                             >
                                 {formatINR(activePrice)}
                             </span>
@@ -823,7 +902,7 @@ export default function BookDetail() {
                     </div>
 
                     {hasOptions && (
-                        <div className="mt-6 space-y-4">
+                        <div className="order-4 mt-4 md:mt-6 space-y-3 md:space-y-4">
                             {bindings.length > 0 && (
                                 <div>
                                     <div className="overline !text-[10px] mb-2">Binding</div>
@@ -862,7 +941,7 @@ export default function BookDetail() {
                     )}
 
                     {low && (
-                        <div data-testid="low-stock-note" className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-[#CC0033]">
+                        <div data-testid="low-stock-note" className="order-5 mt-2.5 md:mt-6 inline-flex items-center gap-2 text-sm font-medium text-[#CC0033]">
                             <span className="inline-block w-2 h-2 rounded-full bg-[#CC0033]" />
                             Only {stock} left in stock — order soon
                         </div>
@@ -877,7 +956,7 @@ export default function BookDetail() {
                          */
                         <div
                             data-testid="preorder-panel"
-                            className="mt-8 max-w-md border border-[#F59E0B]/45 bg-[#F59E0B]/[0.07] p-5"
+                            className="order-5 mt-4 md:mt-8 max-w-md border border-[#F59E0B]/45 bg-[#F59E0B]/[0.07] p-4 md:p-5"
                         >
                             <div className="font-mono uppercase tracking-[0.14em] text-[10px] text-[#854F0B]">
                                 Publishes in
@@ -915,7 +994,7 @@ export default function BookDetail() {
                     )}
 
                     {oos ? (
-                        <div data-testid="oos-panel" className="mt-8 border border-[#E5E7EB] bg-[#F5F7FA] p-6 max-w-md">
+                        <div data-testid="oos-panel" className="order-7 mt-4 md:mt-8 border border-[#E5E7EB] bg-[#F5F7FA] p-4 md:p-6 max-w-md">
                             <div className="font-serif text-lg text-[#002B5C]">Currently out of stock</div>
                             {notified ? (
                                 <p className="mt-2 text-sm text-[#4B5563]">
@@ -934,13 +1013,13 @@ export default function BookDetail() {
                                             onChange={(e) => setNotifyEmail(e.target.value)}
                                             placeholder="you@email.com"
                                             data-testid="notify-email-input"
-                                            className="flex-1 border border-[#E5E7EB] bg-white px-4 py-3 text-sm outline-none focus:border-[#002B5C]"
+                                            className="flex-1 min-w-0 border border-[#E5E7EB] bg-white px-4 py-3 text-sm outline-none focus:border-[#002B5C]"
                                         />
                                         <button
                                             type="submit"
                                             disabled={notifyBusy}
                                             data-testid="notify-me-button"
-                                            className="bg-[#002B5C] text-white px-6 py-3 text-sm font-medium hover:bg-[#001F42] disabled:opacity-60 whitespace-nowrap"
+                                            className="bg-[#002B5C] text-white px-4 md:px-6 py-3 text-sm font-medium hover:bg-[#001F42] disabled:opacity-60 whitespace-nowrap"
                                         >
                                             {notifyBusy ? "…" : "Notify me"}
                                         </button>
@@ -952,24 +1031,27 @@ export default function BookDetail() {
                             )}
                         </div>
                     ) : (
-                        <div className="mt-8 flex flex-wrap items-center gap-4">
+                        <div className="order-7 mt-3 md:mt-8 flex flex-wrap items-center gap-x-3 gap-y-2 md:gap-4">
+                            {/* Phones: "Quantity − 1 +" on one compact line, then a
+                                full-width button per line. */}
+                            <span className="md:hidden text-[13px] text-[#4B5563]">Quantity</span>
                             <div className="flex items-center border border-[#E5E7EB] bg-white">
                                 <button
                                     onClick={() => setQty(Math.max(1, qty - 1))}
                                     data-testid="qty-decrement"
-                                    className="px-3 py-3 hover:bg-[#F5F7FA]"
+                                    className="px-3.5 md:px-3 py-2.5 md:py-3 hover:bg-[#F5F7FA]"
                                     aria-label="Decrease"
                                 >
                                     <Minus size={14} strokeWidth={1.5} />
                                 </button>
-                                <span className="px-6 font-mono min-w-[44px] text-center">
+                                <span className="px-2 md:px-6 font-mono text-sm md:text-base min-w-[36px] md:min-w-[44px] text-center">
                                     {qty}
                                 </span>
                                 <button
                                     onClick={() => setQty(Math.min(qty + 1, qtyCap))}
                                     data-testid="qty-increment"
                                     disabled={qty >= qtyCap}
-                                    className="px-3 py-3 hover:bg-[#F5F7FA] disabled:opacity-40"
+                                    className="px-3.5 md:px-3 py-2.5 md:py-3 hover:bg-[#F5F7FA] disabled:opacity-40"
                                     aria-label="Increase"
                                 >
                                     <Plus size={14} strokeWidth={1.5} />
@@ -991,7 +1073,7 @@ export default function BookDetail() {
                                     onClick={onAdd}
                                     id="pdp-add-to-cart"
                                     data-testid="add-to-cart-main-button"
-                                    className="atc-shine inline-flex items-center gap-2 bg-[#002B5C] text-[#FFFFFF] px-8 py-4 text-sm font-medium hover:bg-[#001F42] transition-all"
+                                    className="atc-shine w-full md:w-auto justify-center inline-flex items-center gap-2 bg-[#002B5C] text-[#FFFFFF] px-8 py-3 md:py-4 text-base md:text-sm font-medium hover:bg-[#001F42] transition-all"
                                 >
                                     {/* .atc-shine (index.css): light sweep + soft ring to draw the eye. */}
                                     <ShoppingBag size={16} strokeWidth={1.5} />
@@ -1012,8 +1094,8 @@ export default function BookDetail() {
                                 data-testid={preorder.active ? "preorder-button" : pod ? "pod-button" : "buy-now-button"}
                                 className={
                                     preorder.active || pod
-                                        ? `${pod ? "atc-shine " : ""}inline-flex items-center gap-2 bg-[#002B5C] text-[#FFFFFF] px-8 py-4 text-sm font-medium hover:bg-[#001F42] transition-all`
-                                        : "inline-flex items-center gap-2 border border-[#002B5C] px-8 py-4 text-sm font-medium hover:bg-[#F5F7FA] transition-all"
+                                        ? `${pod ? "atc-shine " : ""}w-full md:w-auto justify-center inline-flex items-center gap-2 bg-[#002B5C] text-[#FFFFFF] px-8 py-3 md:py-4 text-base md:text-sm font-medium hover:bg-[#001F42] transition-all`
+                                        : "w-full md:w-auto justify-center inline-flex items-center gap-2 border border-[#002B5C] px-8 py-3 md:py-4 text-base md:text-sm font-medium hover:bg-[#F5F7FA] transition-all"
                                 }
                             >
                                 {(preorder.active || pod) && <ShoppingBag size={16} strokeWidth={1.5} />}
@@ -1026,22 +1108,43 @@ export default function BookDetail() {
                     )}
                     {/* A date, not a range of days: "will it come in time?" (lib/delivery.js). */}
                     {!oos && !preorder.active && !pod && (
-                        <DeliveryEstimate text={settings?.pdp_delivery ?? "3–7 business days"} freeShipping={Number(settings?.free_ship_threshold ?? 1500) === 0} />
+                        <DeliveryEstimate text={deliveryText} freeShipping={freeShipping} className="order-6" />
                     )}
                     {/* Why buy here rather than on Amazon/Flipkart (components/WhyBuyHere.jsx).
                         Same condition as the delivery line: an in-stock book you can order now —
                         returns and dispatch promises don't fit a pre-order or print-on-demand copy. */}
-                    {!oos && !preorder.active && !pod && <WhyBuyHere setting={settings?.pdp_why_buy} book={book} />}
+                    <div className="order-9">
+                        {!oos && !preorder.active && !pod && <WhyBuyHere setting={settings?.pdp_why_buy} book={book} />}
+                    </div>
+                    {/* Phones only: the first pages, each opening the viewer at that
+                        page. Nothing until a preview is uploaded. On wider screens
+                        the cover and its button already say "Look inside". */}
+                    {preview.page_count > 0 && (
+                        <div className="order-11 md:hidden mt-6 border-t border-[#E5E7EB] pt-5" data-testid="look-inside-strip">
+                            <div className="font-serif text-lg text-[#002B5C]">Look inside</div>
+                            <div className="mt-2.5 grid grid-cols-3 gap-2.5">
+                                {(preview.pages || []).slice(0, 3).map((p, i) => (
+                                    <button key={p} type="button" onClick={() => openPreview(i)} aria-label={`Look inside: page ${i + 1}`}
+                                        className="block aspect-[5/7] bg-[#F5F7FA] border border-[#D7DEE7] overflow-hidden">
+                                        <img src={mediaUrl(p)} alt="" loading="lazy" className="w-full h-full object-cover object-top" />
+                                    </button>
+                                ))}
+                            </div>
+                            <p className="mt-1.5 text-xs text-[#6B7280]">
+                                {preview.page_count === 1 ? "Tap to read this page" : `Tap to read the first ${preview.page_count} pages`}
+                            </p>
+                        </div>
+                    )}
                     {/* Approved 4–5★ customer feedback: one card, a carousel from 3 (components/BookReaderFeedback.jsx). */}
-                    <BookReaderFeedback bookId={book.id} />
+                    <div className="order-12"><BookReaderFeedback bookId={book.id} /></div>
                     {/* Wishlist heart + "email me when a new edition is out" (Dec 2026). */}
-                    <div className="mt-4" data-testid="pdp-wishlist">
+                    <div className="order-[13] mt-4" data-testid="pdp-wishlist">
                         <WishlistHeart book={book} size={18} withLabel className="border border-[#E5E7EB] px-3 py-2 hover:border-[#CC0033]" />
                         <EditionAlert book={book} />
                         <FeaturedIn bookId={book.id} />
                     </div>
                     {pod && (
-                        <div data-testid="pod-info" className="mt-4 max-w-md border border-[#F59E0B] bg-[#FFF8EB] p-3 text-sm text-[#002B5C]">
+                        <div data-testid="pod-info" className="order-8 mt-4 max-w-md border border-[#F59E0B] bg-[#FFF8EB] p-3 text-sm text-[#002B5C]">
                             <div className="flex items-center gap-2">
                                 {podSchedule?.show_new === true && <span className="bg-[#002B5C] text-[#F59E0B] text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5">New at Oakbridge</span>}
                                 <span className="font-semibold">Printed on demand for you</span>
@@ -1056,7 +1159,7 @@ export default function BookDetail() {
                         </div>
                     )}
 
-                    <VerifyNotice className="mt-6 max-w-md" />
+                    <VerifyNotice className="order-8 mt-3 md:mt-6 max-w-md" />
 
                     {/* "Also available on": only stores where THIS book has a
                         link (Admin → Books → Store links). Opens the store in a
@@ -1066,7 +1169,7 @@ export default function BookDetail() {
                         const here = stores.filter((st) => links[st.id]);
                         if (!here.length) return null;
                         return (
-                            <div className="mt-6" data-testid="book-store-links">
+                            <div className="order-[16] mt-6" data-testid="book-store-links">
                                 <div className="text-xs text-[#4B5563] mb-2">Also available on</div>
                                 <div className="flex flex-wrap gap-2">
                                     {here.map((st) => (
@@ -1114,7 +1217,9 @@ export default function BookDetail() {
                             rel="noopener noreferrer"
                             onClick={trackEbookExit("cta")}
                                     data-testid="pdp-ebook-cta"
-                            className="mt-6 group flex items-center gap-4 border border-[#0A7D55] bg-[#0A7D55]/[0.06] p-4 hover:bg-[#0A7D55]/[0.12] transition-colors"
+                            /* Out of stock, the eBook is the way to have the book now:
+                               on phones it moves up to right under that panel. */
+                            className={`${oos ? "order-8" : "order-[14]"} mt-6 group flex items-center gap-4 border border-[#0A7D55] bg-[#0A7D55]/[0.06] p-4 hover:bg-[#0A7D55]/[0.12] transition-colors`}
                         >
                             <BookOpen size={22} strokeWidth={1.5} className="flex-shrink-0 text-[#0A7D55]" />
                             <div className="flex-1">
@@ -1148,7 +1253,7 @@ export default function BookDetail() {
                          */
                         <div
                             data-testid="pdp-badges"
-                            className="mt-10 flex flex-wrap gap-x-12 gap-y-4 text-xs font-mono text-[#4B5563]"
+                            className="order-[17] mt-6 md:mt-10 flex flex-wrap gap-x-8 md:gap-x-12 gap-y-4 text-xs font-mono text-[#4B5563]"
                         >
                             {pdpBadges.map((b, i) => {
                                 const Icon = badgeIcon(b.label);
@@ -1173,8 +1278,8 @@ export default function BookDetail() {
                     )}
 
                     {/* Tabs */}
-                    <div className="mt-14 border-t border-[#E5E7EB] pt-10">
-                        <div className="flex gap-8 border-b border-[#E5E7EB]">
+                    <div className="order-[19] mt-8 pt-5 md:mt-14 md:pt-10 border-t border-[#E5E7EB]">
+                        <div className="flex gap-5 md:gap-8 border-b border-[#E5E7EB]">
                             {[
                                 { v: "description", label: "Description" },
                                 { v: "specs", label: "Specifications" },
@@ -1203,7 +1308,7 @@ export default function BookDetail() {
                                 </button>
                             ))}
                         </div>
-                        <div className="py-8 text-[#4B5563] leading-relaxed">
+                        <div className="py-5 md:py-8 text-[#4B5563] leading-relaxed">
                             {tab === "description" && (
                                 <p className="text-base max-w-2xl">{book.description}</p>
                             )}
@@ -1388,7 +1493,10 @@ export default function BookDetail() {
                     </div>
 
                     {/* Reviews */}
-                    <ReviewsSection bookId={book.id} />
+                    {/* Phones: real reviews come before the description; with none
+                        yet, the invitation to write one stays at the end. */}
+                    <div className={hasRating ? "order-[18]" : "order-[20]"}><ReviewsSection bookId={book.id} /></div>
+                </div>
                 </div>
             </section>
 
@@ -1437,9 +1545,10 @@ export default function BookDetail() {
                 pages={preview.pages || []}
                 title={book.title}
                 totalPages={preview.total_pages}
+                startAt={previewAt}
             />
             {!oos && !preorder.active && !pod && (
-                <StickyBuyBar targetId="pdp-add-to-cart" title={book.title} price={activePrice} mrp={book.original_price} onAdd={onAdd} />
+                <StickyBuyBar targetId="pdp-add-to-cart" price={activePrice} mrp={book.original_price} onAdd={onAdd} delivery={deliveryText} freeShipping={freeShipping} />
             )}
         </div>
           );

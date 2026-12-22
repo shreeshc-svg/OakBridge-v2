@@ -2290,6 +2290,8 @@ from marketing_attachments import router as marketing_attachments_router  # noqa
 app.include_router(marketing_attachments_router)
 from marketing_people import router as marketing_people_router  # noqa: E402  (who got which email, and when)
 app.include_router(marketing_people_router)
+from book_emails import router as book_emails_router  # noqa: E402  (fortnightly book-email drafts by reader type — never sends)
+app.include_router(book_emails_router)
 from hrm import router as hrm_router  # noqa: E402  (HRM: /api/hrm, own access rules — see hrm.py)
 app.include_router(hrm_router)
 from hrm_leave import router as hrm_leave_router  # noqa: E402  (HRM release 2: leave)

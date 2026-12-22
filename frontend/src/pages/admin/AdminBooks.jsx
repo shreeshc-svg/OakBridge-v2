@@ -2,9 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import BookCatalogues, { saveBookCatalogues } from "../../components/admin/BookCatalogues";
 import { mediaUrl, fetchCollection, fetchSettings,
     adminUploadBookPreview,
+    adminFetchBookPreviews,
     adminRemoveBookPreview,
 } from "../../lib/api";
-import { Plus, Pencil, Trash2, X, FileUp, FileCheck2, Upload, ImagePlus, Trash, Sparkles, ArrowDownWideNarrow, UserCheck } from "lucide-react";
+import { Plus, Pencil, Trash2, X, FileUp, FileCheck2, Upload, ImagePlus, Trash, Sparkles, ArrowDownWideNarrow, UserCheck, BookOpen } from "lucide-react";
 import {
     adminBulkDeleteBooks,
     adminBulkDraftAuthorBios,
@@ -33,6 +34,7 @@ import { canDelete } from "../../lib/rbac";
 import ExportButton from "../../components/admin/ExportButton";
 import BookFormats from "../../components/admin/BookFormats";
 import BulkCovers from "../../components/admin/BulkCovers";
+import BulkPreviews from "../../components/admin/BulkPreviews";
 import { Link } from "react-router-dom";
 
 const BLANK = {
@@ -793,7 +795,7 @@ function EbookManager({ bookId, hasEbook, filename, onChange }) {
     );
 }
 
-function BookForm({ initial, categories, onClose, onSaved }) {
+function BookForm({ initial, categories, onClose, onSaved, previews, onPreviewsChange }) {
     // "Add to catalogue" choices, saved after the book (components/admin/BookCatalogues.jsx).
     const catRows = useRef([]);
     const [form, setForm] = useState({ ...BLANK, ...(initial || {}) });
@@ -1303,10 +1305,16 @@ function BookForm({ initial, categories, onClose, onSaved }) {
                 {/* Preview + eBook management — only for existing books */}
                 {isEdit && (
                     <>
+                        {/* From its own admin read: the book list's response model has
+                            no preview fields, so `initial.preview_paths` was always
+                            empty here and a saved preview could never be removed.
+                            The key re-reads the props once that read arrives. */}
                         <PreviewManager
+                            key={previews ? "known" : "loading"}
                             bookId={initial.id}
-                            pageCount={(initial.preview_paths || []).length}
-                            filename={initial.preview_filename}
+                            pageCount={previews?.[initial.id]?.pages}
+                            filename={previews?.[initial.id]?.filename}
+                            onChange={onPreviewsChange}
                         />
                         <EbookManager
                             bookId={initial.id}
@@ -1480,6 +1488,11 @@ export default function AdminBooks() {
     const [editing, setEditing] = useState(null); // object or "new"
     const [csvOpen, setCsvOpen] = useState(false);
     const [coversOpen, setCoversOpen] = useState(false);
+    const [previewsOpen, setPreviewsOpen] = useState(false);
+    // Which books have "Look inside" pages; null until loaded (or if it fails:
+    // the count is then left out rather than shown as 0).
+    const [previews, setPreviews] = useState(null);
+    const loadPreviews = () => adminFetchBookPreviews().then(setPreviews).catch(() => {});
     const [releaseOrderOpen, setReleaseOrderOpen] = useState(false);
     const [repairAuthorsOpen, setRepairAuthorsOpen] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -1513,6 +1526,7 @@ export default function AdminBooks() {
     useEffect(() => {
         fetchCategories().then(setCats);
         load();
+        loadPreviews();
     }, []);
 
     const onDelete = async (id, title) => {
@@ -1622,6 +1636,11 @@ export default function AdminBooks() {
                     <h1 className="font-serif text-4xl mt-2 text-[#002B5C]">
                         Books ({books.length})
                     </h1>
+                    {previews && books.length > 0 && (
+                        <p className="mt-1 text-sm text-[#4B5563]" data-testid="admin-look-inside-count">
+                            Look inside: {books.filter((b) => previews[b.id]).length} of {books.length} books
+                        </p>
+                    )}
                 </div>
                 <div className="flex flex-wrap gap-3 w-full sm:w-auto">
                     <input
@@ -1690,6 +1709,14 @@ export default function AdminBooks() {
                         className="inline-flex items-center gap-2 border border-[#002B5C] text-[#002B5C] px-4 py-2 text-sm hover:bg-[#F5F7FA]"
                     >
                         <ImagePlus size={14} strokeWidth={1.5} /> Covers by ISBN
+                    </button>
+                    <button
+                        onClick={() => { loadPreviews(); setPreviewsOpen(true); }}
+                        data-testid="admin-bulk-previews-button"
+                        title="Add Look inside pages to many books at once from PDFs named by ISBN"
+                        className="inline-flex items-center gap-2 border border-[#002B5C] text-[#002B5C] px-4 py-2 text-sm hover:bg-[#F5F7FA]"
+                    >
+                        <BookOpen size={14} strokeWidth={1.5} /> Look inside by ISBN
                     </button>
                     <button
                         onClick={() => setReleaseOrderOpen(true)}
@@ -1865,6 +1892,8 @@ export default function AdminBooks() {
                     categories={cats}
                     onClose={() => setEditing(null)}
                     onSaved={load}
+                    previews={previews}
+                    onPreviewsChange={loadPreviews}
                 />
             )}
             {repairAuthorsOpen && (
@@ -1880,6 +1909,7 @@ export default function AdminBooks() {
                 />
             )}
             {coversOpen && <BulkCovers books={books} onClose={() => setCoversOpen(false)} onDone={load} />}
+            {previewsOpen && <BulkPreviews books={books} previews={previews} onClose={() => setPreviewsOpen(false)} onDone={loadPreviews} />}
             {csvOpen && (
                 <CsvImportDialog
                     onClose={() => setCsvOpen(false)}

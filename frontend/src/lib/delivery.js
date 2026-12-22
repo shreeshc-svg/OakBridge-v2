@@ -45,3 +45,10 @@ export function deliveryWindow(text, now = Date.now(), cutoffHour = 14) {
 }
 
 export const fmtDay = (d) => d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+
+/** "26–30 Dec", "30 Dec – 3 Jan", or "26 Dec" — a delivery window where space is short (the phone buy bar). */
+export const fmtRange = ([a, b]) => {
+    const dm = (d) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+    if (a.getTime() === b.getTime()) return dm(b);
+    return a.getUTCMonth() === b.getUTCMonth() ? `${a.getUTCDate()}–${dm(b)}` : `${dm(a)} – ${dm(b)}`;
+};

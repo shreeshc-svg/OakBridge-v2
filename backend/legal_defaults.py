@@ -26,7 +26,7 @@ _UPDATED = "24 July 2026"
 _UPDATED_DPDP = "12 October 2026"
 # The Privacy Notice alone was revised again on 13 Oct 2026 (job applications
 # added; consent records at sign-up, checkout, submissions and careers).
-_UPDATED_PRIVACY = "21 December 2026"
+_UPDATED_PRIVACY = "22 December 2026"
 # 19 Oct 2026: §2.10 now names the 30-day "where you first came from" memory and
 # the anonymous visit counts; the Cookie Policy lists the storage keys. Both are
 # governed by the COOKIE BANNER's analytics choice (or need no consent at all),
@@ -36,7 +36,7 @@ _UPDATED_PRIVACY = "21 December 2026"
 # use of account data, so the agreement version moves too — each signed-in
 # customer is asked once to read and accept the updated notice.
 _AGREEMENT_VERSION = "21 December 2026"
-_UPDATED_COOKIE = "19 October 2026"
+_UPDATED_COOKIE = "22 December 2026"
 # What a person agrees to is "the Privacy Notice as dated": stored with every
 # consent record (sign-up, checkout, careers, submissions), and an account
 # whose last agreement is older than this is asked once to read the update.
@@ -229,9 +229,7 @@ only if you ticked "Also WhatsApp me cart reminders and new-release news".
 addresses that do not work, we check the address format, whether its domain receives
 email and whether it is a throwaway address; we ask Amazon Web Services (Amazon SES
 Email Validation) whether the mailbox is likely to exist; and we keep a confidence
-score from these checks and from past delivery results. If an address shows no opens
-or clicks across 12 of our campaign emails, we stop sending it marketing. These
-checks decide only **whether we send you marketing email**. We make no other decision
+score from these checks and from past delivery results. These checks decide only **whether we send you marketing email**. We make no other decision
 about you from them. *Basis:* the consent you gave to receive marketing.
 
 **2.7 Contacts we receive from events or partners.** If you gave your details at an
@@ -330,8 +328,8 @@ restrictions the Government of India notifies on transfers to particular countri
 - **Account data:** while your account is open; deleted or anonymised within 90 days
   of an erasure request, unless the law requires us to keep part of it.
 - **Orders and invoices:** for 8 years, as tax and company law require.
-- **Marketing data:** until you unsubscribe, your consent lapses, or we stop mailing
-  an inactive address. After that we keep only a minimal "do not contact" record so
+- **Marketing data:** until you unsubscribe or withdraw your consent, or your address
+  stops working. After that we keep only a minimal "do not contact" record so
   we never message you again by mistake. If you ask us to erase you, we keep only a
   one-way fingerprint of your email address for the same reason — not the address.
 - **Submissions and enquiries:** as long as needed to respond and to follow up,
@@ -489,9 +487,9 @@ are first-party only, and are not used for advertising or shared with anyone.
 - **oakbridge_attribution** (session storage) — the campaign tag of the link you
   arrived through (for example one of our emails), so we know which of our own
   campaigns led to an order. Discarded when you close the tab.
-- **oakbridge_visit_sent, oakbridge_step_…, oakbridge_counted** (session storage) —
-  make sure a visit and each shopping step are counted only once in our anonymous
-  visit totals. They hold no personal data and are discarded when you close the tab.
+- **oakbridge_counted, oakbridge_step_…, oakbridge_acad_…** (session storage) —
+  make sure a visit, each shopping step and each step of a workshop registration are
+  counted only once in our anonymous visit totals. They hold no personal data and are discarded when you close the tab.
 - **oakbridge_staff** (local storage) — set only on a browser where an Oakbridge staff
   account has signed in, so our own team is left out of the visit totals.
 

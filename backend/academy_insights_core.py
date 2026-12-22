@@ -27,6 +27,7 @@ def is_internal(email) -> bool:
 STEPS = ("page", "register", "books", "review", "pay")
 STEP_RANK = {s: i for i, s in enumerate(STEPS)}
 KEY_MAX = 60
+CLICK_KEYS_PER_DAY = 200   # different click labels kept per day; the page has a few dozen
 
 
 def clean_key(kind: str, key) -> Optional[str]:
@@ -74,3 +75,18 @@ def funnel(step_counts: dict, paid: int) -> list:
     names = {"page": "Visited the Academy page", "register": "Opened registration", "books": "Reached Books",
              "review": "Reached Review & pay", "pay": "Pressed Pay"}
     return [(names[s], int(step_counts.get(s, 0))) for s in STEPS] + [("Paid", int(paid))]
+
+
+def funnel_notes(rows: list) -> list:
+    """The funnel for the screen: [{label, n, note}]. A step can honestly be
+    larger than the one above it; shown bare, that looks like a counting error,
+    so such a step says why."""
+    out = []
+    for i, (label, n) in enumerate(rows):
+        note = ""
+        if i and n > rows[i - 1][1]:
+            note = {"Opened registration": "More than the step above: many links open registration directly, without the Academy page.",
+                    "Paid": "More than the step above: this comes from the bookings, so it includes people whose browser blocks counting.",
+                    }.get(label, "More than the step above: some people began registering before this period.")
+        out.append({"label": label, "n": n, "note": note})
+    return out

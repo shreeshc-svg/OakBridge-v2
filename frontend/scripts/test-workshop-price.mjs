@@ -63,7 +63,7 @@ const py = readFileSync(join(SRC, "..", "..", "backend", "workshops_core.py"), "
 const pyStates = [...py.slice(py.indexOf("INDIAN_STATES = ("), py.indexOf(")\n", py.indexOf("INDIAN_STATES = ("))).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 check(JSON.stringify(pyStates) === JSON.stringify(P.INDIAN_STATES) && P.INDIAN_STATES.length === 36, "state list matches the server (36)");
 check(P.PIN_RE.test("122001") && !P.PIN_RE.test("022001") && !P.PIN_RE.test("12345"), "PIN: 6 digits, not starting 0");
-check(/Active email ID \*/.test(page) && /WhatsApp number \*/.test(page) && /City \*/.test(page) && /PIN code \*/.test(page), "email, WhatsApp and address marked required on every attendee");
+check(/label="Email \*"/.test(page) && /WhatsApp number \*/.test(page) && /City \*/.test(page) && /PIN code \*/.test(page), "email, WhatsApp and address marked required on every attendee");
 check(/\{preview && <div className="mt-3 border border-\[#E5E7EB\]"><PreviewTools/.test(page) && /\/test-email`/.test(page), "preview has the test-email tools (staff only)");
 const adm = readFileSync(join(SRC, "pages/admin/AdminWorkshops.jsx"), "utf8");
 check(/draggable/.test(adm) && /onDrop=/.test(adm) && /aria-label="Move up"/.test(adm), "admin: drag-and-drop with arrow fallback (touch / keyboard)");

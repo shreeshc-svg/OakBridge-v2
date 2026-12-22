@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { mkGrowthInsights, mkGrowthSettings, mkSaveGrowthSettings, mkMyIp } from "../../lib/api";
-import { LineChart } from "./Charts";
+import { growthPeriodLabel } from "../../lib/dateRange";
+import { LineChart, Kpi } from "./Charts";
 
 /**
  * Marketing → Growth, the detail under "Where buyers come from" (Oct 2026):
@@ -10,6 +11,9 @@ import { LineChart } from "./Charts";
  *                  per channel — where buyers drop out.
  *   GrowthInsights daily trend, top landing pages, top referring sites, device.
  *   OfficeNetwork  office IPs left out of every count.
+ *   VisitKpis, PeopleNote  "Visits by people", "Machines, left out", and the
+ *                  sentence that says why the number fell (also used by
+ *                  Admin → Academy workshops → Insights).
  *
  * All of it is cookie-free tallies (backend/growth.py /t/visit, /t/step);
  * nothing identifies a person. Steps and insights only exist from the day
@@ -17,6 +21,47 @@ import { LineChart } from "./Charts";
  */
 
 const pct = (a, b) => (b ? `${((a / b) * 100).toFixed(a / b < 0.01 ? 2 : 0)}%` : "—");
+
+const dayLabel = (d) => growthPeriodLabel({ start: d, end: d });
+/** Did counting people (backend growth.PEOPLE_V) begin inside this period? `d` = any response with since, until, people_since. */
+const startsWithin = (d) => !!d.people_since && d.people_since >= d.since && d.people_since <= d.until;
+
+/** The two figures side by side. A period from before the change keeps the old
+ *  label: scanners are in that number and can't be taken out any more. */
+export function VisitKpis({ f }) {
+    const n = f.total.visits.toLocaleString("en-IN");
+    if (!f.people_since || f.until < f.people_since) return <Kpi label="Visits" value={n} />;
+    return (
+        <>
+            <Kpi label="Visits by people" value={n} sub={f.people_since > f.since ? `Before ${dayLabel(f.people_since)}: all visits` : null} testid="mk-visits-people" />
+            <Kpi label="Machines, left out" value={(f.machines || 0).toLocaleString("en-IN")} sub="Mail scanners and crawlers" testid="mk-visits-machines" />
+        </>
+    );
+}
+
+/** Said in words wherever the number falls, so nobody reads the change as lost visitors. */
+export function PeopleNote({ d }) {
+    if (!startsWithin(d)) return null;
+    return (
+        <p className="text-xs text-[#6B7280] mt-1" data-testid="people-note">
+            From {dayLabel(d.people_since)} only visits by people are counted, so the number is lower from that day. It is not a drop.
+        </p>
+    );
+}
+
+/** The dashed line on the daily chart. Laid under LineChart, whose plot is the
+ *  top 85% of its box with the days spread evenly edge to edge. */
+function NewCountingLine({ d, height }) {
+    const i = (d.dates || []).indexOf(d.people_since);
+    if (i < 0) return null;
+    const x = d.dates.length > 1 ? (i / (d.dates.length - 1)) * 100 : 0;
+    return (
+        <div className="absolute top-0 border-l border-dashed border-[#4B5563] pointer-events-none" style={{ left: `${x}%`, height: height * 0.85 }} data-testid="new-counting-line">
+            {/* The words sit on whichever side of the line has room. */}
+            <span className={`absolute top-0 whitespace-nowrap text-[10px] text-[#4B5563] ${x > 50 ? "right-1" : "left-1"}`}>New counting starts</span>
+        </div>
+    );
+}
 
 export function StepsTable({ f }) {
     if (!f?.steps_since) {
@@ -85,7 +130,11 @@ export function GrowthInsights({ period }) {
         <div className="mt-6 space-y-4" data-testid="mk-growth-insights">
             <div>
                 <div className="text-sm font-medium text-[#002B5C]">Visits and paid orders per day</div>
-                <LineChart series={d.daily || {}} keys={["visits", "paid"]} dates={d.dates} labels={{ visits: "Visits", paid: "Paid orders" }} height={180} />
+                <PeopleNote d={d} />
+                <div className="relative mt-2">
+                    <NewCountingLine d={d} height={180} />
+                    <LineChart series={d.daily || {}} keys={["visits", "paid"]} dates={d.dates} labels={{ visits: "Visits", paid: "Paid orders" }} height={180} />
+                </div>
             </div>
             {!d.dims_since ? (
                 <p className="text-xs text-[#6B7280]">Landing pages, referring sites and devices start counting from this release.</p>

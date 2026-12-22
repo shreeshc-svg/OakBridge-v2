@@ -560,14 +560,14 @@ def send_decision(status: str, kind: str, policy: Optional[dict], *, needs_ses: 
 BASE_DELTAS = {
     "ses_high": 20, "ses_medium": -15, "mailbox_high": 5, "mailbox_doubt": -10, "catch_all": -5,
     "random": -25, "domain_good": 15, "domain_bad": -30, "name_match": 10, "no_ses": 0,
-    "made_up": -20, "inactive": -15,
+    "made_up": -20,
 }
 SIGNAL_LABELS = {
     "ses_high": "SES: deliverable", "ses_medium": "SES: uncertain", "mailbox_high": "SES: mailbox exists",
     "mailbox_doubt": "SES: mailbox not confirmed", "catch_all": "domain accepts any address",
     "random": "looks randomly typed", "domain_good": "this domain receives our email",
     "domain_bad": "this domain bounced 3+ addresses", "name_match": "name matches the address",
-    "no_ses": "no mailbox check", "made_up": "looks made-up", "inactive": "no opens or clicks lately",
+    "no_ses": "no mailbox check", "made_up": "looks made-up",
 }
 DEFAULT_THRESHOLDS = {"valid": 65, "invalid": 35}
 START_SCORE = 65  # format + mail server + not throwaway: passes the free checks
@@ -613,7 +613,7 @@ def score_address(signals: dict, *, adjust: Optional[dict] = None, thresholds: O
         flags.append("mailbox_doubt")
     if signals.get("catch_all") is True:
         flags.append("catch_all")
-    for f in ("random", "domain_good", "domain_bad", "name_match", "made_up", "inactive"):
+    for f in ("random", "domain_good", "domain_bad", "name_match", "made_up"):
         if signals.get(f):
             flags.append(f)
     score, reasons = START_SCORE, []
@@ -729,17 +729,6 @@ def parse_domain_list(text: str) -> set:
         if d and "." in d and " " not in d:
             out.add(d)
     return out
-
-
-def sunset_state(sent_since_engaged: int, *, inactive_after: int = 6, sunset_after: int = 12) -> str:
-    """'active' | 'inactive' (warn) | 'sunset' (stop mailing). Counted in
-    campaign emails sent since the last open or click; 0 = rule off."""
-    n = int(sent_since_engaged or 0)
-    if sunset_after and n >= sunset_after:
-        return "sunset"
-    if inactive_after and n >= inactive_after:
-        return "inactive"
-    return "active"
 
 
 def is_bad_domain(domain: str, hard_bounced: int, threshold: int = 3) -> bool:
@@ -953,7 +942,7 @@ def campaign_texts(c: dict) -> list:
     """Everything in a campaign a {{variable}} can appear in, links included."""
     texts = [c.get("subject") or "", c.get("preheader") or ""]
     for b in c.get("blocks") or []:
-        texts += [b.get("text") or "", b.get("label") or "", b.get("url") or ""]
+        texts += [b.get(k) or "" for k in ("text", "label", "url", "kicker", "body", "when", "where", "note")]
     return texts
 
 
@@ -1127,8 +1116,10 @@ def collect_links(blocks: list) -> list:
     campaign itself contained — never an open redirect."""
     out = []
     for b in blocks or []:
-        if b.get("type") in ("button", "image", "book") and b.get("url"):
+        if b.get("type") in ("button", "image", "book", "hero", "event") and b.get("url"):
             out.append(b["url"])
+        if b.get("type") == "duo":
+            out += [x["url"] for x in b.get("books") or [] if isinstance(x, dict) and x.get("url")]
         if b.get("type") == "text":
             # `{{offer_link}}` too: a personal link is tracked like any other,
             # by index; the send stores this recipient's resolved list.
@@ -1149,6 +1140,53 @@ def _tmpl(href: str, targets: list) -> str:
     return targets[int(m.group(1))] if m and int(m.group(1)) < len(targets) else href
 
 
+# ---------------------------------------------------------- email design (Dec 2026) ---
+# One look for every email — campaigns, templates, automatic emails: white
+# header with the logo, big tappable buttons, covers that stand out. Approved
+# mockup: docs/mockups/growth-plan-dec-2026.html (section 6).
+#
+# "Tones" colour the band behind a main book (hero) or an event and name the
+# reader in the header. Only the band and the accent change, so the three
+# reader types still look like one publisher.
+TONES = {
+    "law": {"band": "#0B2A4F", "accent": "#F5C451", "tag": "For law professionals"},
+    "business": {"band": "#10243A", "accent": "#5FD6C4", "tag": "For business & compliance"},
+    "readers": {"band": "#160A12", "accent": "#FF8A5C", "tag": "For curious readers"},
+    "academy": {"band": "#2A2163", "accent": "#2A2163", "tag": "OakBridge Academy"},
+}
+_FONT = "font-family:Arial,Helvetica,sans-serif"
+
+
+def _btn(href: str, label: str, color: str) -> str:
+    """A full-width button. The colour sits on the table cell as well as the
+    link: Outlook ignores padding on links, and without the cell its button
+    would be a thin strip — hard to tap, easy to miss."""
+    return (f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" bgcolor="{color}" '
+            f'style="background:{color};border-radius:8px"><a href="{href}" style="display:block;padding:16px 20px;{_FONT};font-size:17px;'
+            f'line-height:1.25;font-weight:700;color:#ffffff;text-decoration:none;border-radius:8px">{label}</a></td></tr></table>')
+
+
+def _cover(src: str, alt: str, width: int, *, frame: int = 0) -> str:
+    """A book cover. `frame` = a white border that many px wide: on the dark
+    band a dark cover (e.g. "Who Controls Your Mind?") melted into the
+    background and readers could not see where the book was (owner, 22 Dec 2026).
+    The border is a white table cell, which every mail app draws."""
+    img = f'<img src="{_esc(src)}" alt="{_esc(alt)}" width="{width}" style="display:block;width:{width}px;height:auto;border:0">'
+    if not frame:
+        return f'<div style="border:1px solid #E5E7EB;display:inline-block">{img}</div>'
+    return (f'<table role="presentation" align="center" cellspacing="0" cellpadding="0" style="margin:0 auto"><tr>'
+            f'<td bgcolor="#ffffff" style="background:#ffffff;padding:{frame}px">{img}</td></tr></table>')
+
+
+def _price_line(price, mrp, note, color: str, note_color: str, size: int = 22) -> str:
+    out = f'<b style="font-size:{size}px;color:{color}">{_esc(price)}</b>' if price else ""
+    if price and mrp and mrp != price:
+        out += f' <s style="font-size:15px;color:{color};opacity:.65">{_esc(mrp)}</s>'
+    if note:
+        out += f' &nbsp;<span style="font-size:14px;font-weight:700;color:{note_color}">{_esc(note)}</span>'
+    return out
+
+
 def render_email(blocks: list, *, brand: dict, contact: dict, link_for, open_pixel: str = "",
                  unsubscribe_url: str = "", preheader: str = "") -> tuple[str, str]:
     """(html, text) for one recipient. Table layout and inline styles — what
@@ -1167,11 +1205,33 @@ def render_email(blocks: list, *, brand: dict, contact: dict, link_for, open_pix
     def U(u):   # the plain-text part: the recipient's own link
         return resolve_url(u, contact)
 
+    def P(v):
+        return personalise(v or "", contact)
+
+    def book_row(x):
+        """One book in a list: cover left, words right. Shared by "book" blocks
+        and each reader's own picks, so the two can never drift apart."""
+        title, url = x.get("title") or "", x["url"]
+        cover = f'<td width="122" valign="top"><a href="{L(url)}">{_cover(x["cover"], title, 120)}</a></td>' if x.get("cover") else ""
+        price = f'<div style="padding-top:6px">{_price_line(x.get("price"), x.get("mrp"), "", red, red, 18)}</div>' if x.get("price") else ""
+        why = f'<div style="font-size:12px;color:#6B7280;padding-top:4px">{_esc(x.get("why"))}</div>' if x.get("why") else ""
+        rows.append(
+            f'<tr><td style="padding:14px 24px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>{cover}'
+            f'<td valign="top" style="{_FONT};padding-left:{16 if cover else 0}px;color:#1F2937">'
+            f'<div style="font-size:18px;font-weight:700;color:{navy};line-height:1.3">{_esc(title)}</div>'
+            f'<div style="font-size:14px;color:#4B5563;padding-top:4px">{_esc(x.get("author"))}</div>{price}{why}'
+            f'<div style="padding-top:12px"><a href="{L(url)}" style="color:{navy};font-weight:700;font-size:15px">View the book &rarr;</a></div>'
+            f'</td></tr></table></td></tr>')
+        text.append(f"{title} — {x.get('author') or ''} {x.get('price') or ''}: {url}")
+
+    tone = {}
     for b in blocks or []:
         t = b.get("type")
+        if t in ("hero", "event") and not tone:
+            tone = TONES.get("academy" if t == "event" else b.get("tone")) or {}
         if t == "heading":
-            s = personalise(b.get("text"), contact)
-            rows.append(f'<tr><td style="padding:24px 32px 4px;font-family:Arial,Helvetica,sans-serif;font-size:26px;line-height:1.25;font-weight:700;color:{navy}">{_esc(s)}</td></tr>')
+            s = P(b.get("text"))
+            rows.append(f'<tr><td style="padding:24px 24px 4px;{_FONT};font-size:26px;line-height:1.25;font-weight:700;color:{navy}">{_esc(s)}</td></tr>')
             text.append(s.upper())
         elif t == "text":
             # Link targets are set aside before personalising, so a
@@ -1187,60 +1247,98 @@ def render_email(blocks: list, *, brand: dict, contact: dict, link_for, open_pix
             body = inline_md(re.sub(r"\]\((\{\{[^)\s]+)\)", lambda m: "](https://x.invalid/" + str(targets.index(m.group(1))) + ")", s))
             # Every [text](url) becomes a tracked link (same URL collect_links saw).
             body = re.sub(r'href="([^"]+)"', lambda m: f'href="{L(_tmpl(html.unescape(m.group(1)), targets))}"', body)
-            rows.append(f'<tr><td style="padding:10px 32px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.6;color:#1F2937">{body}</td></tr>')
+            rows.append(f'<tr><td style="padding:10px 24px;{_FONT};font-size:16px;line-height:1.6;color:#1F2937">{body}</td></tr>')
             text.append(re.sub(r"\[([^\]]+)\]\(([^)]+)\)", lambda m: f"{m.group(1)} ({U(m.group(2))})", s))
         elif t == "image" and b.get("src"):
-            img = f'<img src="{_esc(b["src"])}" alt="{_esc(b.get("alt"))}" width="536" style="display:block;width:100%;max-width:536px;height:auto;border:0">'
+            img = f'<img src="{_esc(b["src"])}" alt="{_esc(b.get("alt"))}" width="552" style="display:block;width:100%;max-width:552px;height:auto;border:0">'
             if b.get("url"):
                 img = f'<a href="{L(b["url"])}">{img}</a>'
-            rows.append(f'<tr><td style="padding:12px 32px">{img}</td></tr>')
+            rows.append(f'<tr><td style="padding:12px 24px">{img}</td></tr>')
         elif t == "button" and b.get("url"):
-            label = personalise(b.get("label") or "Find out more", contact)
-            rows.append(f'<tr><td align="center" style="padding:18px 32px"><a href="{L(b["url"])}" style="display:inline-block;background:{red};color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:700;text-decoration:none;padding:14px 28px;border-radius:999px">{_esc(label)}</a></td></tr>')
+            label = P(b.get("label") or "Find out more")
+            rows.append(f'<tr><td style="padding:14px 24px">{_btn(L(b["url"]), _esc(label), red)}</td></tr>')
             text.append(f"{label}: {U(b['url'])}")
         elif t == "book" and b.get("url"):
-            cover = f'<img src="{_esc(b.get("cover"))}" alt="" width="120" style="display:block;width:120px;height:auto;border:0">' if b.get("cover") else ""
-            price = f'<div style="font-size:16px;font-weight:700;color:{red};padding-top:6px">{_esc(b.get("price"))}</div>' if b.get("price") else ""
-            rows.append(
-                f'<tr><td style="padding:14px 32px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>'
-                f'<td width="130" valign="top"><a href="{L(b["url"])}">{cover}</a></td>'
-                f'<td valign="top" style="font-family:Arial,Helvetica,sans-serif;padding-left:16px">'
-                f'<div style="font-size:18px;font-weight:700;color:{navy};line-height:1.3">{_esc(b.get("title"))}</div>'
-                f'<div style="font-size:14px;color:#4B5563;padding-top:4px">{_esc(b.get("author"))}</div>{price}'
-                f'<div style="padding-top:12px"><a href="{L(b["url"])}" style="color:{navy};font-weight:700;font-size:14px">View the book &rarr;</a></div>'
-                f'</td></tr></table></td></tr>')
-            text.append(f"{b.get('title')} — {b.get('author') or ''} {b.get('price') or ''}: {b['url']}")
+            book_row(b)
+        elif t == "hero" and b.get("url"):
+            # The main book. Everything a reader needs to decide — headline,
+            # cover, TITLE, AUTHOR, price, button — inside the first phone
+            # screen (~640 px; test_email_design.py adds it up). Order and
+            # sizes are the point: don't grow the cover without re-checking.
+            tn = TONES.get(b.get("tone")) or {"band": navy, "accent": "#F5C451"}
+            kick, head, label = P(b.get("kicker")), P(b.get("text")), P(b.get("label") or "See the book")
+            title, author = b.get("title") or "", b.get("author") or ""
+            part = lambda st, v: f'<tr><td align="center" style="{_FONT};{st}">{v}</td></tr>'  # noqa: E731
+            inner = "".join([
+                part(f'font-size:12px;line-height:1.3;letter-spacing:.14em;font-weight:700;color:{tn["accent"]};padding-bottom:6px', _esc(kick)) if kick else "",
+                part('font-size:25px;line-height:1.2;font-weight:700;color:#ffffff;padding-bottom:14px', _esc(head)) if head else "",
+                f'<tr><td align="center" style="padding-bottom:12px"><a href="{L(b["url"])}" style="text-decoration:none">{_cover(b["cover"], title, 118, frame=5)}</a></td></tr>' if b.get("cover") else "",
+                part('font-size:17px;line-height:1.3;font-weight:700;color:#ffffff', _esc(title)) if title else "",
+                part('font-size:14px;line-height:1.35;color:#D6DEE8;padding-top:3px', _esc(author)) if author else "",
+                part('padding:9px 0 13px;line-height:1.2', _price_line(b.get("price"), b.get("mrp"), P(b.get("note")), "#ffffff", tn["accent"])),
+                f'<tr><td>{_btn(L(b["url"]), _esc(label) + " &rarr;", red)}</td></tr>'])
+            rows.append(f'<tr><td bgcolor="{tn["band"]}" style="background:{tn["band"]};padding:20px 24px 24px">'
+                        f'<table role="presentation" align="center" width="100%" cellspacing="0" cellpadding="0" style="max-width:420px;margin:0 auto">{inner}</table></td></tr>')
+            text += [x for x in (kick.upper(), head) if x]
+            text.append(f"{title} — {author} {b.get('price') or ''}\n{label}: {U(b['url'])}")
+        elif t == "event" and b.get("url"):
+            # A workshop / event: when, where, price and the button before any
+            # picture or long text. The first DPDP mail had its button ~1,740 px
+            # down; nobody who opened it on a phone saw one without scrolling.
+            ind = TONES["academy"]["band"]
+            head, body, label = P(b.get("text")), P(b.get("body")), P(b.get("label") or "Book my seat")
+            when, where, note = P(b.get("when")), P(b.get("where")), P(b.get("note"))
+            facts = "".join(f'<div style="padding:3px 0">{v}</div>' for v in (
+                f"&#128197;&nbsp; <b>{_esc(when)}</b>" if when else "", f"&#128205;&nbsp; {_esc(where)}" if where else "",
+                f"&#127903;&nbsp; {_price_line(b.get('price'), b.get('mrp'), '', ind, ind, 18)}" if b.get("price") else "",
+                f'<span style="font-size:14px">{_esc(note)}</span>' if note else "") if v)
+            rows.append(f'<tr><td style="padding:22px 24px 8px;{_FONT}">'
+                        f'<div style="font-size:26px;line-height:1.2;font-weight:700;color:{ind}">{_esc(head)}</div>'
+                        + (f'<div style="font-size:16px;line-height:1.5;color:#1F2937;padding-top:10px">{_esc(body)}</div>' if body else "")
+                        + (f'<div style="background:#F6F5FD;padding:12px 14px;margin:14px 0 16px;font-size:15px;line-height:1.5;color:{ind}">{facts}</div>' if facts else '<div style="height:14px"></div>')
+                        + _btn(L(b["url"]), _esc(label) + " &rarr;", red) + "</td></tr>")
+            text += [x for x in (head.upper(), body, when, where, " ".join(x for x in (b.get("price"), note) if x)) if x]
+            text.append(f"{label}: {U(b['url'])}")
+        elif t == "duo":
+            # Two smaller books side by side: plain links, so the one red
+            # button above stays the obvious thing to press.
+            two = [x for x in b.get("books") or [] if isinstance(x, dict) and x.get("url")][:2]
+            if two:
+                s = P(b.get("text"))
+                cells = "".join(
+                    f'<td width="50%" valign="top" style="padding:0 6px;{_FONT};font-size:14px;line-height:1.4;color:#4B5563">'
+                    f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" bgcolor="#F5F7FA" style="background:#F5F7FA;padding:12px 0">'
+                    f'<a href="{L(x["url"])}">{_cover(x["cover"], x.get("title") or "", 104) if x.get("cover") else _esc(x.get("title"))}</a></td></tr></table>'
+                    f'<div style="font-size:15px;font-weight:700;color:{navy};padding-top:8px;line-height:1.3">{_esc(x.get("title"))}</div>{_esc(x.get("author"))}'
+                    f'<div style="padding-top:4px"><b style="color:#1F2937">{_esc(x.get("price"))}</b> &nbsp;<a href="{L(x["url"])}" style="color:{navy};font-weight:700">View</a></div></td>' for x in two)
+                rows.append((f'<tr><td style="padding:18px 24px 10px;{_FONT};font-size:13px;font-weight:700;letter-spacing:.06em;color:#6B7280;border-top:1px solid #E5E7EB">{_esc(s.upper())}</td></tr>' if s else "")
+                            + f'<tr><td style="padding:0 18px 20px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>{cells}</tr></table></td></tr>')
+                text += [x for x in [s.upper()] if x] + [f"{x.get('title')} — {x.get('author') or ''} {x.get('price') or ''}: {x['url']}" for x in two]
         elif t == "for_you":
             # One reader's own picks (pick_for_you), attached to the contact
             # as `_picks` by the sender; their links are stored on the send so
             # click tracking still only ever redirects to known URLs.
             picks = contact.get("_picks") or []
             if picks and b.get("text"):
-                s = personalise(b.get("text"), contact)
-                rows.append(f'<tr><td style="padding:18px 32px 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:{red}">{_esc(s)}</td></tr>')
+                s = P(b.get("text"))
+                rows.append(f'<tr><td style="padding:18px 24px 0;{_FONT};font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:{red}">{_esc(s)}</td></tr>')
                 text.append(s.upper())
             for p in picks:
-                cover = f'<img src="{_esc(p.get("cover"))}" alt="" width="110" style="display:block;width:110px;height:auto;border:0">' if p.get("cover") else ""
-                price = f'<div style="font-size:16px;font-weight:700;color:{red};padding-top:6px">{_esc(p.get("price"))}</div>' if p.get("price") else ""
-                why = f'<div style="font-size:12px;color:#6B7280;padding-top:4px">{_esc(p.get("why"))}</div>' if p.get("why") else ""
-                rows.append(
-                    f'<tr><td style="padding:14px 32px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>'
-                    f'<td width="120" valign="top"><a href="{L(p["url"])}">{cover}</a></td>'
-                    f'<td valign="top" style="font-family:Arial,Helvetica,sans-serif;padding-left:16px">'
-                    f'<div style="font-size:17px;font-weight:700;color:{navy};line-height:1.3">{_esc(p.get("title"))}</div>'
-                    f'<div style="font-size:14px;color:#4B5563;padding-top:4px">{_esc(p.get("author"))}</div>{price}{why}'
-                    f'<div style="padding-top:10px"><a href="{L(p["url"])}" style="color:{navy};font-weight:700;font-size:14px">View the book &rarr;</a></div>'
-                    f'</td></tr></table></td></tr>')
-                text.append(f"{p.get('title')} — {p.get('author') or ''} {p.get('price') or ''}: {p['url']}")
+                book_row(p)
         elif t == "divider":
-            rows.append('<tr><td style="padding:12px 32px"><div style="border-top:1px solid #E5E7EB;height:1px;line-height:1px">&nbsp;</div></td></tr>')
+            rows.append('<tr><td style="padding:12px 24px"><div style="border-top:1px solid #E5E7EB;height:1px;line-height:1px">&nbsp;</div></td></tr>')
             text.append("-" * 20)
         elif t == "spacer":
             rows.append('<tr><td style="height:20px;line-height:20px">&nbsp;</td></tr>')
 
-    logo = brand.get("logo")
-    head = (f'<img src="{_esc(logo)}" alt="{_esc(brand.get("name", "Oakbridge"))}" width="120" style="display:block;height:auto;border:0">'
-            if logo else f'<span style="font-family:Arial;font-size:20px;font-weight:700;color:#fff">{_esc(brand.get("name", "Oakbridge"))}</span>')
+    academy = tone is TONES["academy"]
+    name = "OakBridge Academy" if academy else brand.get("name", "Oakbridge")
+    logo = brand.get("academy_logo") if academy else brand.get("logo")
+    mark = (f'<img src="{_esc(logo)}" alt="{_esc(name)}" height="46" style="display:block;height:46px;width:auto;border:0">'
+            if logo else f'<span style="{_FONT};font-size:20px;font-weight:700;color:{navy}">{_esc(name)}</span>')
+    tag = f'<td align="right" style="{_FONT};font-size:13px;color:#6B7280">{_esc(tone["tag"])}</td>' if tone else ""
+    head = (f'<tr><td style="padding:11px 24px;border-bottom:3px solid {TONES["academy"]["band"] if academy else red}">'
+            f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td>{mark}</td>{tag}</tr></table></td></tr>')
     footer_txt = _esc(brand.get("footer") or "")
     unsub = f'<a href="{_esc(unsubscribe_url)}" style="color:#4B5563">Unsubscribe</a>' if unsubscribe_url else ""
     pixel = f'<img src="{_esc(open_pixel)}" width="1" height="1" alt="" style="display:block;border:0;width:1px;height:1px">' if open_pixel else ""
@@ -1249,11 +1347,10 @@ def render_email(blocks: list, *, brand: dict, contact: dict, link_for, open_pix
         '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="color-scheme" content="light"></head>'
         f'<body style="margin:0;padding:0;background:#F5F7FA">{pre}'
-        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F5F7FA"><tr><td align="center" style="padding:24px 12px">'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F5F7FA"><tr><td align="center" style="padding:12px 8px 24px">'
         '<table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background:#ffffff">'
-        f'<tr><td style="background:{navy};padding:18px 32px">{head}</td></tr>'
-        + "".join(rows) +
-        f'<tr><td style="padding:24px 32px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:#6B7280;border-top:1px solid #E5E7EB">'
+        + head + "".join(rows) +
+        f'<tr><td style="padding:20px 24px;{_FONT};font-size:12px;line-height:1.6;color:#6B7280;border-top:1px solid #E5E7EB">'
         f'{footer_txt}<br>{unsub}</td></tr>'
         f'</table>{pixel}</td></tr></table></body></html>'
     )
@@ -1318,6 +1415,18 @@ def add_utm(url: str, campaign_id: str, channel: str = "email") -> str:
         url, frag = url.split("#", 1)
         frag = "#" + frag
     return f"{url}{sep}utm_source={channel}&utm_medium=campaign&utm_campaign={campaign_tag(campaign_id)}{frag}"
+
+
+def mark_auto(url: str) -> str:
+    """The page a scanner (scanner_click) is sent on to, marked `oak_auto=1` so
+    the site's own counters know this arrival was a machine too — a scanner
+    opens the page in a real browser, so nothing in the page can tell
+    (frontend/src/lib/attribution.js reads and removes the mark). Our own
+    pages only; other sites get their link untouched."""
+    if not re.match(r"^https?://(www\.)?oakbridge\.in(/|$|\?)", url or "", re.I):
+        return url
+    base, _, frag = url.partition("#")
+    return f"{base}{'&' if '?' in base else '?'}oak_auto=1" + (f"#{frag}" if frag else "")
 
 
 def unique_emails(rows: Iterable[str]) -> list:

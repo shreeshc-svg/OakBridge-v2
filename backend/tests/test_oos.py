@@ -5,7 +5,7 @@ import asyncio
 import os
 import sys
 import types
-from datetime import date
+from datetime import date, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -613,15 +613,18 @@ async def run_deadlines():
     check(dd["due_history"][-1]["reason"] == "CA is on leave" and dd["due_history"][-1]["from"] == "2026-12-10", "date move recorded with reason")
 
     print("-- asking for more time --")
-    await expect(oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due="2026-12-20", reason="Waiting"), pankaj), 403,
+    # Days from today: the rule refuses past dates, and the fixed December dates used here expired on 21 Dec 2026.
+    D = lambda n: (date.today() + timedelta(days=n)).isoformat()  # noqa: E731
+    await db.oos_todos.update_one({"id": d["id"]}, {"$set": {"due": D(2)}})
+    await expect(oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due=D(8), reason="Waiting"), pankaj), 403,
                  "only the person it's for can ask")
-    await expect(oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due="2026-12-11", reason="Waiting on bank"), priya), 400,
+    await expect(oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due=D(1), reason="Waiting on bank"), priya), 400,
                  "must be later than the current due date")
     MAILS.clear()
-    e = await oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due="2026-12-20", reason="Waiting on bank statements"), priya)
+    e = await oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due=D(8), reason="Waiting on bank statements"), priya)
     check("e2" in e["approvers"] and "e3" not in e["approvers"], "approvers: her manager / the task's creator / Management — not herself")
     check(any(m[0] == "pankaj@x" and "more time" in m[1] for m in MAILS), "approvers emailed straight away")
-    await expect(oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due="2026-12-21", reason="Again"), priya), 409,
+    await expect(oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due=D(9), reason="Again"), priya), 409,
                  "one open request at a time")
     lst = await oos.extension_list(pankaj)
     check([x["id"] for x in lst["to_decide"]] == [e["id"]], "shows on the approver's My tasks")
@@ -629,12 +632,12 @@ async def run_deadlines():
     MAILS.clear()
     await oos.extension_decide(e["id"], oos.DecideBody(approve=True, note="OK, but no later"), pankaj)
     dd = await db.oos_todos.find_one({"id": d["id"]})
-    check(dd["due"] == "2026-12-20" and "approved" in dd["due_history"][-1]["reason"], "approved: new due date, recorded with the reason")
+    check(dd["due"] == D(8) and "approved" in dd["due_history"][-1]["reason"], "approved: new due date, recorded with the reason")
     check(any(m[0] == "priya@x" and "approved" in m[1] for m in MAILS), "she's told straight away")
     await expect(oos.extension_decide(e["id"], oos.DecideBody(approve=False), pankaj), 409, "can't decide twice")
-    e2 = await oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due="2026-12-31", reason="Bank holiday"), priya)
+    e2 = await oos.extension_request(oos.ExtensionBody(kind="todo", ref_id=d["id"], new_due=D(19), reason="Bank holiday"), priya)
     await oos.extension_decide(e2["id"], oos.DecideBody(approve=False, note="Needed for the audit"), pankaj)
-    check((await db.oos_todos.find_one({"id": d["id"]}))["due"] == "2026-12-20", "refused: the date stays")
+    check((await db.oos_todos.find_one({"id": d["id"]}))["due"] == D(8), "refused: the date stays")
 
     print("-- late history and on-time rate --")
     await db.oos_todos.update_one({"id": d["id"]}, {"$set": {"due": "2026-11-02"}})

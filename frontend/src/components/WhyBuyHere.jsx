@@ -14,6 +14,9 @@ import { BookCheck, Receipt, RotateCcw, Lock, PackageCheck, Truck, BadgeCheck } 
  *     checkout takes no buyer GSTIN, so there is no input credit to promise.
  *   * "Invoice emailed" is real: the receipt email attaches the tax invoice
  *     (emailer.send_order_receipt).
+ * On phones the same lines are a small row of icons with their titles (Dec
+ * 2026): it sits right under Buy Now, and a boxed list pushed everything after
+ * it a screen down. One DOM for both — the row is only different classes.
  * Admin → Book Page edits the title and lines (setting "pdp_why_buy") and can
  * switch the block off. Compare the funnel month on month — at ~30 book views
  * a week a split test can't reach an answer.
@@ -53,24 +56,28 @@ export function whyBuyItems(setting, book) {
         .slice(0, 6);
 }
 
+// Phones: one row for up to four lines, two rows of three for five or six.
+// Spelled out so Tailwind's JIT keeps them.
+const COLS = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4" };
+
 export default function WhyBuyHere({ setting, book }) {
     const items = whyBuyItems(setting, book);
     if (!items.length) return null;
     const title = (setting && typeof setting === "object" ? setting.title : DEFAULT_WHY_BUY.title) ?? DEFAULT_WHY_BUY.title;
     return (
-        <div className="mt-5 max-w-md border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3" data-testid="pdp-why-buy">
-            {title && <div className="text-sm font-medium text-[#002B5C]">{title}</div>}
-            <ul className="mt-2 space-y-2 text-sm text-[#374151]">
+        <div className="mt-4 md:mt-5 md:max-w-md md:border md:border-[#E5E7EB] md:bg-[#F8FAFC] md:px-4 md:py-3" data-testid="pdp-why-buy">
+            {title && <div className="hidden md:block text-sm font-medium text-[#002B5C]">{title}</div>}
+            <ul className={`grid ${COLS[items.length] || "grid-cols-3"} gap-x-2 gap-y-3 text-center text-[11px] leading-tight text-[#374151] md:block md:mt-2 md:space-y-2 md:text-left md:text-sm`}>
                 {items.map((it, i) => {
                     const Icon = iconFor(`${it.title} ${it.text}`);
                     return (
-                        <li key={i} className="flex items-start gap-2.5">
+                        <li key={i} className="flex flex-col items-center gap-1 md:flex-row md:items-start md:gap-2.5">
                             {Icon ? <Icon size={16} strokeWidth={1.5} className="mt-0.5 flex-shrink-0 text-[#002B5C]" aria-hidden="true" />
-                                : <span className="w-4 flex-shrink-0" aria-hidden="true" />}
+                                : <span className="hidden md:block w-4 flex-shrink-0" aria-hidden="true" />}
                             <span>
                                 {it.title && <span className="font-medium text-[#002B5C]">{it.title}</span>}
-                                {it.title && it.text ? " — " : ""}
-                                {it.text}
+                                {/* A line with a title keeps only the title on phones. */}
+                                {it.text && <span className={it.title ? "hidden md:inline" : undefined}>{it.title ? " — " : ""}{it.text}</span>}
                             </span>
                         </li>
                     );

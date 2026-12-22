@@ -159,8 +159,7 @@ async def send_email(send_id: str):
         await mk.attach_picks(contact, camp)
         note = "“Picked for you” books are chosen when the email is sent; this shows today's picks for this person."
     st = await mk.get_settings()
-    html_doc, _ = core.render_email(camp.get("blocks") or [], brand={"name": "Oakbridge Publishing", "logo": st.get("logo"), "footer": st.get("footer"),
-                                                                    "navy": "#002B5C", "red": "#CC0033"},
+    html_doc, _ = core.render_email(camp.get("blocks") or [], brand=mk.email_brand(st),
                                     contact=contact, link_for=lambda u: u, unsubscribe_url="#",
                                     preheader=core.personalise(camp.get("preheader") or "", contact))
     return {**head, "html": html_doc, "subject": core.personalise(camp.get("subject") or "", contact), "note": note}

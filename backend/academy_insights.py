@@ -6,6 +6,8 @@ PUBLIC  POST /api/academy/t                      {kind: visit|click|step, key}
         sendBeacon (no auth) -> daily tallies only. Signed-in customers: the
         same call with their token -> tallies + their own lead record. Staff are
         never counted (the site doesn't send for them; the server drops them too).
+        Only sent once the visitor behaved like a person; that rule, its start
+        day and how unmarked calls are treated: growth.PEOPLE_V.
 
 ADMIN   GET  /api/admin/academy-insights?days=30   numbers, clicks, funnel, leads, unfinished bookings
         POST /api/admin/academy-insights/to-list   add leads to a Marketing list — ONLY those with marketing consent
@@ -48,10 +50,23 @@ def _site() -> str:
 
 
 async def _beacon_body(request: Request) -> Optional[dict]:
-    """The growth counters' filter (bots, prerenderer, office network) + JSON body."""
+    """The growth counters' filter (bots, prerenderer, office network, and
+    anything not proven to be a person) + JSON body."""
     import growth
     b = await growth._beacon(request)
-    return b[0] if b else None
+    return b[0] if b and await growth.is_countable(b[0]) else None
+
+
+async def _tally(d: dict, day: str, kind: str, key: str) -> None:
+    """+1 on one anonymous daily counter. A click label is whatever the browser
+    says it is and anyone can post here, so one day holds a limited number of
+    different ones; the rest share a row. (Visits and steps come from a fixed list.)"""
+    import growth
+    row = {"day": day, "kind": kind, "key": key, **growth.rule_of(d)}
+    if kind == "click" and not await db.academy_stats.find_one(row, {"_id": 0, "n": 1}) \
+            and await db.academy_stats.count_documents({"day": day, "kind": "click"}) >= core.CLICK_KEYS_PER_DAY:
+        row["key"] = growth.OTHER_KEY
+    await db.academy_stats.update_one(row, {"$inc": {"n": 1}}, upsert=True)
 
 
 @public_router.post("/t")
@@ -72,10 +87,10 @@ async def track(request: Request):
     if user and (user.get("role") in rbac.ADMIN_ROLES or core.is_internal(user.get("email"))):
         return Response(status_code=204)   # staff / company addresses: never counted
     day = _day()
-    await db.academy_stats.update_one({"day": day, "kind": kind, "key": key}, {"$inc": {"n": 1}}, upsert=True)
+    await _tally(d, day, kind, key)
     if kind == "visit" and str(d.get("utm_source") or "") == "email":
         # Arrived from one of our emails (the click redirect adds utm_source=email).
-        await db.academy_stats.update_one({"day": day, "kind": "from_email", "key": key}, {"$inc": {"n": 1}}, upsert=True)
+        await _tally(d, day, "from_email", key)
     if user and user.get("id") and not user.get("academy_optout"):   # withdrew consent (Forget): anonymous counts only
         now = _now().isoformat()
         cur = await db.academy_leads.find_one({"user_id": user["id"]}, {"_id": 0, "furthest": 1}) or {}
@@ -103,11 +118,16 @@ async def _contacts_by_email(emails: list) -> dict:
 
 @admin_router.get("")
 async def summary(days: int = 30):
+    import growth
+    import growth_core as gc
     days = max(1, min(int(days or 30), 365))
     since_day = _day(_now() - timedelta(days=days - 1))
     since_iso = (_now() - timedelta(days=days)).isoformat()
     daily, clicks, steps, from_email = {}, {}, {}, 0
+    people_since = await growth.people_since()
     async for r in db.academy_stats.find({"day": {"$gte": since_day}}, {"_id": 0}):
+        if not gc.counts(r, people_since):
+            continue
         if r["kind"] == "visit":
             daily.setdefault(r["day"], {"day": r["day"], "visits": 0, "register": 0})
             daily[r["day"]]["visits" if r["key"] == "page" else "register"] += r["n"]
@@ -164,13 +184,14 @@ async def summary(days: int = 30):
         c = cmap.get(x["email"])
         x["consent"] = core.consent_label(c)
         x["can_market"] = core.can_market(c)
-    return {"days": days,
+    return {"days": days, "since": since_day, "until": _day(),
+            "people_since": people_since, "machines": await growth.machines_between(since_day, _day(), area="academy"),
             "totals": {"visits": steps.get("page", 0), "register_opened": steps.get("register", 0), "paid": paid,
                        "email_clicks": email_clicks, "from_email": from_email, "scanner_only": scanner_clicks,
                        "leads": len(leads), "leads_with_consent": sum(1 for x in leads if x["can_market"])},
             "daily": [daily[k] for k in sorted(daily)],
             "clicks": [{"key": k, "n": v} for k, v in sorted(clicks.items(), key=lambda kv: -kv[1])[:30]],
-            "funnel": [{"label": a, "n": b} for a, b in core.funnel(steps, paid)],
+            "funnel": core.funnel_notes(core.funnel(steps, paid)),
             "leads": leads, "unfinished": unfinished}
 
 

@@ -111,7 +111,7 @@ def _send_raw(raw):
     return f"mid-{len(sent)}"
 
 _mod("marketing", SITE="https://www.oakbridge.in", get_settings=get_settings, upsert_contact=upsert_contact,
-     _links=_links, build_mime=build_mime, _send_raw=_send_raw)
+     _links=_links, build_mime=build_mime, _send_raw=_send_raw, email_brand=lambda st: {"footer": st.get("footer")})
 
 import growth  # noqa: E402
 
@@ -282,6 +282,88 @@ async def main():
 
 
 
+async def people_only():
+    """Dec 2026: only visits proven to be a person's count, from the first one on."""
+    print("-- people, not machines --")
+    for c in ("visit_stats", "visit_dims", "step_stats", "visit_machines", "orders", "integrations"):
+        await getattr(db, c).delete_many({})
+    growth._PEOPLE["since"] = None
+    growth._SETTINGS_CACHE.update(at=0.0, v=None)
+    chrome = "Mozilla/5.0 (Windows NT 10.0) Chrome/140"
+
+    class Req:
+        def __init__(self, body, ua=chrome):
+            self.headers, self._b = {"user-agent": ua}, json.dumps(body).encode()
+
+        async def body(self):
+            return self._b
+    now = datetime.now(timezone.utc)
+    today, old = growth._ist_day(), growth._ist_day(now - timedelta(days=5))
+    visit = lambda **b: growth.track_visit(Req(b))  # noqa: E731
+    step = lambda **b: growth.track_step(Req(b))  # noqa: E731
+    machines = lambda: sum(x["n"] for x in db.visit_machines.docs)  # noqa: E731
+    await db.visit_stats.insert_one({"day": old, "channel": "Email", "ref": "", "v": 2, "n": 40})
+    await db.visit_dims.insert_one({"day": old, "dim": "landing", "key": "/old", "n": 40})
+    await db.step_stats.insert_one({"day": old, "channel": "Email", "step": "view_item", "n": 9})
+
+    # API deployed, site not yet: unmarked visits still count, the old way.
+    await visit(utm_source="email", path="/books")
+    await step(utm_source="email", step="view_item")
+    f, i = await growth.adm_funnel(30), await growth.adm_insights(30)
+    check(f["people_since"] is None and i["people_since"] is None and f["machines"] == 0 and i["machines"] == 0, "before the switch: no switch day, no machines")
+    check(f["total"]["visits"] == 41 and f["total"]["steps"]["view_item"] == 10, "...and visits and steps counted as before")
+
+    # The first proven visit is the switch.
+    await visit(utm_source="email", path="/books/b1", referrer="https://mail.google.com", proven=1)
+    await step(utm_source="email", step="view_item", proven=1)
+    await visit(machine=1, path="/books/b1")
+    await visit(machine=1, path="/academy")
+    await visit(utm_source="email", path="/stale")
+    await step(utm_source="email", step="view_item")
+    f, i = await growth.adm_funnel(30), await growth.adm_insights(30)
+    check(f["people_since"] == today and i["people_since"] == today, "the switch day is the day of the first proven visit")
+    check(f["machines"] == 2 and i["machines"] == 2 and f["total"]["visits"] == 41, "machines apart from visits; old days kept; the switch day holds people only")
+    check(i["daily"][old]["visits"] == 40 and i["daily"][today]["visits"] == 1, "one rule per day on the chart")
+    check(f["total"]["steps"]["view_item"] == 10, "steps follow the same rule")
+    check({x["key"] for x in i["landing"]} == {"/old", "/books/b1"} and i["device"] == {"Desktop": 1}, "so do landing pages and devices (an old tab adds nothing after the switch)")
+    check(set().union(*(set(d) for d in db.visit_machines.docs)) == {"day", "area", "n"}, "a machine leaves a number, nothing else")
+    y = await growth.adm_funnel(start=old, end=old)
+    check(y["total"]["visits"] == 40 and y["machines"] == 0, "a period before the switch reads as it always did")
+
+    print("-- a machine that turns out to be a person --")
+    await visit(path="/books/b1", proven=1, machine_at=now.isoformat())
+    check(machines() == 1 and (await growth.adm_funnel(30))["total"]["visits"] == 42, "came back and proved it: counted once, as a person")
+    await visit(path="/books/b1", proven=1, machine_at="yesterday-ish")
+    await visit(path="/books/b1", proven=1, machine_at=(now - timedelta(days=9)).isoformat())
+    await visit(path="/books/b1", proven=1, machine_at=now.isoformat())
+    check(machines() == 1 and all(x["n"] >= 0 for x in db.visit_machines.docs) and (await growth.adm_funnel(30))["total"]["visits"] == 45,
+          "a bad or old time takes nothing back; never below zero; the visit still counts")
+
+    print("-- never counted at all --")
+    n = (len(db.visit_stats.docs), machines())
+    await visit(path="/unsubscribe", proven=1)
+    await visit(path="/Unsubscribe/", machine=1)
+    await growth.track_visit(Req({"machine": 1, "path": "/"}, ua="Googlebot/2.1"))
+    check((len(db.visit_stats.docs), machines()) == n and not any(d["key"].lower() == "/unsubscribe" for d in db.visit_dims.docs), "/unsubscribe: neither a visit nor a machine; known bots neither")
+
+    print("-- staff sign-in takes the proven visit back --")
+    U = lambda **k: growth.untrack_visit(growth.UnvisitBody(at=now.isoformat(), utm_source="email", referrer="https://mail.google.com", path="/books/b1", steps=["view_item"], **k),  # noqa: E731
+                                         Req({}), {"role": "admin"})
+    r = await U(proven=1)
+    row = lambda c, **q: next(d["n"] for d in getattr(db, c).docs if all(d.get(k) == v for k, v in q.items()))  # noqa: E731
+    check(r["undone"] == 1 and row("visit_stats", day=today, channel="Email", v=3) == 0 and row("visit_stats", day=today, channel="Email", v=2) == 1
+          and row("step_stats", day=today, v=3) == 0 and row("step_stats", day=today, v=None) == 1, "from the new counts, not the old ones")
+
+    print("-- one day can't grow without end --")
+    growth.DIM_KEYS_PER_DAY = 3
+    for k in range(6):
+        await visit(path=f"/junk/{k}", proven=1)
+    await visit(path="/books/b1", proven=1)
+    land = {d["key"]: d["n"] for d in db.visit_dims.docs if d["dim"] == "landing" and d.get("v") == 3}
+    # Room for 3 that day: /books (the old rule's row), /books/b1, and one junk path.
+    check(land == {"/books/b1": 5, "/junk/0": 1, "(other)": 5}, f"made-up paths share one row past the limit; known pages still count ({land})")
+
+
 async def occasions():
     """Dec 2026: an automation can reach the same person again for a new
     occasion; a campaign still can't. The real unique index is (campaign_id,
@@ -315,6 +397,7 @@ async def occasions():
           "the old one-per-person rule is no longer re-created on start-up")
 
 asyncio.run(main())
+asyncio.run(people_only())
 asyncio.run(occasions())
 print()
 if failed:

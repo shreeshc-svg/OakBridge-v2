@@ -140,7 +140,7 @@ check(m.calibrate_threshold(65, {"sent": 100, "bounced": 0}, {"sent": 100, "boun
 check(m.calibrate_threshold(65, {"sent": 10, "bounced": 5}, {}) == 65, "too few sends -> unchanged")
 check(m.calibrate_threshold(85, {"sent": 100, "bounced": 50}, {}) == 85, "bounded")
 
-print("-- made-up detector, svix, lists, sunset --")
+print("-- made-up detector, svix, lists, quiet readers --")
 for bad in ["xxxxxxxxxxxxxxxxxxx", "zyzqwerty1234567", "onetwothree123", "asdfgh", "rahul1234", "bcdfghjklmn"]:
     check(m.looks_made_up(bad) is not None, f"made-up: {bad} ({m.looks_made_up(bad)})")
 for ok in ["renu.rawat", "khushi.mehra", "rohan.kapoor", "info", "a.sharma1990", "priya_2024", "shashi", "contact"]:
@@ -154,8 +154,10 @@ check(not m.svix_verify(*SV, "v1,rAvfW3dJ/X/qxhsaXPOyyCGmRKsaKWcsNccKXlIktD0=", 
 check(not m.svix_verify(SV[0], SV[1], SV[2], SV[3] + b" ", "v1,rAvfW3dJ/X/qxhsaXPOyyCGmRKsaKWcsNccKXlIktD0=", now=1731705121), "svix: changed body rejected")
 check(not m.svix_verify("whsec_other", SV[1], SV[2], SV[3], "v1,rAvfW3dJ/X/qxhsaXPOyyCGmRKsaKWcsNccKXlIktD0=", now=1731705121), "svix: wrong secret rejected")
 check(m.parse_domain_list("# c\nMailinator.com\n\nbad line\nx.io # note\n") == {"mailinator.com", "x.io"}, "domain list parsing")
-check(m.sunset_state(3) == "active" and m.sunset_state(6) == "inactive" and m.sunset_state(12) == "sunset"
-      and m.sunset_state(50, sunset_after=0) == "inactive", "sunset states, 0 = off")
+check(not hasattr(m, "sunset_state") and "inactive" not in m.BASE_DELTAS, "quiet readers: no rule marks or drops them (owner, 22 Dec 2026)")
+check(m.mark_auto("https://www.oakbridge.in/books?x=1#a") == "https://www.oakbridge.in/books?x=1&oak_auto=1#a"
+      and m.mark_auto("https://www.oakbridge.in/academy/register") == "https://www.oakbridge.in/academy/register?oak_auto=1"
+      and m.mark_auto("https://amazon.in/x") == "https://amazon.in/x", "a scanner's page is marked oak_auto=1, on our site only")
 
 print("-- auto-pause --")
 check(m.should_pause(40, 5, 0) is None, "no decision on too little data")

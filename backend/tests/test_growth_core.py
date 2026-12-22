@@ -64,6 +64,13 @@ check(g.landing_key("/books/abc/?x=1") == "/books/abc" and g.landing_key("") == 
 check(g.ip_in("10.1.2.3", ["10.1.2.0/24"]) and not g.ip_in("10.1.3.3", ["10.1.2.0/24"]) and not g.ip_in("junk", ["10.0.0.0/8"]), "office network match")
 check(g.clean_nets("1.2.3.4, 10.0.0.0/8 nonsense ;2001:db8::/32") == ["1.2.3.4/32", "10.0.0.0/8", "2001:db8::/32"], "office IPs cleaned")
 
+print("-- people, not machines: one rule per day --")
+rows = [("2026-12-20", 2), ("2026-12-20", None), ("2026-12-22", 2), ("2026-12-22", None), ("2026-12-22", 3), ("2026-12-23", 3)]
+got = [g.counts({"day": d, **({"v": v} if v else {})}, "2026-12-22") for d, v in rows]
+check(got == [True, True, False, False, True, True], f"old rows before the switch day, proven ones from it ({got})")
+check(g.counts({"day": "2026-12-20", "v": 2}, None) and g.counts({"day": "2026-12-20"}, None), "no switch yet -> everything as before")
+check([g.area_of(p) for p in ("/academy", "/Academy/register", "/academy-x", "/books/academy", "")] == ["academy", "academy", "site", "site", "site"], "machines: Academy or the rest")
+
 print("-- bots --")
 check(g.is_bot("Mozilla/5.0 ... HeadlessChrome/120") and g.is_bot("Googlebot/2.1") and g.is_bot(""), "crawlers, headless and empty UA are bots")
 check(not g.is_bot("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) AppleWebKit/605.1.15 Safari/604.1"), "a phone browser is not")

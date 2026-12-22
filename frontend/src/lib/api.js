@@ -494,11 +494,16 @@ export const logSearch = (q, results, category, correctedTo) =>
 export const adminSearchLogs = (days = 30) =>
     api.get(`/admin/search-logs?days=${days}`).then((r) => r.data);
 export const fetchBookPreview = (id) => api.get(`/books/${id}/preview`).then((r) => r.data);
-export const adminUploadBookPreview = (id, file) => {
+/** onProgress(percent) — optional; 100 means sent, the server is now rendering the pages. */
+export const adminUploadBookPreview = (id, file, onProgress) => {
     const fd = new FormData();
     fd.append("file", file);
-    return api.post(`/admin/books/${id}/preview`, fd).then((r) => r.data);
+    return api.post(`/admin/books/${id}/preview`, fd, onProgress
+        ? { onUploadProgress: (e) => e.total && onProgress(Math.round((e.loaded / e.total) * 100)) }
+        : undefined).then((r) => r.data);
 };
+/** {book_id: {pages, filename, uploaded_at}} for every book with "Look inside" pages. */
+export const adminFetchBookPreviews = () => api.get("/admin/books/previews").then((r) => r.data);
 export const adminRemoveBookPreview = (id) => api.delete(`/admin/books/${id}/preview`).then((r) => r.data);
 export const fetchCollection = (key) => api.get(`/collections/${key}`).then((r) => r.data);
 // Resolve a collection fetch to the list to render. Once an admin has saved the

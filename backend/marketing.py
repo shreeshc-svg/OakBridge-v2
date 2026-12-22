@@ -99,20 +99,17 @@ DEFAULT_SETTINGS = {
     "score_valid": 65,
     "score_invalid": 35,
     "auto_learn": True,
-    # Retire inactive addresses: counted in campaign emails since the last
-    # open / click. Abandoned inboxes become spam traps. 0 = rule off.
-    # Off since 21 Dec 2026 (owner's decision: keep emailing existing
-    # customers whether or not they open). Settings can switch it back on.
-    "inactive_after": 0,
-    "sunset_after": 0,
 }
 DISPOSABLE_URL = "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf"
 DISPOSABLE_ALLOW_URL = "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/allowlist.conf"
 RESEND_WEBHOOK_SECRET = (os.environ.get("RESEND_WEBHOOK_SECRET") or "").strip()
+# The words must match what the code does (close_permission_asks): it used to say
+# "if you don't, we'll stop emailing you in 30 days", which stopped being true for
+# subscribers on 22 Dec 2026. Never put a promise here the code doesn't keep.
 RECONFIRM_BLOCKS = [
     {"type": "heading", "text": "Do you still want to hear from us?"},
     {"type": "text", "text": "Hi {{first_name}}, we only email people who want our news — new books, events and offers. "
-                             "Click below to stay on the list. If you don't, we'll stop emailing you in 30 days."},
+                             "Click below if you'd like them. You can unsubscribe at any time."},
     {"type": "button", "label": "Yes, keep me subscribed", "url": "https://www.oakbridge.in/"},
 ]
 SES_CHECK_TTL_DAYS = 180  # a mailbox verdict is reused for 6 months, never paid for twice
@@ -815,11 +812,10 @@ async def verify_emails(raw: list, *, autofix: bool = True, ses: str = "cache", 
                                               "catch_all": 1, "catch_all_at": 1, "bad_provider": 1})}
     norms = [core.normalise_email(x["syntax"]["email"]) for x in rows]
     proven = await _proven([n for n in norms if n])
-    supp, idle = {}, {}
-    async for c in db.mk_contacts.find({"email_norm": {"$in": norms}}, {"_id": 0, "email_norm": 1, "suppressed": 1, "since_engaged": 1}):
+    supp = {}
+    async for c in db.mk_contacts.find({"email_norm": {"$in": norms}}, {"_id": 0, "email_norm": 1, "suppressed": 1}):
         if c.get("suppressed"):
             supp[c["email_norm"]] = c["suppressed"]
-        idle[c["email_norm"]] = int(c.get("since_engaged") or 0)
     if not ignore_erased:
         # Erased people are blocked from re-import — show it here, so "Check
         # the file" and the import agree (they used to look valid, then
@@ -893,9 +889,7 @@ async def verify_emails(raw: list, *, autofix: bool = True, ses: str = "cache", 
                "role": r["role"], "domain_bad": bool(di.get("bad")),
                "domain_good": dom not in core.WEBMAIL and int(di.get("delivered_n") or 0) >= 3 and not di.get("hard_bounced"),
                "name_match": core.name_matches(r["email"].split("@")[0], nm),
-               "made_up": bool(core.looks_made_up(r["email"].split("@")[0])),
-               "inactive": core.sunset_state(idle.get(r["email_norm"], 0), inactive_after=int(st.get("inactive_after") or 0),
-                                             sunset_after=0) != "active"}
+               "made_up": bool(core.looks_made_up(r["email"].split("@")[0]))}
         sc = core.score_address(sig, adjust=adjust, thresholds=th, role_ok=role_ok)
         status = sc["status"]
         if suggest and status == "valid":
@@ -1312,6 +1306,15 @@ def _abs_media(u: str) -> str:
     return media_url(u) or ""
 
 
+def email_brand(st: dict) -> dict:
+    """The look every marketing email shares (header logo, footer, colours).
+    One place: it used to be spelled out at each render, and the header was
+    plain text because nobody had pasted a logo address into Settings — the
+    site's own logo is now the default."""
+    return {"name": "Oakbridge Publishing", "logo": st.get("logo") or f"{SITE}/logo.jpg", "academy_logo": f"{SITE}/academy-logo.png",
+            "footer": st.get("footer"), "navy": "#002B5C", "red": "#CC0033"}
+
+
 def render_for(campaign: dict, contact: dict, send_id: str, st: dict, links: Optional[list] = None) -> tuple[str, str]:
     """`links`: this send's own link list (campaign links + the reader's
     picks) — click tracking redirects by index into exactly this list."""
@@ -1327,8 +1330,7 @@ def render_for(campaign: dict, contact: dict, send_id: str, st: dict, links: Opt
             return L["click"](tmpl.index(u))
         return L["click"](links.index(u)) if u in links else u
 
-    brand = {"name": "Oakbridge Publishing", "logo": st.get("logo"), "footer": st.get("footer"), "navy": "#002B5C", "red": "#CC0033"}
-    return core.render_email(campaign.get("blocks") or [], brand=brand, contact=contact, link_for=link_for,
+    return core.render_email(campaign.get("blocks") or [], brand=email_brand(st), contact=contact, link_for=link_for,
                              open_pixel=L["open"], unsubscribe_url=L["unsub_page"],
                              preheader=core.personalise(campaign.get("preheader") or "", contact))
 
@@ -1342,7 +1344,7 @@ async def send_confirmation(contact: dict) -> None:
     blocks = [{"type": "heading", "text": "Please confirm your subscription"},
               {"type": "text", "text": "You asked to hear about new books, events and offers from Oakbridge Publishing. Click below to confirm. If this wasn't you, ignore this email and nothing happens."},
               {"type": "button", "label": "Yes, subscribe me", "url": url}]
-    html_doc, text_doc = core.render_email(blocks, brand={"name": "Oakbridge Publishing", "logo": st.get("logo"), "footer": st.get("footer")},
+    html_doc, text_doc = core.render_email(blocks, brand=email_brand(st),
                                            contact=contact, link_for=lambda u: u)
     raw = build_mime(st=st, to=contact["email"], subject="Confirm your subscription to Oakbridge", html_doc=html_doc,
                      text_doc=text_doc, unsub_post="")
@@ -1384,6 +1386,15 @@ async def _rule_parts(rules: list) -> list:
             parts.append({"source": r.get("value")})
         elif r.get("type") == "status":
             parts.append({"email_status": r.get("value")})
+        elif r.get("type") == "book_round":
+            # Book emails by reader type (book_emails.py): one type, up to a
+            # wave. A rule that names no known type must match NOBODY — an
+            # ignored rule would mean "everyone".
+            import book_emails_core as bk
+            wave = int(r.get("wave") or 1)
+            parts.append({"book_type": r.get("kind") if r.get("kind") in bk.TYPES else "none"})
+            if wave < bk.LAST_WAVE:
+                parts.append({"book_wave": {"$lte": wave}})
         else:
             emails = await _rule_emails(r)
             if emails is not None:
@@ -1500,13 +1511,11 @@ async def _prepare_campaign(cid: str) -> None:
         st = await get_settings()
         flt = await audience_filter(c)
         proj = {"_id": 0, "id": 1, "email": 1, "phone": 1, "email_status": 1, "risk_kind": 1, "email_norm": 1, "name": 1,
-                "score": 1, "flags": 1, "since_engaged": 1}
+                "score": 1, "flags": 1}
         is_email = c["channel"] == "email"
         ses_on = is_email and bool(st.get("ses_validation")) and ses_validation_supported()
         pol = _policy(st, c)
         allowed = core.selected_statuses(c.get("audience"))
-        reconfirm = c.get("kind") == "reconfirm"
-        sunset_after = int(st.get("sunset_after") or 0)
         to_check = await db.mk_contacts.count_documents({"$and": [flt, {"email_status": {"$ne": "verified"}}]}) if is_email else 0
         checked, skipped = 0, {}
         # Pages of 500 (dbutil.batches): memory stays flat however big the
@@ -1530,12 +1539,6 @@ async def _prepare_campaign(cid: str) -> None:
                     act, prio, why = core.send_decision(x.get("email_status") or "unknown", x.get("risk_kind") or "", pol,
                                                         needs_ses=ses_on and x.get("email_status") != "verified",
                                                         has_ses=bool(x.get("_ses")), allowed=allowed)
-                    n_idle = int(x.get("since_engaged") or 0)
-                    if act != "skip" and not reconfirm and core.sunset_state(
-                            n_idle, inactive_after=0, sunset_after=sunset_after) == "sunset":
-                        # Retired: no opens / clicks in N campaign emails. A
-                        # re-confirm campaign is the one way back in.
-                        act, prio, why = "skip", 9, f"inactive — no opens or clicks in {n_idle} emails"
                 else:
                     act, prio, why = "send", 1, ""
                 doc = {"id": str(uuid.uuid4()), "campaign_id": cid, "contact_id": x["id"], "priority": prio, "queued_at": now,
@@ -1737,7 +1740,7 @@ async def _run_campaign(cid: str) -> None:
                                          attachments=files)
                         mid = await asyncio.to_thread(_send_raw, raw)
                         await db.mk_sends.update_one({"id": s["id"]}, {"$set": {"status": "sent", "message_id": mid, "sent_at": _iso()}})
-                        await db.mk_contacts.update_one({"id": contact["id"]}, {"$inc": {"stats.sent": 1, "since_engaged": 1}, "$set": {"last_sent_at": _iso()}})
+                        await db.mk_contacts.update_one({"id": contact["id"]}, {"$inc": {"stats.sent": 1}, "$set": {"last_sent_at": _iso()}})
                     except Exception as e:  # noqa: BLE001
                         await db.mk_sends.update_one({"id": s["id"]}, {"$set": {"status": "failed", "error": str(e)[:300]}})
                         if "Throttling" in str(e) or "MaxSendRate" in str(e):
@@ -1857,7 +1860,7 @@ async def track_open(send_id: str, sig: str):
             if not s.get("opened_at"):
                 upd["$set"] = {"opened_at": _iso()}
                 await db.mk_contacts.update_one({"id": s["contact_id"]}, {"$inc": {"stats.opened": 1},
-                                                                          "$set": {"proven": True, "since_engaged": 0, "last_engaged_at": _iso()}})
+                                                                          "$set": {"proven": True, "last_engaged_at": _iso()}})
                 await mark_contact_proven(s["contact_id"])
             await db.mk_sends.update_one({"id": send_id}, upd)
     return Response(content=GIF, media_type="image/gif", headers={"Cache-Control": "no-store, max-age=0"})
@@ -1886,13 +1889,13 @@ async def track_click(send_id: str, idx: int, sig: str, request: Request):
         # on to the page, but not a click, not an open, never a re-confirm "yes".
         await db.mk_sends.update_one({"id": send_id}, {"$inc": {"bot_clicks": 1}, "$push": {
             "clicks": {"$each": [{"i": idx, "at": _iso(), "bot": why[:60]}], "$slice": -50}}})
-        return RedirectResponse(core.add_utm(links[idx], (camp or {}).get("id", "")), status_code=302)
+        return RedirectResponse(core.mark_auto(core.add_utm(links[idx], (camp or {}).get("id", ""))), status_code=302)
     upd = {"$inc": {"click_count": 1}, "$push": {"clicks": {"$each": [{"i": idx, "at": _iso()}], "$slice": -50}}}
     sets = {}
     if not s.get("clicked_at"):
         sets["clicked_at"] = _iso()
         await db.mk_contacts.update_one({"id": s["contact_id"]}, {"$inc": {"stats.clicked": 1},
-                                                                  "$set": {"proven": True, "since_engaged": 0, "last_engaged_at": _iso()}})
+                                                                  "$set": {"proven": True, "last_engaged_at": _iso()}})
         await mark_contact_proven(s["contact_id"])
         if (camp or {}).get("kind") == "reconfirm":
             # A click (not an open — Apple Mail opens everything) on a
@@ -2099,38 +2102,38 @@ async def handle_ses_event(msg: dict) -> None:
             await db.mk_sends.update_one({"id": s["id"]}, {"$set": {"status": "failed", "error": kind}})
 
 
-async def lapse_reconfirm() -> dict:
-    """After a re-confirm campaign's window (default 30 days): everyone it
-    reached who did NOT click — and hasn't re-subscribed some other way since
-    — stops getting campaigns (consent 'lapsed'). The record stays; they can
-    opt in again any time."""
+async def close_permission_asks() -> dict:
+    """After a permission email's window (default 30 days): people imported as
+    "not known to us" who did not click have had their ONE ask. They never
+    opted in, so they are not mailed again (consent 'lapsed').
+
+    Subscribers are deliberately NOT touched (owner's decision, 22 Dec 2026):
+    not clicking — or not opening for months — never stops their emails; a busy
+    reader may well look later. Only their own "unsubscribe", a spam complaint,
+    a bounce or an erasure does. The older rules that dropped quiet readers
+    (30-day re-confirm lapse, "inactive after 6 / stop after 12 unopened") were
+    removed, and the 48 customers they had stopped were put back that day."""
     done = 0
     async for c in db.mk_campaigns.find({"kind": "reconfirm", "status": "sent", "lapsed_done": {"$ne": True}},
-                                        {"_id": 0, "id": 1, "finished_at": 1, "started_at": 1, "reconfirm_days": 1, "name": 1}):
+                                        {"_id": 0, "id": 1, "finished_at": 1, "reconfirm_days": 1, "name": 1}):
         due = (datetime.fromisoformat(c["finished_at"]) + timedelta(days=int(c.get("reconfirm_days") or 30))) if c.get("finished_at") else None
         if not due or due > _now():
             continue
         n = 0
         async for x in db.mk_sends.find({"campaign_id": c["id"], "status": "sent", "clicked_at": {"$exists": False}}, {"_id": 0, "contact_id": 1}):
             r = await db.mk_contacts.update_one(
-                {"id": x["contact_id"], "email_consent.status": "subscribed", "email_consent.at": {"$lt": c.get("started_at") or c["finished_at"]}},
-                {"$set": {"email_consent": _consent("lapsed", f"no reply to re-confirm “{c.get('name', '')}”")}})
-            n += r.modified_count
-            # Imported "not known to us" and did not click the permission
-            # email: that was the one ask — never mailed again.
-            r2 = await db.mk_contacts.update_one(
                 {"id": x["contact_id"], "permission_pending": True,
                  "email_consent.status": {"$nin": ["subscribed", "unsubscribed", "complained"]}},
                 {"$set": {"permission_pending": False, "permission_declined_at": _iso(),
                           "email_consent": _consent("lapsed", f"no reply to permission email “{c.get('name', '')}”")}})
-            n += r2.modified_count
+            n += r.modified_count
             # Whatever else happened (they unsubscribed instead), the one ask is used up.
             await db.mk_contacts.update_one({"id": x["contact_id"], "permission_pending": True},
                                             {"$set": {"permission_pending": False}})
         await db.mk_campaigns.update_one({"id": c["id"]}, {"$set": {"lapsed_done": True, "lapsed_count": n, "lapsed_at": _iso()}})
-        await audit_log(db, "MARKETING_RECONFIRM_LAPSED", email="system", role="system", meta={"campaign": c["id"], "lapsed": n})
+        await audit_log(db, "MARKETING_PERMISSION_CLOSED", email="system", role="system", meta={"campaign": c["id"], "no_reply": n})
         done += n
-    return {"lapsed": done}
+    return {"closed": done}
 
 
 async def learn_from_outcomes(force: bool = False) -> dict:
@@ -2260,8 +2263,6 @@ class SettingsBody(BaseModel):
     score_valid: Optional[int] = None
     score_invalid: Optional[int] = None
     auto_learn: Optional[bool] = None
-    inactive_after: Optional[int] = None
-    sunset_after: Optional[int] = None
 
 
 @admin_router.put("/settings")
@@ -2286,11 +2287,6 @@ async def adm_put_settings(body: SettingsBody, user: dict = Depends(require_supe
         raise HTTPException(status_code=400, detail="'Invalid below' score must be 10–60")
     if upd.get("score_invalid") and upd.get("score_valid") and upd["score_invalid"] >= upd["score_valid"] - 5:
         raise HTTPException(status_code=400, detail="'Invalid below' must be at least 5 under 'Valid from'")
-    for k in ("inactive_after", "sunset_after"):
-        if k in upd and not (0 <= upd[k] <= 100):
-            raise HTTPException(status_code=400, detail="Inactive / retire counts must be 0–100 (0 = off)")
-    if upd.get("inactive_after") and upd.get("sunset_after") and upd["sunset_after"] < upd["inactive_after"]:
-        raise HTTPException(status_code=400, detail="'Stop mailing after' must be at least 'Mark inactive after'")
     if "tail_max_bounce" in upd and not (0.005 <= upd["tail_max_bounce"] <= MAX_BOUNCE_CEILING):
         raise HTTPException(status_code=400, detail="'Send last' bounce limit must be between 0.5% and 4% (AWS reviews the account at 5%)")
     if "risk_policy" in upd:
@@ -3295,18 +3291,12 @@ async def _cleanup_candidates(kinds: set, campaign_id: Optional[str]) -> list:
     return out
 
 
-class UndoLapseBody(BaseModel):
+class DryRunBody(BaseModel):
     dry_run: bool = True
 
 
-# lapse_reconfirm() writes this when a SUBSCRIBED contact didn't click a
-# re-confirm email. "no reply to permission email" is different: that person
-# never opted in, so undoing it would invent consent — never touched here.
-LAPSE_RECONFIRM_SOURCE = "no reply to re-confirm"
-
-
 @admin_router.post("/clicks/clean-scanners")
-async def adm_clean_scanner_clicks(body: UndoLapseBody, user: dict = Depends(require_superadmin)):
+async def adm_clean_scanner_clicks(body: DryRunBody, user: dict = Depends(require_superadmin)):
     """Past campaign clicks made by mail-security scanners (within
     core.SCANNER_SECS of sending) stop counting: the send keeps its first click
     by a person if it has one, otherwise loses the click — and the "open" that
@@ -3356,26 +3346,6 @@ async def adm_clean_scanner_clicks(body: UndoLapseBody, user: dict = Depends(req
         await audit_log(db, "MARKETING_SCANNER_CLICKS_CLEANED", email=user.get("email", ""), role=user.get("role", ""),
                         meta={"sends": fixed, "campaigns": len(per_campaign)})
     return {"dry_run": body.dry_run, "sends": fixed, "campaigns": len(per_campaign)}
-
-
-@admin_router.post("/contacts/undo-lapse")
-async def adm_undo_lapse(body: UndoLapseBody, user: dict = Depends(require_superadmin)):
-    """Owner's decision (21 Dec 2026): not clicking "Do you still want to hear
-    from us?" should not stop emails. Puts contacts who were subscribed and
-    lapsed ONLY for not clicking back to subscribed. Unsubscribed, complained,
-    bounced and erased people are untouched (their status isn't 'lapsed', or
-    suppression still blocks them). dry_run=True only counts."""
-    flt = {"email_consent.status": "lapsed",
-           "email_consent.source": {"$regex": "^" + re.escape(LAPSE_RECONFIRM_SOURCE)}}
-    n = await db.mk_contacts.count_documents(flt)
-    never = await db.mk_contacts.count_documents({"email_consent.status": "lapsed"}) - n
-    if body.dry_run:
-        return {"would_restore": n, "left_never_opted_in": never}
-    src = f"lapse undone by {user.get('email', '')} — was subscribed; only didn't click a re-confirm email"[:120]
-    r = await db.mk_contacts.update_many(flt, {"$set": {"email_consent": _consent("subscribed", src, user.get("email", ""))}})
-    await audit_log(db, "MARKETING_LAPSE_UNDONE", email=user.get("email", ""), role=user.get("role", ""),
-                    meta={"restored": r.modified_count, "left_never_opted_in": never})
-    return {"restored": r.modified_count, "left_never_opted_in": never}
 
 
 @admin_router.post("/contacts/cleanup")
@@ -3945,27 +3915,41 @@ class CampaignBody(BaseModel):
     reconfirm_days: Optional[int] = None
 
 
+_BLOCK_KEYS = ("type", "text", "label", "url", "src", "alt", "title", "author", "cover", "price", "book_id", "count",
+               # hero (one main book) and event (a workshop) — marketing_core.TONES
+               "kicker", "mrp", "note", "tone", "body", "when", "where")
+
+
+def _web_only(c: dict) -> dict:
+    for k in ("url", "src", "cover"):
+        # A button / image link may also be a personal link from the
+        # list's sheet ("{{offer_link}}", or https://…/{{pass_no}});
+        # core.resolve_url fills it per person and drops anything that
+        # doesn't come out as a web link.
+        ok = re.match(r"^https?://", str(c.get(k) or ""), re.I) or (k == "url" and re.match(r"^\{\{\s*[a-z_][a-z0-9_]*\s*\}\}$", str(c.get(k) or ""), re.I))
+        if c.get(k) and not ok:
+            c.pop(k)   # only web links / images
+    return c
+
+
 def _clean_blocks(blocks: list) -> list:
-    ok_types = {"heading", "text", "image", "button", "book", "divider", "spacer", "for_you"}
+    ok_types = {"heading", "text", "image", "button", "book", "divider", "spacer", "for_you", "hero", "duo", "event"}
+    pick = lambda b: _web_only({k: (v[:5000] if isinstance(v, str) else v) for k, v in b.items()  # noqa: E731
+                                if k in _BLOCK_KEYS and isinstance(v, (str, int, float))})
     out = []
     for b in (blocks or [])[:60]:
         if not isinstance(b, dict) or b.get("type") not in ok_types:
             continue
-        c = {k: (str(v)[:5000] if isinstance(v, str) else v) for k, v in b.items()
-             if k in ("type", "text", "label", "url", "src", "alt", "title", "author", "cover", "price", "book_id", "count")}
-        if c.get("type") == "for_you":
+        c = pick(b)
+        if c["type"] == "for_you":
             try:
                 c["count"] = max(1, min(int(c.get("count") or 3), 6))
             except (TypeError, ValueError):
                 c["count"] = 3
-        for k in ("url", "src", "cover"):
-            # A button / image link may also be a personal link from the
-            # list's sheet ("{{offer_link}}", or https://…/{{pass_no}});
-            # core.resolve_url fills it per person and drops anything that
-            # doesn't come out as a web link.
-            ok = re.match(r"^https?://", str(c.get(k) or ""), re.I) or (k == "url" and re.match(r"^\{\{\s*[a-z_][a-z0-9_]*\s*\}\}$", str(c.get(k) or ""), re.I))
-            if c.get(k) and not ok:
-                c.pop(k)   # only web links / images
+        if c["type"] == "duo":
+            c["books"] = [{k: v for k, v in pick(x).items() if k != "type"} for x in (b.get("books") or [])[:2] if isinstance(x, dict)]
+        if c["type"] == "hero" and c.get("tone") not in core.TONES:
+            c["tone"] = "law"
         out.append(c)
     return out
 
@@ -4164,7 +4148,7 @@ async def adm_test_campaign(cid: str, body: TestBody, user: dict = Depends(requi
         # real link and pass number (sent only to the admin's own test address).
         contact = {**(await _sample_contact(c)), "name": user.get("name") or "Test", "email": body.to}
         await attach_picks(contact, c)   # the test address's own picks (or the newest, if it has no history)
-        html_doc, text_doc = core.render_email(c.get("blocks") or [], brand={"name": "Oakbridge Publishing", "logo": st.get("logo"), "footer": st.get("footer")},
+        html_doc, text_doc = core.render_email(c.get("blocks") or [], brand=email_brand(st),
                                                contact=contact, link_for=lambda u: core.add_utm(u, cid), unsubscribe_url=f"{SITE}/unsubscribe",
                                                preheader=c.get("preheader") or "")
         files = None
@@ -4202,7 +4186,7 @@ async def adm_preview(cid: str):
     st = await get_settings()
     pc = await _sample_contact(c)
     await attach_picks(pc, c)  # sample: the newest releases (the sample reader has no history)
-    html_doc, _ = core.render_email(c.get("blocks") or [], brand={"name": "Oakbridge Publishing", "logo": st.get("logo"), "footer": st.get("footer")},
+    html_doc, _ = core.render_email(c.get("blocks") or [], brand=email_brand(st),
                                     contact=pc, link_for=lambda u: u, unsubscribe_url="#",
                                     preheader=core.personalise(c.get("preheader") or "", pc))
     return {"html": html_doc, "subject": core.personalise(c.get("subject") or "", pc),
@@ -4349,7 +4333,8 @@ def _starter_fields() -> dict:
 
 async def _template(tid: str) -> dict:
     if tid.startswith("starter:"):
-        t = next((x for x in _starters() if x["id"] == tid), None)
+        import book_emails   # designs filled with today's books / workshop
+        t = next((x for x in _starters() if x["id"] == tid), None) or next((x for x in await book_emails.designs() if x["id"] == tid), None)
     else:
         t = await db.mk_templates.find_one({"id": tid}, {"_id": 0})
     if not t:
@@ -4362,7 +4347,8 @@ async def adm_templates():
     """Saved templates first, then the built-in starters; plus the merge
     variables the renderer fills (one list — marketing_core.VARIABLES)."""
     saved = await db.mk_templates.find({}, {"_id": 0}).sort("updated_at", -1).to_list(500)
-    return {"templates": saved + _starters(), "variables": core.VARIABLES}
+    import book_emails
+    return {"templates": saved + await book_emails.designs() + _starters(), "variables": core.VARIABLES}
 
 
 @admin_router.get("/campaigns/{cid}/fields")
@@ -4514,7 +4500,7 @@ async def adm_template_preview(body: TemplatePreviewBody):
     blocks = _clean_blocks(body.blocks or [])
     # A template isn't tied to a list yet, so any list's sheet columns count.
     pc = await _sample_contact(all_lists=True)
-    html_doc, _ = core.render_email(blocks, brand={"name": "Oakbridge Publishing", "logo": st.get("logo"), "footer": st.get("footer")},
+    html_doc, _ = core.render_email(blocks, brand=email_brand(st),
                                     contact=pc, link_for=lambda u: u, unsubscribe_url="#",
                                     preheader=core.personalise(body.preheader or "", pc))
     return {"html": html_doc, "subject": core.personalise(body.subject or "", pc),
@@ -4937,6 +4923,7 @@ async def periodic() -> dict:
     dispatch("mk_learn", dedupe=hour)         # likewise daily
     dispatch("mk_disposable", dedupe=hour)    # weekly
     dispatch("mk_lapse", dedupe=hour)
+    dispatch("mk_book_emails", dedupe="be" + _now().strftime("%Y%m%d"))   # next fortnight's book-email DRAFTS (book_emails.py) — never sends
     dispatch("mk_auto", dedupe=hour)          # abandoned-checkout + review emails (growth.py), when switched on
     dispatch("cart_reminders", dedupe=hour)   # cart reminders: customers only, max 3, 1–2 days apart (cart_reminders.py)
     dispatch("stock_alerts", dedupe=ten_min)  # low / out-of-stock email to the chosen employees (stock_alerts.py)
@@ -5010,7 +4997,13 @@ async def _job_disposable(p: dict) -> None:
 
 @_jobs.handler("mk_lapse")
 async def _job_lapse(p: dict) -> None:
-    await lapse_reconfirm()
+    await close_permission_asks()
+
+
+@_jobs.handler("mk_book_emails")
+async def _job_book_emails(p: dict) -> None:
+    import book_emails
+    await book_emails.run_due()
 
 
 @_jobs.handler("mk_newsletter")
