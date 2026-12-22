@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import { useCart } from "../context/CartContext";
 
 /**
- * The Christmas look (Dec 2026): snow, a Santa hat and snow on the logo, fairy
+ * The Christmas look (Dec 2026): snow, a snowman and snow on the logo, fairy
  * lights under the header, snow on the footer and on book covers.
  *
  * WHAT SWITCHES IT ON: the running promotion's "Site look" (Admin → Coupons &
@@ -93,8 +93,17 @@ export function FooterGreeting() {
     );
 }
 
-/** Wraps the logo: snow settled along its top edge, a Santa hat on the corner. */
-export function FestiveLogo({ children, hat = "w-9 -top-3 -right-4" }) {
+/**
+ * Wraps the logo: snow settled along its top edge, and a snowman in a cap
+ * standing at its corner. (A red Santa hat came first; on our red logo nobody
+ * could see it — owner, 22 Dec 2026. Hence the green cap and gold scarf, and an
+ * outline, because half of him stands on red and half on the white header.)
+ *
+ * Sized in % of the logo, so he fits every logo on every screen without a
+ * breakpoint: he reaches 56% down, just above the word "OakBridge", and sticks
+ * out by 17% — less than the gap before the menu.
+ */
+export function FestiveLogo({ children }) {
     const on = useChristmas();
     return (
         <span className="relative inline-block">
@@ -104,11 +113,23 @@ export function FestiveLogo({ children, hat = "w-9 -top-3 -right-4" }) {
                     <svg aria-hidden="true" viewBox="0 0 120 14" preserveAspectRatio="none" className="absolute inset-x-0 -top-[2px] w-full h-[13%] pointer-events-none" data-testid="logo-snow">
                         <path d="M0 0H120V7C116 13 110 12 107 7 104 11 97 12 94 6 90 10 85 9 82 5 77 14 67 14 63 6 58 11 52 10 49 6 45 13 36 13 32 6 28 10 23 9 20 5 15 13 5 14 0 7Z" fill="#fff" stroke="#D6E6F5" strokeWidth=".8" />
                     </svg>
-                    <svg aria-hidden="true" viewBox="0 0 64 52" className={`absolute h-auto rotate-[14deg] pointer-events-none drop-shadow ${hat}`} data-testid="santa-hat">
-                        <path d="M8 38C10 18 24 5 38 7 50 9 57 18 58 30L50 31C49 26 46 23 43 22 47 28 48 34 48 39Z" fill="#E11D2E" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
-                        <path d="M43 22C39 17 34 15 30 15" fill="none" stroke="#A80F1D" strokeWidth="2" strokeLinecap="round" />
-                        <rect x="3" y="36" width="50" height="12" rx="6" fill="#fff" stroke="#CFE0F0" />
-                        <circle cx="55" cy="34" r="6.5" fill="#fff" stroke="#CFE0F0" />
+                    <svg aria-hidden="true" viewBox="0 0 64 90" className="absolute w-[38%] h-auto -right-[17%] -top-[12%] pointer-events-none" data-testid="logo-snowman">
+                        <g stroke="#6B4423" strokeWidth="2.6" strokeLinecap="round" fill="none">
+                            <path d="M14 62 3 52M6.5 55 3 59" />
+                            <path d="M50 62 61 52M57.5 55 61 59" />
+                        </g>
+                        <circle cx="32" cy="68" r="20" fill="#F4F9FF" stroke="#7C9DBF" strokeWidth="2" />
+                        <circle cx="32" cy="37" r="15.5" fill="#F4F9FF" stroke="#7C9DBF" strokeWidth="2" />
+                        <circle cx="32" cy="66" r="2.3" fill="#1F2937" />
+                        <circle cx="32" cy="75" r="2.3" fill="#1F2937" />
+                        <path d="M37 52 46 67 39 70 32 54Z" fill="#E0A21B" />
+                        <rect x="16" y="47.5" width="32" height="8" rx="4" fill="#F5B82E" stroke="#B97F0C" />
+                        <circle cx="26" cy="36" r="2.4" fill="#1F2937" />
+                        <circle cx="38" cy="36" r="2.4" fill="#1F2937" />
+                        <path d="M31 39 44 42 31 44Z" fill="#F97316" />
+                        <path d="M17 26C18 9 32 2 44 7 51 10 56 16 58 23L50 25C49 20 47 18 45 17 47 20 47 23 47 26Z" fill="#157A43" stroke="#0E5A31" strokeWidth="1.5" strokeLinejoin="round" />
+                        <rect x="13.5" y="23" width="37" height="8" rx="4" fill="#fff" stroke="#7C9DBF" strokeWidth="1.5" />
+                        <circle cx="55" cy="26" r="5" fill="#fff" stroke="#7C9DBF" strokeWidth="1.5" />
                     </svg>
                 </>
             )}

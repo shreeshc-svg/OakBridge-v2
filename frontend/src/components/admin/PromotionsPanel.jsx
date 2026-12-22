@@ -134,7 +134,7 @@ function PromoForm({ initial, onClose, onSaved }) {
                     <label className="flex items-center gap-2">Site look while it runs
                         <select className="border border-[#E5E7EB] px-2 py-1" value={f.theme || ""} onChange={(e) => set({ theme: e.target.value })} data-testid="promo-theme">
                             <option value="">Normal</option>
-                            <option value="christmas">Christmas: snow, lights, Santa hat on the logo</option>
+                            <option value="christmas">Christmas: snow, lights, snowman on the logo</option>
                         </select>
                     </label>
                 </div>

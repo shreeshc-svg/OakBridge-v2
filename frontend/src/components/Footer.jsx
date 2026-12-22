@@ -159,7 +159,7 @@ export default function Footer() {
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-10 border-b border-white/10 pb-16">
                     <div className="md:col-span-4">
                         <div className="mb-6">
-                            <FestiveLogo hat="w-14 -top-5 -right-6">
+                            <FestiveLogo>
                                 <img
                                     src="/logo.jpg"
                                     alt="Oakbridge Publishing"

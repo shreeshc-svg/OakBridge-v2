@@ -241,7 +241,7 @@ export default function Header() {
 
                     <div className="flex items-center gap-2 flex-shrink-0">
                         {/* Narrower search on laptops so the row fits (see Ask AI below). */}
-                        <SearchBox className="hidden md:block w-36 lg:w-28 xl:w-44 2xl:w-52" />
+                        <SearchBox className="hidden md:block w-36 lg:w-28 xl:w-40 2xl:w-52" />
                         {/* Ask AI (Dec 2026): opens Asterisk, our in-house AI agent.
                             Just the ✨ round button below 1536px, the "Ask AI" pill from 2xl.
                             It had the pill from 1280px, and on laptops (≈1024–1365px) the row
