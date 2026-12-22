@@ -72,6 +72,10 @@ check("created_by" not in pv and pv["label"] == "Diwali Sale" and pv["offer"], "
 
 check(pv["theme"] == "" and pc.public_view(pc.clean({**DIWALI, "theme": "christmas"})[0])["theme"] == "christmas" and pc.clean({**DIWALI, "theme": "<x>"})[0]["theme"] == "", "the site look travels with the offer; unknown looks are dropped")
 
+st = pc.clean({**DIWALI, "strip_bg": "#A80F1D", "strip_text": "red;background:url(x)", "strip_accent": "#fff", "strip_size": "huge"})[0]
+check(st["strip_bg"] == "#A80F1D" and st["strip_text"] == st["strip_accent"] == st["strip_size"] == "", "strip colours: only #rrggbb and known sizes are kept")
+check(pc.public_view(st)["strip_bg"] == "#A80F1D" and pc.public_view(d)["strip_size"] == "", "the strip's look reaches the storefront; older offers keep the default")
+
 print("-- wiring --")
 ROOT = os.path.dirname(os.path.dirname(HERE))
 srv = open(os.path.join(ROOT, "backend", "server.py"), encoding="utf-8").read()

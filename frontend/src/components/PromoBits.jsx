@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { X, Truck } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { formatINR } from "../lib/api";
-import { promoDiscount } from "../lib/promotion";
+import { promoDiscount, stripLook } from "../lib/promotion";
 
 // Christmas (components/Festive.jsx): evergreen, gold and berry instead of navy and amber.
 const xmas = (promo) => promo?.theme === "christmas";
@@ -67,10 +67,12 @@ export function PromoStrip() {
         try { setClosed(sessionStorage.getItem(DISMISS) === promo?.id); } catch { setClosed(false); }
     }, [promo?.id]);
     if (!promo || !promo.banner || closed) return null;
+    const look = stripLook(promo);
     return (
         <div data-testid="promo-strip" role="region" aria-label={promo.label}
-            className={`promo-strip relative ${xmas(promo) ? "bg-[#14532D]" : "bg-[#002B5C]"} text-white text-[12px] md:text-[13px] px-10 py-2 text-center leading-snug`}>
-            <span className={`font-semibold ${xmas(promo) ? "text-[#F5C451]" : "text-[#F59E0B]"}`}>{promo.label}</span>
+            style={{ backgroundColor: look.bg, color: look.text }}
+            className={`promo-strip relative ${look.size} px-10 py-2 text-center leading-snug`}>
+            <span className="font-semibold" style={{ color: look.accent }}>{promo.label}</span>
             <span className="mx-1.5 opacity-60">·</span>
             <span>{promo.message ? <><span className="hidden md:inline">{promo.message} — </span>{promo.offer}</> : promo.offer}</span>
             <span className="hidden sm:inline opacity-70"> · ends {endsOn(promo.ends_at)}</span>

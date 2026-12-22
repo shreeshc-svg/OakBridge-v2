@@ -4,6 +4,7 @@ import { Plus, Pencil, Trash2, X, PartyPopper } from "lucide-react";
 import { adminPromotions, adminSavePromotion, adminDeletePromotion, formatApiError } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { canDelete } from "../../lib/rbac";
+import { stripLook, contrast } from "../../lib/promotion";
 
 /**
  * Admin → Coupons & Promotions → Festive promotions (Oct 2026).
@@ -14,7 +15,7 @@ import { canDelete } from "../../lib/rbac";
  * coupon gets whichever saves more, never both; gift hampers and pre-orders
  * don't earn it. Rules: backend/promotions_core.py.
  */
-const BLANK = { label: "", message: "", kind: "percent", value: 10, max_discount: 0, min_order: 0, starts_at: "", ends_at: "", active: true, banner: true, theme: "" };
+const BLANK = { label: "", message: "", kind: "percent", value: 10, max_discount: 0, min_order: 0, starts_at: "", ends_at: "", active: true, banner: true, theme: "", strip_bg: "", strip_text: "", strip_accent: "", strip_size: "" };
 const STATUS = {
     live: ["Live now", "bg-[#DCFCE7] text-[#15803D]"],
     scheduled: ["Scheduled", "bg-[#E0F2FE] text-[#075985]"],
@@ -30,6 +31,38 @@ function preview(f) {
     if (f.kind === "percent" && Number(f.max_discount) > 0) s += `, up to ₹${Number(f.max_discount).toLocaleString("en-IN")}`;
     if (Number(f.min_order) > 0) s += ` on orders over ₹${Number(f.min_order).toLocaleString("en-IN")}`;
     return s;
+}
+
+/** The strip's colours and text size, with a warning when it would be hard to read. */
+function StripStyle({ f, set }) {
+    const look = stripLook(f);
+    const faint = [["text", look.text], ["offer name", look.accent]].filter(([, c]) => contrast(look.bg, c) < 4.5).map(([n]) => n);
+    const own = f.strip_bg || f.strip_text || f.strip_accent || f.strip_size;
+    const color = (k, label, now) => (
+        <label className="flex items-center gap-2">
+            <input type="color" className="h-8 w-10 border border-[#E5E7EB] bg-white p-0.5" value={now.toLowerCase()} onChange={(e) => set({ [k]: e.target.value })} data-testid={`promo-${k}`} />
+            {label}
+        </label>
+    );
+    return (
+        <fieldset className="border border-[#E5E7EB] p-3 text-sm space-y-2" data-testid="promo-strip-style">
+            <legend className="px-1 text-xs text-[#6B7280]">Banner strip: colours and text size</legend>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                {color("strip_bg", "Strip", look.bg)}
+                {color("strip_text", "Text", look.text)}
+                {color("strip_accent", "Offer name", look.accent)}
+                <label className="flex items-center gap-2">Text size
+                    <select className="border border-[#E5E7EB] px-2 py-1" value={f.strip_size || ""} onChange={(e) => set({ strip_size: e.target.value })} data-testid="promo-strip-size">
+                        <option value="">Small (normal)</option>
+                        <option value="medium">Medium</option>
+                        <option value="large">Large</option>
+                    </select>
+                </label>
+                {own && <button type="button" className="text-xs underline" onClick={() => set({ strip_bg: "", strip_text: "", strip_accent: "", strip_size: "" })}>Back to the standard look</button>}
+            </div>
+            {faint.length > 0 && <p className="text-xs text-[#CC0033]" role="alert">The {faint.join(" and ")} will be hard to read on this strip colour. Pick a lighter or darker shade.</p>}
+        </fieldset>
+    );
 }
 
 function PromoForm({ initial, onClose, onSaved }) {
@@ -50,6 +83,7 @@ function PromoForm({ initial, onClose, onSaved }) {
             setBusy(false);
         }
     };
+    const look = stripLook(f);
     const inp = "w-full border border-[#E5E7EB] px-3 py-2 text-sm outline-none focus:border-[#002B5C]";
     return (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center p-4 overflow-y-auto" data-testid="promo-form">
@@ -104,10 +138,11 @@ function PromoForm({ initial, onClose, onSaved }) {
                         </select>
                     </label>
                 </div>
+                {f.banner && <StripStyle f={f} set={set} />}
                 <div className="border border-[#E5E7EB] bg-[#F9FAFB] p-3 text-sm space-y-2">
                     <div className="text-xs text-[#6B7280]">What customers will see</div>
-                    <div className={`${f.theme === "christmas" ? "bg-[#14532D]" : "bg-[#002B5C]"} text-white text-[13px] text-center px-3 py-2`}>
-                        <span className="font-semibold text-[#F59E0B]">{f.label || "Occasion"}</span> · {f.message ? `${f.message} — ` : ""}{preview(f)}
+                    <div style={{ backgroundColor: look.bg, color: look.text }} className={`${look.size} text-center px-3 py-2`}>
+                        <span className="font-semibold" style={{ color: look.accent }}>{f.label || "Occasion"}</span> · {f.message ? `${f.message} — ` : ""}{preview(f)}
                     </div>
                     <div className="inline-flex gap-2 border border-[#F59E0B] bg-[#FFF8EB] px-3 py-1.5 text-[#002B5C]">
                         <b className="text-[#B45309]">{f.label || "Occasion"}</b> {preview(f)} — taken off at checkout

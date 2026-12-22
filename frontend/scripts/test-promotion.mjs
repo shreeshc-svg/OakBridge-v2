@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
-const { promoDiscount, eligibleSubtotal } = await import(pathToFileURL(join(SRC, "lib", "promotion.js")).href);
+const { promoDiscount, eligibleSubtotal, stripLook, contrast } = await import(pathToFileURL(join(SRC, "lib", "promotion.js")).href);
 let failed = 0;
 const check = (c, l) => { console.log((c ? "ok   " : "FAIL ") + l); if (!c) failed += 1; };
 
@@ -34,6 +34,12 @@ const co = readFileSync(join(SRC, "pages", "Checkout.jsx"), "utf8");
 check(co.includes("<PromoCartLine coupon={coupon} onRemoveCoupon={clearCoupon} />"), "checkout shows the occasion's line");
 check(readFileSync(join(SRC, "pages", "BookDetail.jsx"), "utf8").includes("<PromoBadge book={book} price={activePrice} />"), "book page badge");
 check(readFileSync(join(SRC, "lib", "adminNav.js"), "utf8").includes('label: "Coupons & Promotions"'), "admin menu renamed");
+
+console.log("-- the strip's colours and size --");
+check(stripLook({ theme: "christmas" }).bg === "#14532D" && stripLook({}).bg === "#002B5C" && stripLook({}).size.includes("text-[12px]"), "nothing set: the standard look, as before");
+const own = stripLook({ theme: "christmas", strip_bg: "#a80f1d", strip_text: "#ffffff", strip_accent: "#ffe08a", strip_size: "large" });
+check(own.bg === "#a80f1d" && own.accent === "#ffe08a" && own.size.includes("text-[16px]"), "the team's own colours and size win");
+check(Math.round(contrast("#000000", "#ffffff")) === 21 && contrast("#14532D", "#FFFFFF") > 4.5 && contrast("#ffff00", "#ffffff") < 4.5, "hard-to-read pairs are caught");
 
 console.log("-- the Christmas look --");
 const fx = strip(readFileSync(join(SRC, "components", "Festive.jsx"), "utf8"));

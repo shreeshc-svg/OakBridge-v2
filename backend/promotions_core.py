@@ -35,6 +35,11 @@ MAX_FLAT = 100000
 # How the site dresses up while the offer runs (frontend components/Festive.jsx).
 # It lives on the promotion so one switch and one pair of dates end both.
 THEMES = ("", "christmas")
+# The strip above the header: the team's own colours and text size. Empty = the
+# look's own colours. Only #rrggbb is kept: these go into a style attribute.
+STRIP_COLORS = ("strip_bg", "strip_text", "strip_accent")
+STRIP_SIZES = ("", "medium", "large")
+_HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 def _txt(v, n: int) -> str:
@@ -84,6 +89,8 @@ def clean(p: dict) -> tuple[dict, list]:
         "starts_at": _txt(p.get("starts_at"), 32), "ends_at": _txt(p.get("ends_at"), 32),
         "active": bool(p.get("active", True)), "banner": bool(p.get("banner", True)),
         "theme": p.get("theme") if p.get("theme") in THEMES else "",
+        **{k: str(p.get(k) or "") if _HEX.fullmatch(str(p.get(k) or "")) else "" for k in STRIP_COLORS},
+        "strip_size": p.get("strip_size") if p.get("strip_size") in STRIP_SIZES else "",
     }
     if not doc["label"]:
         errs.append("Give the occasion a name, e.g. “Diwali Sale”.")
@@ -186,4 +193,5 @@ def public_view(p: dict) -> dict:
             "value": p["value"], "max_discount": p.get("max_discount") or 0, "min_order": p.get("min_order") or 0,
             "ends_at": (window(p)[1] or datetime.now(timezone.utc)).isoformat(), "banner": bool(p.get("banner")),
             "theme": p.get("theme") or "",
+            **{k: p.get(k) or "" for k in (*STRIP_COLORS, "strip_size")},
             "offer": offer_text(p)}
