@@ -84,12 +84,15 @@ def reader_type(list_types: list, bought: dict) -> str:
 
 # ----------------------------------------------------------------- waves ---
 def wave_order(c: dict) -> tuple:
-    """Safest first: people who opened or clicked before (or bought), then
+    """Safest first: people who bought or clicked before, then
     addresses our mail already reached, then addresses never mailed — a freshly
     imported list is where bounces come from (2.8% on the DPDP company lists
-    against 0.1% on the 15 December book email), so it joins last."""
+    against 0.1% on the 15 December book email), so it joins last.
+
+    Opens don't count: company mail scanners load every picture, so the first
+    round (22 Dec 2026) went to 710 business addresses and only 92 law ones."""
     st = c.get("stats") or {}
-    engaged = bool(st.get("clicked") or st.get("opened") or c.get("customer"))
+    engaged = bool(st.get("clicked") or c.get("customer"))
     reached = bool(st.get("sent"))
     return (0 if engaged else 1 if reached else 2, c.get("created_at") or "", c.get("id") or "")
 
@@ -106,7 +109,7 @@ def next_wave(last: Optional[dict]) -> tuple:
     """(wave, why) for the next round. `last` = {"wave", "sent", "bounced"} of
     the previous round, None for the first."""
     if not last:
-        return 1, "First round: about 1,000 people who opened, clicked or bought before."
+        return 1, "First round: about 1,000 people, those who bought or clicked before first."
     w, sent, bounced = int(last.get("wave") or 1), int(last.get("sent") or 0), int(last.get("bounced") or 0)
     if not sent:
         return w, "The last round wasn't sent, so the size stays the same."
@@ -280,3 +283,32 @@ def workshop_email(ws: Optional[dict], *, site: str) -> Optional[dict]:
     blocks.append({"type": "text", "text": (f"Coming as a team? Every seat is {group} from 2 people. " if group else "") + "Questions? Call 88003 37299 or reply to this email."})
     return {"name": f"Academy workshop — {ws.get('title')}", "subject": "Is your company ready for the DPDP Act?" if dpdp else f"You're invited: {ws.get('title')}",
             "preheader": " · ".join(x for x in (long_day(ws.get("date") or ""), ws.get("venue") or "", f"{rupees(price)} {tier.get('name') or ''}".strip()) if x), "blocks": blocks}
+
+
+# --------------------------------------------------------- festive offer ---
+def festive_email(promo: Optional[dict], *, site: str) -> Optional[dict]:
+    """The email for a store-wide offer (promotions_core.public_view), so the
+    amount, conditions and last day are always what checkout really does. Below
+    the offer: three books picked for each reader ("for_you")."""
+    if not promo or not promo.get("offer"):
+        return None
+    xmas = promo.get("theme") == "christmas"
+    pct = f"{promo['value']:g}% off" if promo.get("kind") == "percent" else f"{rupees(promo['value'])} off"
+    last = ""
+    try:
+        d = datetime.fromisoformat(promo["ends_at"]).date()   # public_view gives it in India time
+        last = f"{d.day} {d:%B}"
+    except (KeyError, TypeError, ValueError):
+        pass
+    offer, url = promo["offer"], f"{site}/books"
+    blocks = [
+        {"type": "hero", "tone": "christmas" if xmas else "readers", "kicker": "MERRY CHRISTMAS FROM OAKBRIDGE" if xmas else promo["label"].upper(),
+         "text": f"{offer}", "note": "No code needed" + (f" · till {last}" if last else ""), "label": "Choose your books", "url": url},
+        {"type": "text", "text": "Hi {{first_name|there}}, " + ("wishing you a happy Christmas and a new year full of good reading. " if xmas else "")
+            + f"Our gift to you: {offer}, in addition to the savings already marked on the site. It comes off by itself at checkout."},
+        {"type": "for_you", "text": "Picked for you", "count": 3},
+        {"type": "button", "label": "See all books", "url": url},
+        {"type": "text", "text": "Gift hampers and pre-orders are not part of the offer. If you also have a coupon, you get whichever saves you more."},
+    ]
+    return {"name": f"{promo['label']} — {pct}", "subject": f"{{{{first_name|Reader}}}}, a Christmas gift: {pct} your books" if xmas else f"{promo['label']}: {offer}",
+            "preheader": " · ".join(x for x in ("No code needed", f"till {last}" if last else "", "it comes off at checkout") if x), "blocks": blocks}

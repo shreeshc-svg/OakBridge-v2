@@ -153,6 +153,20 @@ await load("/books?utm_source=email");
 pass(3000); go("/books/b1"); pass(2100);
 check(visits().length === 1 && visits()[0].path === "/books" && visits()[0].utm_source === "email", "moving between pages keeps the time; the visit is still the ARRIVAL page's");
 
+console.log("-- from a campaign email, staying is not enough --");
+const MAIL = "/books/b1?utm_source=email&utm_medium=campaign&utm_campaign=mk-1";
+newBrowser();
+await load(MAIL);
+pass(120000);
+check(visits().length === 0, "two minutes open without a touch: nobody (scanners wait too)");
+leave();
+check(machines().length === 1 && visits().length === 0, "…leaves as a machine");
+newBrowser();
+await load(MAIL);
+pass(20000);
+act("wheel");
+check(visits().length === 1 && visits()[0].utm_campaign === "mk-1", "someone who scrolls: a visit, credited to the campaign");
+
 /* ------------------------------------------------------------- machines --- */
 console.log("-- never proven: one machine --");
 newBrowser();

@@ -70,6 +70,8 @@ check(pc.offer_text(flat) == "₹150 off your order on orders over ₹999", pc.o
 pv = pc.public_view({**d, "id": "x", "created_by": "admin@x"})
 check("created_by" not in pv and pv["label"] == "Diwali Sale" and pv["offer"], "storefront sees no internal fields")
 
+check(pv["theme"] == "" and pc.public_view(pc.clean({**DIWALI, "theme": "christmas"})[0])["theme"] == "christmas" and pc.clean({**DIWALI, "theme": "<x>"})[0]["theme"] == "", "the site look travels with the offer; unknown looks are dropped")
+
 print("-- wiring --")
 ROOT = os.path.dirname(os.path.dirname(HERE))
 srv = open(os.path.join(ROOT, "backend", "server.py"), encoding="utf-8").read()

@@ -166,6 +166,9 @@ export function readAttribution() {
  *   - they scroll, tap, click or type (PROOF_EVENTS, browser-made events only), or
  *   - the site has been VISIBLE for 5 seconds in total (PROOF_MS). Background
  *     time does not count; moving between pages of the site does not reset it.
+ *     NOT for a visit from a campaign email: some scanners keep the page open
+ *     longer than that (22 Dec 2026: 19 "people" from about 8 real clicks), so
+ *     there only a scroll, tap, click or key will do.
  *
  * Until then the visit, the shopping steps and the Academy counts wait in
  * memory. Proof sends them in the order they happened; no proof, and they are
@@ -257,7 +260,9 @@ function noteArrival() {
     if (session.path) return true;
     const path = window.location.pathname;
     if (/^\/unsubscribe\/?$/i.test(path)) return false;
-    session = { ...session, ...beaconFields(), path: path.slice(0, 120) };
+    const { search } = window.location;
+    const mail = /[?&]utm_source=email(&|$)/.test(search) && /[?&]utm_medium=campaign(&|$)/.test(search);
+    session = { ...session, ...beaconFields(), path: path.slice(0, 120), ...(mail ? { mail: 1 } : {}) };
     saveSession();
     visibleMs = 0;
     if (visibleFrom !== null) visibleFrom = performance.now();
@@ -265,6 +270,7 @@ function noteArrival() {
 }
 
 function startClock() {
+    if (session?.mail) return; // time is no proof there (see above)
     if (visibleFrom !== null || document.visibilityState === "hidden") return;
     visibleFrom = performance.now();
     timer = setTimeout(onTimer, Math.ceil(PROOF_MS - visibleMs));
@@ -280,7 +286,7 @@ function onTimer() {
     try {
         stopClock();
         if (!noteArrival()) visibleMs = 0; // still on /unsubscribe: look again in 5 s
-        if (visibleMs >= PROOF_MS) prove();
+        if (visibleMs >= PROOF_MS && !session.mail) prove();
         else startClock();
     } catch {
         /* counting must never break the page */
@@ -301,7 +307,7 @@ function onLeave() {
     try {
         stopClock();
         if (session.state !== "waiting" || !session.path) return;
-        if (visibleMs >= PROOF_MS) {
+        if (visibleMs >= PROOF_MS && !session.mail) {
             prove(); // the 5 seconds were up, the browser was just late with the timer
             return;
         }

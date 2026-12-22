@@ -32,6 +32,9 @@ IST = timezone(timedelta(hours=5, minutes=30), "IST")
 EXCLUDED_TYPES = ("hamper",)
 MAX_PERCENT = 90
 MAX_FLAT = 100000
+# How the site dresses up while the offer runs (frontend components/Festive.jsx).
+# It lives on the promotion so one switch and one pair of dates end both.
+THEMES = ("", "christmas")
 
 
 def _txt(v, n: int) -> str:
@@ -80,6 +83,7 @@ def clean(p: dict) -> tuple[dict, list]:
         "min_order": round(max(min_order, 0), 2),
         "starts_at": _txt(p.get("starts_at"), 32), "ends_at": _txt(p.get("ends_at"), 32),
         "active": bool(p.get("active", True)), "banner": bool(p.get("banner", True)),
+        "theme": p.get("theme") if p.get("theme") in THEMES else "",
     }
     if not doc["label"]:
         errs.append("Give the occasion a name, e.g. “Diwali Sale”.")
@@ -181,4 +185,5 @@ def public_view(p: dict) -> dict:
     return {"id": p.get("id"), "label": p["label"], "message": p.get("message") or "", "kind": p["kind"],
             "value": p["value"], "max_discount": p.get("max_discount") or 0, "min_order": p.get("min_order") or 0,
             "ends_at": (window(p)[1] or datetime.now(timezone.utc)).isoformat(), "banner": bool(p.get("banner")),
+            "theme": p.get("theme") or "",
             "offer": offer_text(p)}

@@ -1,3 +1,4 @@
+import { FestiveLogo, FooterSnow, FooterGreeting } from "./Festive";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { subscribeNewsletter, fetchSiteContent, fetchCollection } from "../lib/api";
@@ -142,8 +143,9 @@ export default function Footer() {
     return (
         <footer
             data-testid="site-footer"
-            className="bg-[#002B5C] text-[#FFFFFF]"
+            className="relative bg-[#002B5C] text-[#FFFFFF]"
         >
+            <FooterSnow />
             {/* pt-14, down from pt-20.
              *
              * 80px of top padding made sense when every page above ended in
@@ -156,11 +158,16 @@ export default function Footer() {
                 {/* Top grid */}
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-10 border-b border-white/10 pb-16">
                     <div className="md:col-span-4">
-                        <img
-                            src="/logo.jpg"
-                            alt="Oakbridge Publishing"
-                            className="h-28 w-auto mb-6"
-                        />
+                        <div className="mb-6">
+                            <FestiveLogo hat="w-14 -top-5 -right-6">
+                                <img
+                                    src="/logo.jpg"
+                                    alt="Oakbridge Publishing"
+                                    className="h-28 w-auto"
+                                />
+                            </FestiveLogo>
+                        </div>
+                        <FooterGreeting />
                         <div className="overline !text-white/50">{c.est}</div>
                         <h3 className="font-serif text-4xl md:text-5xl mt-4 leading-none whitespace-pre-line">
                             {c.tagline}

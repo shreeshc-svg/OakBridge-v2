@@ -1,4 +1,5 @@
 import { PromoStrip, FreeDeliveryStrip } from "./PromoBits";
+import { Snowfall } from "./Festive";
 import { useAuth } from "../context/AuthContext";
 import { syncWishlist } from "../lib/wishlist";
 import React from "react";
@@ -42,6 +43,7 @@ export default function Layout() {
     }, [user]);
     return (
         <div className="min-h-screen flex flex-col bg-[#FFFFFF]">
+            <Snowfall />
             <PromoStrip />
             <FreeDeliveryStrip />
             <Header />

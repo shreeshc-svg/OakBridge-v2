@@ -5,6 +5,8 @@ Links / Proofpoint / Mimecast open every link on arrival). They inflated
 "Links clicked" (12 for the DPDP mail while 1 person opened registration),
 marked opens, and on a re-confirm email would have counted as a "yes".
 
+* SCANNER_SECS is 60 (15 let through scanners clicking 15–40 s after sending), and
+  a burst — 3 clicks in 10 s, or 2 different links in 3 s — is a machine at any time;
 * core.scanner_click: fast / no-browser / known-checker clicks are machines;
 * track_click: a scanner click still redirects, but sets no click, no open,
   no consent; a person's click afterwards counts normally;
@@ -37,7 +39,8 @@ def check(cond, label):
 
 CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 print("-- who is a scanner --")
-check(core.scanner_click(CHROME, 4) != "", "4 s after sending: scanner")
+check(core.scanner_click(CHROME, 4) != "" and core.scanner_click(CHROME, 33) != "", "4 s and 33 s after sending: scanner")
+check(core.scanner_click(CHROME, 61) == "", "61 s: judged by the pattern, not the clock")
 check(core.scanner_click(CHROME, 600) == "", "10 min later in Chrome: a person")
 check(core.scanner_click(CHROME, None) == "", "no send time, real browser: a person")
 check(core.scanner_click("", 600) != "", "no user agent: scanner")
@@ -48,7 +51,7 @@ check(core.scanner_click("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)
 
 src = open(os.path.join(os.path.dirname(HERE), "marketing.py"), encoding="utf-8").read()
 tree = ast.parse(src)
-want = {"track_click", "_secs_since", "adm_clean_scanner_clicks"}
+want = {"track_click", "track_open", "_secs_since", "_apply_rejudge", "adm_clean_scanner_clicks"}
 fns = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in want]
 for f in fns:
     f.decorator_list = []
@@ -78,7 +81,7 @@ ns = {"db": db, "core": core, "re": re, "datetime": datetime, "Optional": __impo
       "SITE": "https://www.oakbridge.in", "_secret": lambda: "s", "_iso": lambda: NOW.isoformat(), "_now": lambda: NOW,
       "_consent": lambda st, so, by="": {"status": st, "source": so}, "mark_contact_proven": _proven,
       "audit_log": _audit, "refresh_campaign_stats": _refresh, "Depends": lambda *a: None, "require_superadmin": None,
-      "DryRunBody": None, "Request": None}
+      "DryRunBody": None, "Request": None, "RECONFIRMED": "re-confirmed (campaign click)", "GIF": b"", "Response": lambda **k: None}
 core_check = core.check_sig
 core.check_sig = lambda *a: True
 exec(compile(ast.Module(body=fns, type_ignores=[]), "<m>", "exec"), ns)
@@ -115,6 +118,43 @@ async def run():
     s1 = await db.mk_sends.find_one({"id": "s1"}, {"_id": 0})
     c = await db.mk_contacts.find_one({"id": "p1"}, {"_id": 0})
     check(s1.get("clicked_at") and c["email_consent"]["status"] == "subscribed", "a person 15 min later counts (and re-confirms)")
+
+    print("-- a burst, minutes after sending --")
+    clock = [NOW]
+    ns["_iso"] = lambda: clock[0].isoformat()
+    await db.mk_campaigns.insert_one({"id": "K2", "kind": "reconfirm", "links": [f"https://www.oakbridge.in/books/{n}" for n in range(4)]})
+    await db.mk_contacts.insert_one({"id": "p9", "email_consent": {"status": "none"}, "permission_pending": True, "stats": {"clicked": 0}})
+    await db.mk_sends.insert_one({"id": "s9", "campaign_id": "K2", "contact_id": "p9", "sent_at": iso(300)})
+    r1 = await ns["track_click"]("s9", 0, "sig", Req(CHROME))
+    c9 = await db.mk_contacts.find_one({"id": "p9"}, {"_id": 0})
+    check("oak_auto" not in r1.url and c9["email_consent"]["status"] == "subscribed", "the first click alone looks like a person")
+    clock[0] = NOW + timedelta(seconds=1)
+    r2 = await ns["track_click"]("s9", 1, "sig", Req(CHROME))
+    s9 = await db.mk_sends.find_one({"id": "s9"}, {"_id": 0})
+    c9 = await db.mk_contacts.find_one({"id": "p9"}, {"_id": 0})
+    check(r2.url.endswith("oak_auto=1") and "clicked_at" not in s9 and "opened_at" not in s9 and s9["click_count"] == 0, "a second link 1 s later: both are a machine's")
+    check(c9["email_consent"]["status"] == "none" and c9.get("permission_pending") is True, "…and the re-confirm 'yes' is taken back")
+    clock[0] = NOW + timedelta(minutes=40)
+    await ns["track_click"]("s9", 2, "sig", Req(CHROME))
+    s9 = await db.mk_sends.find_one({"id": "s9"}, {"_id": 0})
+    check(s9.get("clicked_at") == clock[0].isoformat() and s9["click_count"] == 1, "the person who clicks later counts")
+    J = lambda *cl: [bool(x.get("bot")) for x in core.judge_clicks([{"i": i, "at": (NOW + timedelta(seconds=t)).isoformat()} for i, t in cl], NOW.isoformat())]  # noqa: E731
+    check(J((0, 600), (0, 601)) == [False, False], "the same link twice (a double tap): a person")
+    check(J((0, 600), (1, 606)) == [False, False], "two books opened 6 s apart: a person")
+    check(J((0, 600), (0, 604), (0, 608), (1, 900)) == [True, True, True, False], "three clicks in 10 s: a machine; one later: a person")
+
+    print("-- opens --")
+    clock[0] = NOW
+    await db.mk_sends.insert_one({"id": "o1", "campaign_id": "K", "contact_id": "p1", "sent_at": iso(20)})
+    await ns["track_open"]("o1", "sig")
+    o1 = await db.mk_sends.find_one({"id": "o1"}, {"_id": 0})
+    check("opened_at" not in o1 and o1.get("bot_opens") == 1 and core.likely_person(o1) == (False, False), "pictures loaded 20 s after sending: noted, not an open")
+    clock[0] = NOW + timedelta(minutes=5)
+    await ns["track_open"]("o1", "sig")
+    o1 = await db.mk_sends.find_one({"id": "o1"}, {"_id": 0})
+    check(o1.get("opened_at") and o1.get("open_count") == 1 and core.likely_person(o1) == (True, False), "5 min later: an open")
+    check(core.likely_person({"sent_at": iso(500), "opened_at": iso(490), "clicked_at": iso(480), "clicks": [{"i": 0, "at": iso(480)}]}) == (False, False), "old records are judged by the new rule in the report")
+    ns["_iso"] = lambda: NOW.isoformat()
 
     print("-- cleaning past clicks --")
     sent = NOW - timedelta(hours=2)

@@ -50,10 +50,11 @@ check([B.book_type(b) for b in BOOKS[:9]] == ["law", "law", "law", "business", "
 
 print("-- waves --")
 ppl = [{"id": f"new{i}", "created_at": "2026-01", "stats": {}} for i in range(3000)] + [{"id": f"sent{i}", "stats": {"sent": 1}} for i in range(2500)] \
-    + [{"id": f"open{i}", "stats": {"sent": 1, "opened": 1}} for i in range(900)] + [{"id": "buyer", "customer": True}]
+    + [{"id": f"open{i}", "stats": {"sent": 1, "clicked": 1}} for i in range(900)] + [{"id": "buyer", "customer": True}]
 w = B.assign_waves(ppl)
 check(sum(v == 1 for v in w.values()) == 1000 and sum(v <= 2 for v in w.values()) == 2500 and sum(v <= 3 for v in w.values()) == 5000 and max(w.values()) == 4, "1,000 -> 2,500 -> 5,000 -> everyone")
 check(w["open0"] == 1 and w["buyer"] == 1 and w["new2999"] == 4 and all(w[f"sent{i}"] <= 3 for i in range(2500)), "readers first, never-mailed imports last")
+check(B.wave_order({"stats": {"sent": 1, "opened": 5}})[0] == 1 and B.wave_order({"stats": {"clicked": 1}})[0] == 0, "an open alone doesn't move anyone up: scanners load every picture")
 check(B.next_wave(None)[0] == 1 and B.next_wave({"wave": 1, "sent": 1000, "bounced": 5})[0] == 2, "grows after a clean round")
 check(B.next_wave({"wave": 2, "sent": 1000, "bounced": 20})[0] == 2 and B.next_wave({"wave": 2, "sent": 0, "bounced": 0})[0] == 2, "2% bounced, or not sent: same size")
 check(B.next_wave({"wave": 4, "sent": 9000, "bounced": 10})[0] == 4, "stops at everyone")
@@ -87,6 +88,17 @@ check("For law professionals" in H and "logo.jpg" in H and "Insights into the Me
 evil, _ = M.render_email([{"type": "hero", "tone": "x", "text": "<script>", "title": '"><img src=x>', "author": "<b>", "price": "<i>", "cover": 'https://x/"onerror=1', "url": 'https://x/"><script>'}],
                          brand={}, contact={}, link_for=lambda u: u)
 check("<script>" not in evil and "<img src=x>" not in evil and '"onerror' not in evil, "everything typed in is escaped")
+
+print("-- festive offer --")
+import promotions_core as pc  # noqa: E402
+import marketing_core as mc  # noqa: E402
+xp, errs = pc.clean({"label": "Christmas Offer", "kind": "percent", "value": 10, "starts_at": "2026-12-23T00:00", "ends_at": "2027-01-01T23:59", "theme": "christmas"})
+fe = B.festive_email(pc.public_view({**xp, "id": "x"}), site="https://www.oakbridge.in")
+hero_ = fe["blocks"][0]
+check(not errs and hero_["tone"] == "christmas" and hero_["text"] == "10% off every book" and "till 1 January" in hero_["note"] and [b["type"] for b in fe["blocks"]].count("for_you") == 1, f"filled from the promotion: {hero_['text']} / {hero_['note']}")
+h_, t_ = mc.render_email(fe["blocks"], brand={}, contact={"first_name": "Asha", "_picks": []}, link_for=lambda u: u)
+check("#0F3D2E" in h_ and "10% off every book" in h_ and " —  " not in t_ and "Choose your books: https://www.oakbridge.in/books" in t_, "renders with no book on the band, plain text too")
+check("you get whichever saves you more" in t_ and B.festive_email(None, site="") is None, "the conditions are said; no offer, no design")
 
 print("-- workshop --")
 WS = {"state": "open", "title": "DPDP Readiness Lab", "lead": "Half-day", "date": "2027-02-05", "time_text": "4:00 PM Onwards", "venue": "Constitution Club of India, New Delhi",

@@ -1854,8 +1854,13 @@ public_router = APIRouter(prefix="/api/m", tags=["marketing-public"])
 @public_router.get("/o/{send_id}/{sig}.gif")
 async def track_open(send_id: str, sig: str):
     if core.check_sig(_secret(), sig, "o", send_id):
-        s = await db.mk_sends.find_one({"id": send_id}, {"_id": 0, "opened_at": 1, "contact_id": 1})
-        if s:
+        s = await db.mk_sends.find_one({"id": send_id}, {"_id": 0, "opened_at": 1, "contact_id": 1, "sent_at": 1})
+        if s and core.early(s.get("sent_at"), _iso()):
+            # Mail-security scanners load the pictures too: 172 of the 340
+            # "opens" of the 22 Dec 2026 book emails came within 15 s of
+            # sending. Noted, but not an open.
+            await db.mk_sends.update_one({"id": send_id}, {"$inc": {"bot_opens": 1}})
+        elif s:
             upd = {"$inc": {"open_count": 1}}
             if not s.get("opened_at"):
                 upd["$set"] = {"opened_at": _iso()}
@@ -1871,6 +1876,23 @@ def _secs_since(iso: Optional[str]) -> Optional[float]:
         return (_now() - datetime.fromisoformat(iso)).total_seconds() if iso else None
     except (TypeError, ValueError):
         return None
+
+
+async def _apply_rejudge(x: dict, j: dict) -> None:
+    """Write what core.rejudge decided. If no person clicked after all, the
+    contact's click goes too, and so does a re-confirm "yes" it had given."""
+    op: dict = {"$set": j["set"]}
+    if j["unset"]:
+        op["$unset"] = j["unset"]
+    await db.mk_sends.update_one({"id": x["id"]}, op)
+    if not j["lost"]:
+        return
+    await db.mk_contacts.update_one({"id": x.get("contact_id"), "stats.clicked": {"$gt": 0}}, {"$inc": {"stats.clicked": -1}})
+    if x.get("consent_before"):
+        await db.mk_contacts.update_one({"id": x.get("contact_id"), "email_consent.source": RECONFIRMED}, {"$set": x["consent_before"]})
+
+
+RECONFIRMED = "re-confirmed (campaign click)"
 
 
 @public_router.get("/c/{send_id}/{idx}/{sig}")
@@ -1900,9 +1922,13 @@ async def track_click(send_id: str, idx: int, sig: str, request: Request):
         if (camp or {}).get("kind") == "reconfirm":
             # A click (not an open — Apple Mail opens everything) on a
             # re-confirm email is a fresh, provable yes.
+            was = await db.mk_contacts.find_one({"id": s["contact_id"]}, {"_id": 0, "email_consent": 1, "email_status": 1, "permission_pending": 1})
+            # Kept so the "yes" can be taken back if this turns out to be the
+            # first click of a scanner's burst (_apply_rejudge).
+            sets["consent_before"] = was or {}
             await db.mk_contacts.update_one({"id": s["contact_id"], "suppressed": {"$in": [None, ""]},
                                              "email_consent.status": {"$nin": ["unsubscribed", "complained"]}},
-                                            {"$set": {"email_consent": _consent("subscribed", "re-confirmed (campaign click)"),
+                                            {"$set": {"email_consent": _consent("subscribed", RECONFIRMED),
                                                       "email_status": "verified", "reconfirmed_at": _iso(),
                                                       "permission_pending": False}})
     if not s.get("opened_at"):
@@ -1910,6 +1936,13 @@ async def track_click(send_id: str, idx: int, sig: str, request: Request):
     if sets:
         upd["$set"] = sets
     await db.mk_sends.update_one({"id": send_id}, upd)
+    # Read back AFTER writing: a scanner's clicks arrive together, and whichever
+    # request looks last sees them all and takes back what the first ones counted.
+    now = await db.mk_sends.find_one({"id": send_id}, {"_id": 0})
+    j = core.rejudge(now or {})
+    if j:
+        await _apply_rejudge(now, j)
+        return RedirectResponse(core.mark_auto(core.add_utm(links[idx], camp["id"])), status_code=302)
     return RedirectResponse(core.add_utm(links[idx], camp["id"]), status_code=302)
 
 
@@ -3297,48 +3330,22 @@ class DryRunBody(BaseModel):
 
 @admin_router.post("/clicks/clean-scanners")
 async def adm_clean_scanner_clicks(body: DryRunBody, user: dict = Depends(require_superadmin)):
-    """Past campaign clicks made by mail-security scanners (within
-    core.SCANNER_SECS of sending) stop counting: the send keeps its first click
+    """Past campaign clicks made by mail-security scanners (core.rejudge: too soon
+    after sending, or many at once) stop counting: the send keeps its first click
     by a person if it has one, otherwise loses the click — and the "open" that
     click implied, unless the tracking pixel loaded on its own. Campaign
-    numbers are then recounted. dry_run=True only counts. Re-confirm "yes"
-    answers are never touched here (none came from a scanner when this ran)."""
+    numbers are then recounted. dry_run=True only counts."""
     fixed, per_campaign = 0, {}
     async for x in db.mk_sends.find({"clicked_at": {"$exists": True}, "sent_at": {"$exists": True}},
                                     {"_id": 0, "id": 1, "campaign_id": 1, "contact_id": 1, "sent_at": 1, "clicked_at": 1,
-                                     "opened_at": 1, "open_count": 1, "clicks": 1}):
-        try:
-            sent = datetime.fromisoformat(x["sent_at"])
-            first = (datetime.fromisoformat(x["clicked_at"]) - sent).total_seconds()
-        except (TypeError, ValueError):
+                                     "opened_at": 1, "open_count": 1, "clicks": 1, "consent_before": 1}):
+        j = core.rejudge(x)
+        if not j:
             continue
-        if first >= core.SCANNER_SECS:
-            continue
-        later = sorted(c["at"] for c in x.get("clicks") or [] if not c.get("bot") and c.get("at")
-                       and (datetime.fromisoformat(c["at"]) - sent).total_seconds() >= core.SCANNER_SECS)
         fixed += 1
         per_campaign[x.get("campaign_id")] = per_campaign.get(x.get("campaign_id"), 0) + 1
-        if body.dry_run:
-            continue
-        clicks = [{**c, "bot": c.get("bot") or "opened within seconds of sending — a mail-security scanner"}
-                  if (c.get("at") and (datetime.fromisoformat(c["at"]) - sent).total_seconds() < core.SCANNER_SECS) else c
-                  for c in x.get("clicks") or []]
-        st: dict = {"clicks": clicks, "click_count": sum(1 for c in clicks if not c.get("bot"))}
-        uns: dict = {}
-        implied_open = x.get("opened_at") and not int(x.get("open_count") or 0)
-        if later:
-            st["clicked_at"] = later[0]
-            if implied_open:
-                st["opened_at"] = later[0]
-        else:
-            uns["clicked_at"] = ""
-            if implied_open:
-                uns["opened_at"] = ""
-            await db.mk_contacts.update_one({"id": x.get("contact_id"), "stats.clicked": {"$gt": 0}}, {"$inc": {"stats.clicked": -1}})
-        op = {"$set": st}
-        if uns:
-            op["$unset"] = uns
-        await db.mk_sends.update_one({"id": x["id"]}, op)
+        if not body.dry_run:
+            await _apply_rejudge(x, j)
     if not body.dry_run:
         for cid in per_campaign:
             if cid:
@@ -4711,7 +4718,16 @@ async def adm_report(cid: str):
             if 0 <= k < len(clicks):
                 clicks[k] += 1
     timeline: dict = {}
-    async for s in db.mk_sends.find({"campaign_id": cid}, {"_id": 0, "opened_at": 1, "clicked_at": 1}):
+    # Who was probably a person, for campaigns sent before machine opens and
+    # clicks were left out as well (core.likely_person).
+    people = {"opened": 0, "clicked": 0, "machine_opens": 0, "machine_clicks": 0}
+    async for s in db.mk_sends.find({"campaign_id": cid}, {"_id": 0, "opened_at": 1, "clicked_at": 1, "clicks": 1, "sent_at": 1,
+                                                           "bot_opens": 1, "bot_clicks": 1}):
+        o, k = core.likely_person(s)
+        people["opened"] += o
+        people["clicked"] += k
+        people["machine_opens"] += bool(not o and (s.get("opened_at") or s.get("bot_opens")))
+        people["machine_clicks"] += bool(not k and (s.get("clicked_at") or s.get("bot_clicks")))
         for f in ("opened_at", "clicked_at"):
             if s.get(f):
                 h = s[f][:13]
@@ -4742,6 +4758,7 @@ async def adm_report(cid: str):
             "skipped": skipped, "providers": providers,
             "stats": stats, "funnel": core.funnel(stats), "links": [{"url": u, "clicks": n} for u, n in zip(links, clicks)],
             "timeline": dict(sorted(timeline.items())), "problems": problems,
+            "people": people,
             "rates": {"delivery": core.rate(stats.get("delivered", 0), stats.get("sent", 0)),
                       "open": core.rate(stats.get("opened", 0), stats.get("delivered", 0) or stats.get("sent", 0)),
                       "click": core.rate(stats.get("clicked", 0), stats.get("delivered", 0) or stats.get("sent", 0)),

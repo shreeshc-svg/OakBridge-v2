@@ -1,4 +1,5 @@
 import { PromoBadge } from "../components/PromoBits";
+import { CoverTrim } from "../components/Festive";
 import React, { useEffect, useRef, useState } from "react";
 import { bootHas, useBootState } from "../lib/boot";
 import { track } from "../lib/analytics";
@@ -579,6 +580,7 @@ export default function BookDetail() {
                                     Bestseller
                                 </span>
                             )}
+                            <CoverTrim show={!oos && !preorder.active && book.product_type !== "hamper"} />
                             {preview.page_count > 0 && (
                                 <button
                                     type="button"
@@ -853,7 +855,7 @@ export default function BookDetail() {
                                 </>
                             )}
                         </div>
-                        {!oos && !preorder.active && <PromoBadge book={book} />}
+                        {!oos && !preorder.active && <PromoBadge book={book} price={activePrice} />}
                         {/* Out of stock here, but another format of the same title is
                             on the shelf: say so where the price is, not only in the
                             switcher above — this is a sale, not a dead end. */}

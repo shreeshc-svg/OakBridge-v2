@@ -766,3 +766,17 @@ body:has(.hx-top .hx-hero:is(:not(.hx-light), .is-art)) .hdr:not(.is-solid):not(
 .pod-new { display: inline-block; animation: pod-new-pulse 1.6s ease-in-out 1s 4; }
 @keyframes pod-new-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
 @media (prefers-reduced-motion: reduce) { .pod-new { animation: none; } }
+
+
+/* ==== Christmas (components/Festive.jsx) =================================
+   Transform-only, so it runs off the main thread. Below the header (z-40) and
+   every dialog, above the page; never catches a tap. */
+.snow{position:fixed; inset:0; z-index:30; overflow:hidden; pointer-events:none; contain:strict}
+.snow i{position:absolute; top:-12px; border-radius:50%; background:#BFD8F0; box-shadow:0 0 3px rgba(255,255,255,.9);
+  animation:snow-fall 14s linear infinite}
+@keyframes snow-fall{from{transform:translate3d(0,0,0)} to{transform:translate3d(var(--dx,20px),calc(100vh + 24px),0)}}
+@media (max-width:767px){ .snow i:nth-child(2n){display:none} }
+.xmas-bulb{animation:xmas-glow 2.4s ease-in-out infinite alternate}
+.xmas-bulb-b{animation-delay:-1.2s}
+@keyframes xmas-glow{from{opacity:1} to{opacity:.5}}
+@media (prefers-reduced-motion: reduce){ .snow{display:none} .xmas-bulb{animation:none} }

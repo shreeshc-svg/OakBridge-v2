@@ -43,6 +43,13 @@ async def live_promotion(now: Optional[datetime] = None) -> Optional[dict]:
     return None
 
 
+async def current_or_next() -> Optional[dict]:
+    """The live offer, else the next scheduled one — for the email template."""
+    now = _now()
+    ps = [p async for p in db.promotions.find({"active": True, "deleted": {"$ne": True}}, {"_id": 0}) if pc.status(p, now) in ("live", "scheduled")]
+    return pc.public_view(min(ps, key=lambda p: pc.window(p)[0])) if ps else None
+
+
 @public_router.get("/current")
 async def current():
     p = await live_promotion()

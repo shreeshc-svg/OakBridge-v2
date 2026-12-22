@@ -2,6 +2,12 @@ import React, { useEffect, useState } from "react";
 import { X, Truck } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { formatINR } from "../lib/api";
+import { promoDiscount } from "../lib/promotion";
+
+// Christmas (components/Festive.jsx): evergreen, gold and berry instead of navy and amber.
+const xmas = (promo) => promo?.theme === "christmas";
+const boxTone = (promo) => (xmas(promo) ? "border-[#14532D] bg-[#F3FAF5]" : "border-[#F59E0B] bg-[#FFF8EB]");
+const nameTone = (promo) => (xmas(promo) ? "text-[#B3122A]" : "text-[#B45309]");
 
 /**
  * Festive promotion on the storefront (Admin → Coupons & Promotions).
@@ -63,8 +69,8 @@ export function PromoStrip() {
     if (!promo || !promo.banner || closed) return null;
     return (
         <div data-testid="promo-strip" role="region" aria-label={promo.label}
-            className="promo-strip relative bg-[#002B5C] text-white text-[12px] md:text-[13px] px-10 py-2 text-center leading-snug">
-            <span className="font-semibold text-[#F59E0B]">{promo.label}</span>
+            className={`promo-strip relative ${xmas(promo) ? "bg-[#14532D]" : "bg-[#002B5C]"} text-white text-[12px] md:text-[13px] px-10 py-2 text-center leading-snug`}>
+            <span className={`font-semibold ${xmas(promo) ? "text-[#F5C451]" : "text-[#F59E0B]"}`}>{promo.label}</span>
             <span className="mx-1.5 opacity-60">·</span>
             <span>{promo.message ? <><span className="hidden md:inline">{promo.message} — </span>{promo.offer}</> : promo.offer}</span>
             <span className="hidden sm:inline opacity-70"> · ends {endsOn(promo.ends_at)}</span>
@@ -78,13 +84,17 @@ export function PromoStrip() {
     );
 }
 
-export function PromoBadge({ book }) {
+export function PromoBadge({ book, price = 0 }) {
     const { promo } = useCart();
     if (!promo || !book || book.product_type === "hamper") return null;
+    // What ONE copy comes to, by the cart's own rule (cap, minimum order). 0 =
+    // one copy alone doesn't earn it, so no figure is shown.
+    const off = promoDiscount(promo, [{ price, quantity: 1, product_type: book.product_type }], Number(price) || 0);
     return (
-        <div data-testid="promo-badge" className="mt-3 inline-flex flex-wrap items-center gap-2 border border-[#F59E0B] bg-[#FFF8EB] px-3 py-1.5 text-sm text-[#002B5C]">
-            <span className="font-semibold text-[#B45309]">{promo.label}</span>
+        <div data-testid="promo-badge" className={`mt-3 inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 border ${boxTone(promo)} px-3 py-1.5 text-sm text-[#002B5C]`}>
+            <span className={`font-semibold ${nameTone(promo)}`}>{promo.label}</span>
             <span>{promo.offer} — taken off at checkout</span>
+            {off > 0 && <span className="font-semibold" data-testid="promo-badge-price">You pay {formatINR(Number(price) - off)}</span>}
         </div>
     );
 }
@@ -95,8 +105,8 @@ export function PromoBar({ className = "" }) {
     const { promo } = useCart();
     if (!promo) return null;
     return (
-        <div data-testid="promo-bar" className={`flex flex-wrap items-center gap-x-3 gap-y-1 border border-[#F59E0B] bg-[#FFF8EB] px-4 py-3 text-sm text-[#002B5C] ${className}`}>
-            <span className="font-semibold text-[#B45309]">{promo.label}</span>
+        <div data-testid="promo-bar" className={`flex flex-wrap items-center gap-x-3 gap-y-1 border ${boxTone(promo)} px-4 py-3 text-sm text-[#002B5C] ${className}`}>
+            <span className={`font-semibold ${nameTone(promo)}`}>{promo.label}</span>
             <span>{promo.offer} — taken off at checkout</span>
             <span className="text-xs text-[#6B7280] sm:ml-auto">Ends {endsOn(promo.ends_at)}</span>
         </div>

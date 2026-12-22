@@ -1,3 +1,4 @@
+import { FestiveLogo, HeaderLights } from "./Festive";
 import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { ShoppingBag, Menu, X, User, LogOut, Search, Heart, Sparkles } from "lucide-react";
@@ -197,6 +198,7 @@ export default function Header() {
                 data-testid="site-header"
                 className={`hdr sticky top-0 z-40 border-b border-[#002B5C]/10 bg-white md:bg-[#FFFFFF]/85 md:backdrop-blur-xl ${scrolled || mobileOpen || searchOpen ? "is-solid" : ""}`}
             >
+                <HeaderLights />
                 {/* lg:px-10 (not 16) between 1024 and 1279px: those 48px are what let the
                     full row fit on small laptops; from xl it lines up with the page again. */}
                 <div className="flex items-center justify-between gap-4 px-6 md:px-12 lg:px-10 xl:px-16 2xl:px-24 3xl:px-40 h-20">
@@ -205,11 +207,13 @@ export default function Header() {
                         data-testid="brand-logo"
                         className="flex items-center flex-shrink-0"
                     >
-                        <img
-                            src="/logo.jpg"
-                            alt="Oakbridge Publishing"
-                            className="h-16 w-auto"
-                        />
+                        <FestiveLogo>
+                            <img
+                                src="/logo.jpg"
+                                alt="Oakbridge Publishing"
+                                className="h-16 w-auto"
+                            />
+                        </FestiveLogo>
                     </Link>
 
                     {/* Desktop nav shows from lg (1024px). It used to be xl (1280px),

@@ -994,7 +994,7 @@ function Growth({ onOpen }) {
                             {f.empty
                                 ? <>Visits were not being counted yet in this period (counting began later), so there is nothing to compare. </>
                                 : f.clamped && <>Visits have only been counted since {growthPeriodLabel({ start: f.since, end: f.since })}, so the period starts there and the rates compare like with like. </>}
-                            Visits are counted once per browser session, once someone scrolls, taps, types or stays 5 seconds, without cookies; bots, staff browsers and the office network are excluded, and so are staff accounts' own orders.
+                            Visits are counted once per browser session, once someone scrolls, taps, types or stays 5 seconds (from a campaign email, staying is not enough), without cookies; bots, staff browsers and the office network are excluded, and so are staff accounts' own orders.
                             Orders use the link the buyer first arrived from (remembered for 30 days when they allowed analytics cookies). A partner code wins over everything else.
                         </p>
                         {!f.empty && (
@@ -1500,7 +1500,7 @@ function HeroFields({ b, upd }) {
             <div className="grid sm:grid-cols-2 gap-2">
                 <input className={box} value={b.kicker || ""} onChange={(e) => upd({ kicker: e.target.value })} placeholder="Small line above, e.g. NEW IN LAW" />
                 <select className={box} aria-label="Colour" value={b.tone || "law"} onChange={(e) => upd({ tone: e.target.value })}>
-                    <option value="law">Law professionals (navy)</option><option value="business">Business &amp; compliance (slate)</option><option value="readers">Curious readers (dark plum)</option>
+                    <option value="law">Law professionals (navy)</option><option value="business">Business &amp; compliance (slate)</option><option value="readers">Curious readers (dark plum)</option><option value="christmas">Christmas (evergreen)</option>
                 </select>
                 <input className={box} value={b.label || ""} onChange={(e) => upd({ label: e.target.value })} placeholder="Button text (See the book)" />
                 <input className={box} value={b.note || ""} onChange={(e) => upd({ note: e.target.value })} placeholder="After the price, e.g. Free delivery" />
@@ -1572,6 +1572,7 @@ function CampaignReport({ id, status, reload }) {
     if (!r) return <p className="text-sm text-[#4B5563]">Loading…</p>;
     const s = r.stats || {};
     const isWa = r.campaign.channel === "whatsapp";
+    const ppl = isWa ? null : r.people;
     return (
         <div className="space-y-4" data-testid="mk-report">
             <div className="flex flex-wrap items-center gap-2">
@@ -1613,8 +1614,8 @@ function CampaignReport({ id, status, reload }) {
             <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
                 <Kpi label="Sent" value={(s.sent || 0).toLocaleString("en-IN")} sub={s.queued ? `${s.queued} waiting` : ""} />
                 <Kpi label="Delivered" value={pct(r.rates.delivery)} />
-                <Kpi label={isWa ? "Read" : "Opened"} value={pct(r.rates.open)} />
-                <Kpi label="Clicked" value={pct(r.rates.click)} sub={isWa ? "" : `CTOR ${pct(r.rates.ctor)}`} />
+                <Kpi label={isWa ? "Read" : "Opened"} value={pct(r.rates.open)} sub={ppl ? `${ppl.opened} likely people` : ""} />
+                <Kpi label="Clicked" value={pct(r.rates.click)} sub={ppl ? `${ppl.clicked} likely people` : ""} />
                 {/* Hard bounces in the big number; soft bounces and "no report yet"
                     underneath, so delivered + these add up to Sent. */}
                 <Kpi
@@ -1627,6 +1628,12 @@ function CampaignReport({ id, status, reload }) {
                 <Kpi label="Orders" value={s.paid || 0} sub={`${s.orders || 0} started`} />
                 <Kpi label="Revenue" value={inr(s.revenue)} sub={isWa && s.cost ? `cost ${inr(s.cost)}` : ""} />
             </div>
+            {ppl && (ppl.machine_opens > 0 || ppl.machine_clicks > 0) && (
+                <p className="text-xs text-[#4B5563]" data-testid="mk-likely-people">
+                    <b className="text-[#002B5C]">Likely people: {ppl.opened} opened, {ppl.clicked} clicked.</b>{" "}
+                    Company mail scanners opened {ppl.machine_opens} and clicked in {ppl.machine_clicks} of these emails: within a minute of sending, or several links at once. A person that quick is left out too, so the real figure can be a little higher. Some mail apps also load pictures by themselves, so trust clicks and orders more than opens.
+                </p>
+            )}
             <div className="grid lg:grid-cols-2 gap-4">
                 <Panel title="Funnel"><Funnel steps={r.funnel.map((f) => (isWa && f.step === "Opened" ? { ...f, step: "Read" } : f))} /></Panel>
                 <Panel title="Opens and clicks by hour">

@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import html
 import re
+from datetime import datetime
 from typing import Iterable, Optional
 
 # ------------------------------------------------------------ addresses ---
@@ -1153,6 +1154,8 @@ TONES = {
     "business": {"band": "#10243A", "accent": "#5FD6C4", "tag": "For business & compliance"},
     "readers": {"band": "#160A12", "accent": "#FF8A5C", "tag": "For curious readers"},
     "academy": {"band": "#2A2163", "accent": "#2A2163", "tag": "OakBridge Academy"},
+    # Christmas (Dec 2026): evergreen and gold, same colours as the site's theme.
+    "christmas": {"band": "#0F3D2E", "accent": "#F5C451", "tag": "Season\u2019s greetings", "top": "&#10052; &nbsp; &#10022; &nbsp; &#10052; &nbsp; &#10022; &nbsp; &#10052;"},
 }
 _FONT = "font-family:Arial,Helvetica,sans-serif"
 
@@ -1270,6 +1273,7 @@ def render_email(blocks: list, *, brand: dict, contact: dict, link_for, open_pix
             title, author = b.get("title") or "", b.get("author") or ""
             part = lambda st, v: f'<tr><td align="center" style="{_FONT};{st}">{v}</td></tr>'  # noqa: E731
             inner = "".join([
+                part(f'font-size:16px;line-height:1.2;color:{tn["accent"]};padding-bottom:10px', tn["top"]) if tn.get("top") else "",
                 part(f'font-size:12px;line-height:1.3;letter-spacing:.14em;font-weight:700;color:{tn["accent"]};padding-bottom:6px', _esc(kick)) if kick else "",
                 part('font-size:25px;line-height:1.2;font-weight:700;color:#ffffff;padding-bottom:14px', _esc(head)) if head else "",
                 f'<tr><td align="center" style="padding-bottom:12px"><a href="{L(b["url"])}" style="text-decoration:none">{_cover(b["cover"], title, 118, frame=5)}</a></td></tr>' if b.get("cover") else "",
@@ -1280,7 +1284,9 @@ def render_email(blocks: list, *, brand: dict, contact: dict, link_for, open_pix
             rows.append(f'<tr><td bgcolor="{tn["band"]}" style="background:{tn["band"]};padding:20px 24px 24px">'
                         f'<table role="presentation" align="center" width="100%" cellspacing="0" cellpadding="0" style="max-width:420px;margin:0 auto">{inner}</table></td></tr>')
             text += [x for x in (kick.upper(), head) if x]
-            text.append(f"{title} — {author} {b.get('price') or ''}\n{label}: {U(b['url'])}")
+            if title:   # a festive offer has no single book
+                text.append(f"{title} — {author} {b.get('price') or ''}")
+            text += [x for x in (P(b.get("note")) if not title else "",) if x] + [f"{label}: {U(b['url'])}"]
         elif t == "event" and b.get("url"):
             # A workshop / event: when, where, price and the button before any
             # picture or long text. The first DPDP mail had its button ~1,740 px
@@ -1386,7 +1392,18 @@ def campaign_tag(campaign_id: str) -> str:
 # seconds after sending, mostly to company addresses — none of them reached the
 # site's own registration tracking. Such a click must not count as a click,
 # prove an open, or (on a re-confirm email) count as a "yes".
-SCANNER_SECS = 15
+#
+# 15 s was too short. The three book emails of 22 Dec 2026 went to company
+# addresses again: scanners clicked 15–40 s after sending, over and over, on
+# every link, while the people clicked minutes to hours later, 1–3 times. Hence
+# 60 s, plus judge_clicks: many clicks at once are a machine whenever they come.
+# A person who clicks inside the first minute still lands on the page; only the
+# count misses them — "likely people" is a floor, never an exaggeration.
+SCANNER_SECS = 60
+BURST_SECS, BURST_CLICKS = 10, 3   # this many clicks this close together…
+PAIR_SECS = 3                      # …or two DIFFERENT links this close: nobody reads that fast
+BURST_WHY = "several links at once — a mail-security scanner"
+EARLY_WHY = "opened within a minute of sending — a mail-security scanner"
 _SCANNER_UA = re.compile(
     r"python|go-http|curl|wget|java/|okhttp|libwww|headless|\bbot\b|crawler|spider|scanner|proofpoint|mimecast|barracuda|"
     r"symantec|trendmicro|fortinet|forcepoint|ironport|safelinks|urldefense|zscaler|sophos|apache-httpclient|axios|node-fetch", re.I)
@@ -1401,6 +1418,72 @@ def scanner_click(ua: str, secs_since_sent) -> str:
     if _SCANNER_UA.search(ua):
         return "automated link checker"
     return ""
+
+
+def secs_between(sent_iso, at_iso) -> Optional[float]:
+    try:
+        return (datetime.fromisoformat(at_iso) - datetime.fromisoformat(sent_iso)).total_seconds()
+    except (TypeError, ValueError):
+        return None
+
+
+def early(sent_iso, at_iso) -> bool:
+    """Within SCANNER_SECS of sending. Unknown times are not early."""
+    s = secs_between(sent_iso, at_iso)
+    return s is not None and 0 <= s < SCANNER_SECS
+
+
+def judge_clicks(clicks: list, sent_iso) -> list:
+    """A send's clicks with the machine ones marked `bot`: too soon after
+    sending, or part of a burst. A mark already there is kept."""
+    out = [dict(c) for c in clicks or []]
+    for c in out:
+        if not c.get("bot") and early(sent_iso, c.get("at")):
+            c["bot"] = EARLY_WHY
+    seq = sorted((c for c in out if c.get("at")), key=lambda c: c["at"])
+    gap = lambda a, b: secs_between(a["at"], b["at"])  # noqa: E731
+    for n, a in enumerate(seq):
+        near = [b for b in seq[n:] if (gap(a, b) if gap(a, b) is not None else 1e9) <= BURST_SECS]
+        pair = [b for b in near if gap(a, b) <= PAIR_SECS]
+        hit = near if len(near) >= BURST_CLICKS else pair if len({b.get("i") for b in pair}) > 1 else []
+        for b in hit:
+            b["bot"] = b.get("bot") or BURST_WHY
+    return out
+
+
+def rejudge(send: dict) -> Optional[dict]:
+    """What to change on a send whose recorded click turns out to be a machine's.
+    None = nothing. {"set", "unset", "lost"}; lost = no person clicked at all.
+    An "open" that only the click implied goes with it; one the tracking
+    picture recorded by itself stays."""
+    if not send.get("clicked_at"):
+        return None
+    had = send.get("clicks") or []
+    rows = judge_clicks(had or [{"at": send["clicked_at"]}], send.get("sent_at"))
+    human = sorted(c["at"] for c in rows if not c.get("bot") and c.get("at"))
+    if human and human[0] <= send["clicked_at"] and not any(c.get("bot") and not o.get("bot") for c, o in zip(rows, had)):
+        return None
+    st: dict = {"click_count": len(human), **({"clicks": rows} if had else {})}
+    uns: dict = {}
+    implied = send.get("opened_at") and not int(send.get("open_count") or 0)
+    if human:
+        st["clicked_at"] = human[0]
+        if implied:
+            st["opened_at"] = human[0]
+    else:
+        uns["clicked_at"] = ""
+        if implied:
+            uns["opened_at"] = ""
+    return {"set": st, "unset": uns, "lost": not human}
+
+
+def likely_person(send: dict) -> tuple:
+    """(opened, clicked) by a person, as far as anyone can tell — also right for
+    sends recorded before the rules above, which still count machines."""
+    sent = send.get("sent_at")
+    clicked = bool(send.get("clicked_at")) and any(
+        not c.get("bot") for c in judge_clicks(send.get("clicks") or [{"at": send["clicked_at"]}], sent))
+    return clicked or bool(send.get("opened_at") and not early(sent, send["opened_at"])), clicked
 
 
 def add_utm(url: str, campaign_id: str, channel: str = "email") -> str:

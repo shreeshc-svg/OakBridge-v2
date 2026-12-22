@@ -161,6 +161,12 @@ async def designs() -> list:
         if w:
             out.insert(0, {**w, "id": "starter:academy-workshop", "name": "Academy workshop — date, price and button first",
                            "description": "Filled from the workshop that is on sale: date, venue, today's price, benefits. Add the banner picture."})
+        # The festive offer that is running, else the next one to start.
+        import promotions
+        f = core.festive_email(await promotions.current_or_next(), site=mk.SITE)
+        if f:
+            out.insert(0, {**f, "id": "starter:festive-offer", "name": f"Festive offer — {f['name']}",
+                           "description": "Filled from Coupons & Promotions: the amount, conditions and last day are what checkout does. Three books picked for each reader."})
     except Exception:  # noqa: BLE001
         log.exception("book emails: a design could not be built")
     return [{"starter": True, "fields": [], **t} for t in out]

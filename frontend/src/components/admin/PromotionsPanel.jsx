@@ -14,14 +14,14 @@ import { canDelete } from "../../lib/rbac";
  * coupon gets whichever saves more, never both; gift hampers and pre-orders
  * don't earn it. Rules: backend/promotions_core.py.
  */
-const BLANK = { label: "", message: "", kind: "percent", value: 10, max_discount: 0, min_order: 0, starts_at: "", ends_at: "", active: true, banner: true };
+const BLANK = { label: "", message: "", kind: "percent", value: 10, max_discount: 0, min_order: 0, starts_at: "", ends_at: "", active: true, banner: true, theme: "" };
 const STATUS = {
     live: ["Live now", "bg-[#DCFCE7] text-[#15803D]"],
     scheduled: ["Scheduled", "bg-[#E0F2FE] text-[#075985]"],
     ended: ["Ended", "bg-[#F3F4F6] text-[#6B7280]"],
     off: ["Off", "bg-[#F3F4F6] text-[#6B7280]"],
 };
-const IDEAS = ["Diwali Sale", "Republic Day Offer", "Independence Day Sale", "New Year Reads", "Holi Offer", "Book Lovers' Day", "Back to College"];
+const IDEAS = ["Christmas Offer", "Diwali Sale", "Republic Day Offer", "Independence Day Sale", "New Year Reads", "Holi Offer", "Book Lovers' Day", "Back to College"];
 const show = (s) => (s ? s.replace("T", " ") : "—");
 
 function preview(f) {
@@ -97,10 +97,16 @@ function PromoForm({ initial, onClose, onSaved }) {
                 <div className="flex flex-wrap gap-5 text-sm">
                     <label className="flex items-center gap-2"><input type="checkbox" checked={f.active} onChange={(e) => set({ active: e.target.checked })} /> Switched on</label>
                     <label className="flex items-center gap-2"><input type="checkbox" checked={f.banner} onChange={(e) => set({ banner: e.target.checked })} /> Show the banner strip on every page</label>
+                    <label className="flex items-center gap-2">Site look while it runs
+                        <select className="border border-[#E5E7EB] px-2 py-1" value={f.theme || ""} onChange={(e) => set({ theme: e.target.value })} data-testid="promo-theme">
+                            <option value="">Normal</option>
+                            <option value="christmas">Christmas: snow, lights, Santa hat on the logo</option>
+                        </select>
+                    </label>
                 </div>
                 <div className="border border-[#E5E7EB] bg-[#F9FAFB] p-3 text-sm space-y-2">
                     <div className="text-xs text-[#6B7280]">What customers will see</div>
-                    <div className="bg-[#002B5C] text-white text-[13px] text-center px-3 py-2">
+                    <div className={`${f.theme === "christmas" ? "bg-[#14532D]" : "bg-[#002B5C]"} text-white text-[13px] text-center px-3 py-2`}>
                         <span className="font-semibold text-[#F59E0B]">{f.label || "Occasion"}</span> · {f.message ? `${f.message} — ` : ""}{preview(f)}
                     </div>
                     <div className="inline-flex gap-2 border border-[#F59E0B] bg-[#FFF8EB] px-3 py-1.5 text-[#002B5C]">
