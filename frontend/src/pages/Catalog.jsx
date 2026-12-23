@@ -3,7 +3,7 @@ import { bootHas, useBootState } from "../lib/boot";
 import Breadcrumbs from "../components/Breadcrumbs";
 import Seo from "../components/Seo";
 import { Link, useSearchParams } from "react-router-dom";
-import { Search, SlidersHorizontal, X, Clock, BookOpen } from "lucide-react";
+import { Search, SlidersHorizontal, X, Clock, BookOpen, Download } from "lucide-react";
 import BookCard from "../components/BookCard";
 import { fetchBooks, fetchBooksWithMeta, fetchCategories, fetchSiteContent, fetchSettings, mediaUrl, logSearch, fetchSuggestIndex, fetchAuthors, recordRewriteClick } from "../lib/api";
 import { PromoBar } from "../components/PromoBits";
@@ -724,9 +724,11 @@ export default function Catalog() {
                             {heroCat?.description || site.plp_hero_body ||
                                 "Browse authoritative reference titles, legal commentaries, curated thematic works and scholarly editions from Oakbridge Publishing — all in one place."}
                         </p>
-                        {/* PDF catalogues (Dec 2026; backend/catalogues.py). */}
-                        <Link to="/catalogues" data-testid="plp-catalogues-link" className="mt-4 inline-flex items-center gap-2 text-xs md:text-sm text-white/80 hover:text-[#F59E0B] border-b border-white/30 pb-0.5 fade-up" style={{ animationDelay: "190ms" }}>
-                            📄 Download our catalogues (PDF)
+                        {/* PDF catalogues (Dec 2026; backend/catalogues.py). An outlined button: as small
+                            faded text it was lost on the photo (owner, 23 Dec 2026). */}
+                        <Link to="/catalogues" data-testid="plp-catalogues-link" className="mt-5 inline-flex items-center gap-2.5 border border-[#F59E0B] bg-[#002B5C]/60 px-4 py-2.5 text-sm md:text-base font-semibold text-white hover:bg-[#F59E0B] hover:text-[#002B5C] transition-colors group fade-up" style={{ animationDelay: "190ms" }}>
+                            <Download size={18} strokeWidth={2} className="text-[#F59E0B] group-hover:text-[#002B5C]" aria-hidden="true" />
+                            Download our catalogues (PDF)
                         </Link>
                         {/* Editable in Admin → Pages → Bookstore. These were hardcoded
                             ("230+ titles"), which went stale the moment the catalogue
