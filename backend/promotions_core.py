@@ -174,10 +174,12 @@ def choose(promo_off: float, coupon_off: float) -> str:
 
 
 def offer_text(p: dict) -> str:
-    """'10% off every book, up to ₹500, on orders over ₹999' — one sentence,
+    """'Additional 10% off every book, up to ₹500, on orders over ₹999' — one sentence,
     the same on the banner, the book page and the cart."""
     if p["kind"] == "percent":
-        s = f"{p['value']:g}% off every book"
+        # "Additional": it comes on top of the price on the page, which is already
+        # below MRP. A bare "10% off" read as less than the 20% already shown.
+        s = f"Additional {p['value']:g}% off every book"
         if p.get("max_discount"):
             s += f", up to ₹{p['max_discount']:,.0f}"
     else:

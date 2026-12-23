@@ -182,7 +182,7 @@ export function CoverTrim({ show = true }) {
             </svg>
             {show && promo.kind === "percent" && !(promo.min_order > 0) && (
                 <span className="absolute z-[1] bottom-0 left-0 bg-[#14532D] text-white text-[10px] md:text-xs font-semibold px-2 py-1 border-t-2 border-r-2 border-[#F5C451] pointer-events-none" data-testid="cover-gift-tag">
-                    Extra {promo.value}% off
+                    Additional {promo.value}% off
                 </span>
             )}
         </>

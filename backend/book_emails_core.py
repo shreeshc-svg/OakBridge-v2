@@ -305,7 +305,7 @@ def festive_email(promo: Optional[dict], *, site: str) -> Optional[dict]:
         {"type": "hero", "tone": "christmas" if xmas else "readers", "kicker": "MERRY CHRISTMAS FROM OAKBRIDGE" if xmas else promo["label"].upper(),
          "text": f"{offer}", "note": "No code needed" + (f" · till {last}" if last else ""), "label": "Choose your books", "url": url},
         {"type": "text", "text": "Hi {{first_name|there}}, " + ("wishing you a happy Christmas and a new year full of good reading. " if xmas else "")
-            + f"Our gift to you: {offer}, in addition to the savings already marked on the site. It comes off by itself at checkout."},
+            + f"Our gift to you: {'an ' + offer[0].lower() + offer[1:] if offer.startswith('Additional') else offer}, over the savings already marked on the site. It comes off by itself at checkout."},
         {"type": "for_you", "text": "Picked for you", "count": 3},
         {"type": "button", "label": "See all books", "url": url},
         {"type": "text", "text": "Gift hampers and pre-orders are not part of the offer. If you also have a coupon, you get whichever saves you more."},

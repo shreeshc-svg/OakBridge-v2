@@ -65,7 +65,7 @@ check(pc.choose(200, 200) == "promo", "a tie keeps the coupon's uses")
 check(pc.choose(0, 0) == "", "neither")
 
 print("-- what customers read --")
-check(pc.offer_text(d) == "10% off every book, up to ₹500 on orders over ₹999", pc.offer_text(d))
+check(pc.offer_text(d) == "Additional 10% off every book, up to ₹500 on orders over ₹999", pc.offer_text(d))
 check(pc.offer_text(flat) == "₹150 off your order on orders over ₹999", pc.offer_text(flat))
 pv = pc.public_view({**d, "id": "x", "created_by": "admin@x"})
 check("created_by" not in pv and pv["label"] == "Diwali Sale" and pv["offer"], "storefront sees no internal fields")

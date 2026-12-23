@@ -95,9 +95,9 @@ import marketing_core as mc  # noqa: E402
 xp, errs = pc.clean({"label": "Christmas Offer", "kind": "percent", "value": 10, "starts_at": "2026-12-23T00:00", "ends_at": "2027-01-01T23:59", "theme": "christmas"})
 fe = B.festive_email(pc.public_view({**xp, "id": "x"}), site="https://www.oakbridge.in")
 hero_ = fe["blocks"][0]
-check(not errs and hero_["tone"] == "christmas" and hero_["text"] == "10% off every book" and "till 1 January" in hero_["note"] and [b["type"] for b in fe["blocks"]].count("for_you") == 1, f"filled from the promotion: {hero_['text']} / {hero_['note']}")
+check(not errs and hero_["tone"] == "christmas" and hero_["text"] == "Additional 10% off every book" and "till 1 January" in hero_["note"] and [b["type"] for b in fe["blocks"]].count("for_you") == 1, f"filled from the promotion: {hero_['text']} / {hero_['note']}")
 h_, t_ = mc.render_email(fe["blocks"], brand={}, contact={"first_name": "Asha", "_picks": []}, link_for=lambda u: u)
-check("#0F3D2E" in h_ and "10% off every book" in h_ and " —  " not in t_ and "Choose your books: https://www.oakbridge.in/books" in t_, "renders with no book on the band, plain text too")
+check("#0F3D2E" in h_ and "Our gift to you: an additional 10% off every book, over the savings" in t_ and " —  " not in t_ and "Choose your books: https://www.oakbridge.in/books" in t_, "renders with no book on the band, plain text too")
 check("you get whichever saves you more" in t_ and B.festive_email(None, site="") is None, "the conditions are said; no offer, no design")
 
 print("-- workshop --")

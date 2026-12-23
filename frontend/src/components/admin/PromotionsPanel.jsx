@@ -27,7 +27,7 @@ const show = (s) => (s ? s.replace("T", " ") : "—");
 
 function preview(f) {
     const v = Number(f.value) || 0;
-    let s = f.kind === "percent" ? `${v}% off every book` : `₹${v.toLocaleString("en-IN")} off your order`;
+    let s = f.kind === "percent" ? `Additional ${v}% off every book` : `₹${v.toLocaleString("en-IN")} off your order`;
     if (f.kind === "percent" && Number(f.max_discount) > 0) s += `, up to ₹${Number(f.max_discount).toLocaleString("en-IN")}`;
     if (Number(f.min_order) > 0) s += ` on orders over ₹${Number(f.min_order).toLocaleString("en-IN")}`;
     return s;
