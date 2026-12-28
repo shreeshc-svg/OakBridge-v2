@@ -24,7 +24,7 @@ const ea = code("components/EditionAlert.jsx");
 check(/useState\(false\)/.test(ea) && /\/edition-alerts/.test(ea) && /className="hidden" aria-hidden="true"/.test(ea), "edition alert: starts off, separate opt-in, honeypot for guests");
 const pb = code("components/PromoBits.jsx");
 check(/thr <= 0 \? "Free delivery on every order" : `Free delivery on orders over/.test(pb), "strip says only what checkout does (threshold aware)");
-check(/if \(!text \|\| \(promo && promo\.banner\)\) return null/.test(pb) && /freeLine\(settings, true\)/.test(pb), "one strip: a promotion carries the free-delivery line");
+check(/if \(!text \|\| \(promo && promo\.banner && !closed\)\) return null/.test(pb) && /freeLine\(settings, true\)/.test(pb), "one strip: a promotion carries the free-delivery line");
 check(/<FreeDeliveryStrip \/>/.test(code("components/Layout.jsx")), "strip on every page");
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");
 process.exit(failed ? 1 : 0);

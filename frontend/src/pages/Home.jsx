@@ -29,6 +29,7 @@ import EbookCta from "../components/EbookCta";
 import HeroFullscreen, { parseIst } from "../components/HeroFullscreen";
 import HeroBento from "../components/HeroBento";
 import MarketingPopup from "../components/MarketingPopup";
+import { WorkshopBadge } from "../components/academy/WorkshopCallout";
 import WhatsNew from "../components/WhatsNew";
 
 // How many titles the "Hot Off the Press" rail will hold. The API is asked for
@@ -107,8 +108,7 @@ const VERTICALS = [
         tagline: "Training programmes for practitioners",
         lede: "Certification tracks and in-house workshops in Law, Tax and Corporate Governance — delivered by our authors and Subject Matter experts.",
         to: "/academy",
-        cta: "Get early access",
-        comingSoon: true,
+        cta: "See the Academy",
     },
 ];
 
@@ -717,6 +717,8 @@ export default function Home() {
                                     Coming Soon
                                 </span>
                             )}
+
+                            {v.id === "training" && <WorkshopBadge name="home" className="relative mt-2 md:mt-3 self-start" />}
 
                             {/*
                              * The description is collapsed on mobile, never cut.

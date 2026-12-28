@@ -25,6 +25,7 @@ the quote from these rules at the moment of booking.
 from __future__ import annotations
 
 import re
+import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
@@ -164,7 +165,9 @@ def attendee_lines(ws: dict, tier: dict, picks: dict, n: int = 1) -> list:
     return lines
 
 
-# Every attendee's address is required (Dec 2026: certificates, delegate kit, records).
+# State and PIN are required for every attendee (owner, 28 Dec 2026): the state sets the
+# invoice's GST split. Street and city were required too and are kept when an older page
+# still sends them, but books are handed over at the workshop, so nothing is posted.
 # State is a fixed list so it's clean in exports and can set the invoice's GST split.
 INDIAN_STATES = (
     "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh",
@@ -183,10 +186,6 @@ def clean_address(a, name: str) -> tuple[Optional[dict], Optional[str]]:
     city = " ".join(str(a.get("city") or "").split())[:80]
     state = str(a.get("state") or "").strip()
     pin = re.sub(r"\s", "", str(a.get("pin") or ""))[:10]
-    if len(line) < 5:
-        return None, f"Enter the address for {name} (house / street / area)."
-    if len(city) < 2:
-        return None, f"Enter the city for {name}."
     if state not in INDIAN_STATES and state != OUTSIDE_INDIA:
         return None, f"Choose the state for {name}."
     if state == OUTSIDE_INDIA:
@@ -296,6 +295,105 @@ def parse_codes(text: str) -> list:
 # order the admin drags them to (Dec 2026). "agenda" is Agenda + Trainers side by
 # side, moved as one block. Register can be moved but never hidden: without it
 # the page can't take a booking.
+def real_agenda(rows) -> list:
+    """The agenda customers may see. The template's sample ("Speaker name", a
+    10:00 start) had been left in a live 4 PM workshop: the page hid it, but
+    Asterisk read it out to customers (28 Dec 2026). A sample row = no agenda yet."""
+    rows = [r for r in rows or [] if isinstance(r, dict)]
+    return [] if any(str(r.get("speaker") or "").strip().lower() == "speaker name" for r in rows) else rows
+
+
+# ------------------------------------------------------------- speakers ---
+# Admin → Academy workshops → Speakers. A speaker is entered while still being
+# asked ("tentative") and reaches customers only once marked "confirmed": people
+# pay because of these names, and tickets aren't refundable. No status = not
+# confirmed, so nothing is ever published by accident.
+SPEAKER_TEXT = (("name", 120), ("role", 160), ("org", 160), ("topic", 200), ("bio", 600), ("photo", 500), ("link", 300))
+SPEAKER_PRIVATE = (("contact", 200), ("note", 500))   # staff only: never in public_view
+_PLACEHOLDER = re.compile(r"(speaker|faculty|trainer) name", re.I)
+
+
+def _t(v, n: int) -> str:
+    return " ".join(str(v if v is not None else "").split())[:n]
+
+
+def _row_id(r: dict, seen: set) -> str:
+    i = re.sub(r"[^a-zA-Z0-9_-]", "", str(r.get("id") or ""))[:40]
+    if not i or i in seen:
+        i = uuid.uuid4().hex[:12]
+    seen.add(i)
+    return i
+
+
+def clean_speakers(rows) -> tuple[list, Optional[str]]:
+    """(rows, None) or ([], why). Order is the order on the page."""
+    out, seen = [], set()
+    for r in [x for x in rows or [] if isinstance(x, dict)][:30]:
+        d = {k: _t(r.get(k), n) for k, n in SPEAKER_TEXT + SPEAKER_PRIVATE}
+        if not d["name"]:
+            return [], "Every speaker needs a name."
+        if d["link"] and not re.match(r"^https://[^\s\"'<>]+$", d["link"], re.I):
+            return [], f"{d['name']}: the profile link must start with https://"
+        if d["photo"] and not re.match(r"^(/api/files/|https://)[^\s\"'<>]+$", d["photo"], re.I):
+            return [], f"{d['name']}: upload the photo, or use an https:// address."
+        out.append({"id": _row_id(r, seen), **d, "status": "confirmed" if r.get("status") == "confirmed" else "tentative", "signs": bool(r.get("signs"))})
+    return out, None
+
+
+def real_trainers(rows, drafts: bool = False) -> list:
+    """What customers may see: confirmed people, public fields only. drafts=True
+    (staff preview) adds the ones not confirmed yet, marked."""
+    out = []
+    for r in [x for x in rows or [] if isinstance(x, dict)]:
+        name = _t(r.get("name"), 120)
+        ok = r.get("status") == "confirmed"
+        if not name or _PLACEHOLDER.fullmatch(name) or not (ok or drafts):
+            continue
+        d = {k: _t(r.get(k), n) for k, n in SPEAKER_TEXT}
+        if "one-line bio" in d["role"]:
+            d["role"] = ""
+        out.append({**d, "name": name, "signs": bool(r.get("signs")), **({} if ok else {"tentative": True})})
+    return out
+
+
+# --------------------------------------------------------------- agenda ---
+_HM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+
+
+def clean_agenda(rows, speakers=None) -> tuple[list, Optional[str]]:
+    ids, out, seen = {s.get("id") for s in speakers or []}, [], set()
+    for r in [x for x in rows or [] if isinstance(x, dict)][:40]:
+        title = _t(r.get("title"), 200)
+        if not title:
+            return [], "Every session needs a title."
+        start, end = (v if _HM.fullmatch(v) else "" for v in (str(r.get("start") or ""), str(r.get("end") or "")))
+        if start and end and end <= start:
+            return [], f"“{title}” ends before it starts."
+        sid = str(r.get("speaker_id") or "")
+        out.append({"id": _row_id(r, seen), "start": start, "end": end, "time": _t(r.get("time"), 60), "title": title, "text": _t(r.get("text"), 500),
+                    "speaker_id": sid if sid in ids else "", "speaker": _t(r.get("speaker"), 120)})
+    return out, None
+
+
+def _clock(hm: str) -> str:
+    h, m = int(hm[:2]), hm[3:]
+    return f"{h % 12 or 12}:{m} {'AM' if h < 12 else 'PM'}"
+
+
+def public_agenda(ws: dict, drafts: bool = False) -> list:
+    """The sessions, once "Show the agenda to customers" is on (agenda_live). A
+    session names its speaker only when that speaker is confirmed."""
+    if not (ws.get("agenda_live") or drafts):
+        return []
+    names = {s.get("id"): _t(s.get("name"), 120) for s in ws.get("trainers") or [] if isinstance(s, dict) and (s.get("status") == "confirmed" or drafts)}
+    out = []
+    for r in real_agenda(ws.get("agenda")):
+        when = f"{_clock(r['start'])}{' – ' + _clock(r['end']) if r.get('end') else ''}" if r.get("start") else r.get("time") or ""
+        out.append({"time": when, "title": r.get("title") or "", "text": r.get("text") or "",
+                    "speaker": (names.get(r["speaker_id"]) or "") if r.get("speaker_id") else r.get("speaker") or ""})
+    return out
+
+
 PAGE_SECTIONS = ("seats", "benefits", "addons", "agenda", "register", "faq")
 ALWAYS_ON = frozenset({"register"})
 

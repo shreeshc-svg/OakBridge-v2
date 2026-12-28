@@ -133,9 +133,17 @@ def init_storage() -> Optional[str]:
     return STORAGE_DIR
 
 
+# A picture whose FILE name is a fresh uuid, in a public folder.
+_ONE_OFF = re.compile(r"/(?:covers|media|email|events)/(?:[^/]+/)*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:jpe?g|png|webp|gif)$")
+
+
 def put_object(path: str, data: bytes, content_type: str) -> dict:
     if _s3_enabled():
         extra = {}
+        if _ONE_OFF.search(path):
+            # Never overwritten (a new picture gets a new name), so browsers may
+            # keep it. Without this every visit asked for every cover again.
+            extra["CacheControl"] = "public, max-age=31536000, immutable"
         if _bucket_for(path) == S3_PRIVATE_BUCKET and S3_PRIVATE_BUCKET:
             # Belt and braces: the bucket should have default encryption on,
             # but a CV must not depend on someone having ticked that box.
@@ -1890,6 +1898,45 @@ async def admin_remove_ebook(book_id: str):
     return {"ok": True}
 
 
+COVER_WIDTH = 1000   # shown at 130–380 px; 1,000 is sharp on every screen
+
+
+def _cover_image(data: bytes, ext: str) -> tuple[bytes, str]:
+    """Shrink a cover to COVER_WIDTH before it is stored. Covers went out exactly
+    as uploaded: one was 10,759 x 16,927 px, others 4–5 MB, for a picture a few
+    hundred pixels wide (23 Dec 2026: 28 had to be shrunk by hand). A smaller
+    cover is kept as it is; so is anything Pillow can't read."""
+    from io import BytesIO
+    from PIL import Image, ImageOps
+    try:
+        im = Image.open(BytesIO(data))
+        if ext == "gif" or im.width <= COVER_WIDTH:
+            return data, ext
+        # The server has 512 MB. A JPEG can be decoded at a fraction of its size
+        # (draft); anything else this big would have to be opened whole.
+        if im.format == "JPEG":
+            im.draft("RGB", (COVER_WIDTH * 2, COVER_WIDTH * 3))
+        if im.width * im.height > 50_000_000:
+            raise HTTPException(status_code=400, detail="This picture is far too large. Save the cover as a JPEG about 1,000 pixels wide and try again.")
+        im = ImageOps.exif_transpose(im)
+        if im.mode in ("RGBA", "LA", "P"):
+            im = im.convert("RGBA")
+            base = Image.new("RGB", im.size, "white")
+            base.paste(im, mask=im.split()[-1])
+            im = base
+        im = im.convert("RGB").resize((COVER_WIDTH, round(im.height * COVER_WIDTH / im.width)), Image.LANCZOS)
+        out = BytesIO()
+        im.save(out, "JPEG", quality=86, optimize=True, progressive=True)
+        return (out.getvalue(), "jpg") if out.tell() < len(data) else (data, ext)
+    except HTTPException:
+        raise
+    except Image.DecompressionBombError:   # over ~179 megapixels: refused before it is opened
+        raise HTTPException(status_code=400, detail="This picture is far too large. Save the cover as a JPEG about 1,000 pixels wide and try again.")
+    except Exception:  # noqa: BLE001 — the original still works, only slower
+        log.warning("cover could not be shrunk; stored as uploaded", exc_info=True)
+        return data, ext
+
+
 @admin_router.post("/uploads/cover")
 async def admin_upload_cover(file: UploadFile = File(...)):
     """Upload a book cover image. Returns a publicly-readable URL for use as cover_image."""
@@ -1908,6 +1955,7 @@ async def admin_upload_cover(file: UploadFile = File(...)):
     """
     data = await uploads_guard.read_limited(file, 8 * 1024 * 1024, "Cover image")
     ext = uploads_guard.require_image(data, "Cover image")
+    data, ext = await asyncio.to_thread(_cover_image, data, ext)
     path = f"{APP_NAME}/covers/{uuid.uuid4()}.{ext}"
     put_object(path, data, f"image/{'jpeg' if ext == 'jpg' else ext}")
     # Public URL served by our own proxy below (works across all browsers without auth headers)

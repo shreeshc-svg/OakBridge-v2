@@ -80,7 +80,7 @@ def format_workshop(pv: dict) -> str:
          f"Status: {state}." + (f" Seats: {pv['seats_text'].replace('{seats}', str(pv.get('capacity')))}." if pv.get("seats_text") else "")
          + (f" Only {pv['few_left']} seats left." if pv.get("few_left") else ""),
          f"Up to {pv.get('max_per_booking')} attendees per booking; no account needed. Every attendee must give full name, an active email, "
-         "a WhatsApp number and their address. Billing name and GSTIN (optional) go on one GST invoice for the booking."]
+         "a WhatsApp number, their state and PIN code. Billing name and GSTIN (optional) go on one GST invoice for the booking."]
     if t:
         g = []
         if t.get("price2"):
@@ -94,7 +94,7 @@ def format_workshop(pv: dict) -> str:
     if pv.get("ladder") and on.get("seats", True):
         L.append("Seat types in order (names and prices only — never dates): " + "; ".join(
             f"{x.get('name')} {_inr(x.get('price'))}" + (f" (2: {_inr(x['price2'])} each, 3+: {_inr(x['price3'])} each)" if x.get("price2") and x.get("price3") else "")
-            + {"on": " [on now]", "next": " [next]", "past": " [over]"}.get(x.get("state"), "") for x in pv["ladder"]) + ". Every seat is the same seat.")
+            + {"on": " [on now]", "next": " [next]"}.get(x.get("state"), "") for x in pv["ladder"] if x.get("state") != "past") + ". Every seat is the same seat.")
     pc = pv.get("price_card") or {}
     if pc.get("perks"):
         L.append("Highlights: " + "; ".join(pc["perks"]) + ".")
@@ -110,11 +110,13 @@ def format_workshop(pv: dict) -> str:
         L.append(f"Free for every paying attendee: eBook \"{pv['free_ebook']['title']}\" on the Oakbridge eReader — code emailed with the booking confirmation.")
     if pv.get("benefits") and on.get("benefits", True):
         L.append("What every attendee gets: " + " | ".join(f"{b.get('title')}: {_clip(b.get('text'), 200)}" for b in pv["benefits"]))
-    if on.get("agenda", True):
-        if pv.get("agenda"):
-            L.append("Agenda: " + " | ".join(f"{a.get('time')} {a.get('title')}" + (f" ({a['speaker']})" if a.get("speaker") else "") for a in pv["agenda"]))
-        if pv.get("trainers"):
-            L.append("Trainers: " + "; ".join(f"{p.get('name')}" + (f" — {p['role']}" if p.get("role") else "") for p in pv["trainers"]))
+    if pv.get("trainers"):   # shown on the page wherever the agenda is
+        L.append("Speakers: " + "; ".join(f"{p.get('name')}" + (f" — {', '.join(x for x in (p.get('role'), p.get('org')) if x)}" if p.get("role") or p.get("org") else "")
+                                      + (f" (covers: {p['topic']})" if p.get("topic") else "") for p in pv["trainers"]))
+    else:
+        L.append("Speakers: not announced yet (never name or guess any).")
+    if on.get("agenda", True) and pv.get("agenda"):
+        L.append("Agenda: " + " | ".join(f"{a.get('time')} {a.get('title')}" + (f" ({a['speaker']})" if a.get("speaker") else "") for a in pv["agenda"]))
     elif (pv.get("agenda_soon") or {}).get("title"):
         L.append(f"Agenda: not published yet — {pv['agenda_soon'].get('text') or pv['agenda_soon']['title']} (don't guess sessions or speakers).")
     if on.get("faq", True):
@@ -222,7 +224,7 @@ async def chat_context(message: str, history_text: str = "", user: Optional[dict
                   "say it isn't published yet and give info@oakbridge.in.\n"
                   "- Quote prices exactly as above. Never give the dates on which prices change, and never give a seat count unless "
                   "'Only N seats left' appears above.\n"
-                  "- Bookings are final — no refunds once paid (unless the terms above say otherwise).\n"
+                  "- Bookings are final — no refunds if the customer can't come. If OakBridge itself cancels or postpones, follow the FAQ and terms above.\n"
                   "- To book: send them to the page with [[go:/academy]] (the form is under 'Register').\n")
     if lines:
         block += ("\nWORKSHOP BOOKINGS OF THIS CUSTOMER (theirs — share only these; never reveal eBook codes, phone numbers or "

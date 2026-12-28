@@ -175,8 +175,28 @@ check(q["attendees"][0]["whatsapp"] == "+919876543210", "WhatsApp normalised to 
 _, why = core.quote(W, D("2026-12-16"), [{**A, "email": f"a{i}@x.in"} for i in range(11)])
 check(why and "Up to 10" in why, "max 10 attendees per booking")
 
-print("-- address (mandatory) + GST split --")
-for bad, label in (({}, "missing"), ({**ADDR, "line": "x"}, "no street"), ({**ADDR, "city": ""}, "no city"), ({**ADDR, "state": "Gotham"}, "unknown state"),
+print("-- state + PIN (mandatory) + GST split --")
+q_, why = core.quote(W, D("2026-12-16"), [{**A, "address": {"state": "Haryana", "pin": "122018"}}])
+check(not why and q_["tax_split"] == "cgst_sgst" and q_["attendees"][0]["address"]["pin"] == "122018", "state and PIN alone are enough; the state still sets the GST split")
+print("-- sample content never reaches a customer --")
+check(core.real_agenda(core.DEFAULT_WORKSHOP["agenda"]) == [] and len(core.real_agenda([{"time": "4 PM", "title": "Welcome", "speaker": ""}])) == 1, "the template's agenda isn't shown; a real one is")
+PPL = [{"name": "Speaker name", "status": "confirmed"}, {"id": "s1", "name": " A Rao ", "role": "Advocate", "org": "Rao LLP", "status": "confirmed", "contact": "98100", "note": "fee agreed", "signs": True},
+       {"id": "s2", "name": "B Sen", "status": "tentative"}, {"name": "C Old"}, {"name": ""}, "x"]
+rt = core.real_trainers(PPL)
+check([p["name"] for p in rt] == ["A Rao"] and rt[0]["org"] == "Rao LLP", "customers see confirmed speakers only; no status = not confirmed")
+check("contact" not in rt[0] and "note" not in rt[0] and "98100" not in str(rt), "the team's phone and notes never leave Admin")
+check([(p["name"], p.get("tentative")) for p in core.real_trainers(PPL, drafts=True)] == [("A Rao", None), ("B Sen", True), ("C Old", True)], "a staff preview shows the others, marked")
+cl, why = core.clean_speakers([{"name": "A", "id": "x"}, {"name": "B", "id": "x", "status": "published"}, 5])
+check(not why and len({c["id"] for c in cl}) == 2 and all(c["status"] == "tentative" for c in cl), "each row gets its own id; an unknown status is not confirmed")
+check(core.clean_speakers([{"name": " "}])[1] and core.clean_speakers([{"name": "A", "link": "javascript:x"}])[1] and core.clean_speakers([{"name": "A", "photo": "data:x"}])[1], "no name, or an unsafe link or photo: refused")
+ag, why = core.clean_agenda([{"title": "Welcome", "start": "16:00", "end": "16:30", "speaker_id": "s1"}, {"title": "Panel", "speaker_id": "gone", "speaker": "All speakers"}, {"title": "Close", "start": "25:99", "time": "After dinner", "speaker_id": "s2"}], PPL[1:3])
+check(not why and ag[1]["speaker_id"] == "" and ag[2]["start"] == "", "a deleted speaker or an impossible time is dropped")
+check(core.clean_agenda([{"title": "X", "start": "17:00", "end": "16:00"}])[1] and core.clean_agenda([{"title": ""}])[1], "ends before it starts, or no title: refused")
+wa_ = {"trainers": PPL[1:3], "agenda": ag}
+check(core.public_agenda(wa_) == [] and len(core.public_agenda(wa_, drafts=True)) == 3, "a draft agenda is for staff only")
+pa = core.public_agenda({**wa_, "agenda_live": True})
+check([(r["time"], r["speaker"]) for r in pa] == [("4:00 PM – 4:30 PM", "A Rao"), ("", "All speakers"), ("After dinner", "")], f"shown: times in words; an unconfirmed speaker's name stays hidden ({pa})")
+for bad, label in (({}, "missing"), ({**ADDR, "state": ""}, "no state"), ({**ADDR, "state": "Gotham"}, "unknown state"),
                    ({**ADDR, "pin": "12345"}, "5-digit PIN"), ({**ADDR, "pin": "022001"}, "PIN starting 0")):
     _, why = core.quote(W, D("2026-12-16"), [{**A, "address": bad}])
     check(bool(why), f"address refused: {label}")
@@ -224,6 +244,14 @@ async def main():
         check(False, "booking refused while hidden")
     except HTTPException as e:
         check(e.status_code == 400 and "open" in str(e.detail), "booking refused while hidden")
+    check(w["agenda"] == [] and w["trainers"] == [], "a new workshop starts with no sample speakers or sessions")
+    try:
+        ws_mod.clean_update({"agenda_live": True}, w)
+        check(False, "an empty agenda can't be shown")
+    except HTTPException:
+        check(True, "an empty agenda can't be shown")
+    up = ws_mod.clean_update({"agenda": []}, {**w, "agenda_live": True})
+    check(up == {"agenda": [], "agenda_live": False}, "deleting the last session also hides the agenda")
     pv = (await ws_mod.adm_preview(wid))["workshop"]
     check(pv["preview"] and pv["state"] in ("open", "closed") and "code" not in pv["free_ebook"], "admin preview works; free code never public")
     check(all("start" not in t and "end" not in t for t in pv["ladder"]), "public view has no tier dates")
@@ -415,6 +443,32 @@ async def main():
 
     print("-- admin bookings --")
     r = await ws_mod.adm_bookings(wid, q="vik", status="paid")
+    fixb = r["rows"][0]
+    i0 = next(i for i, a in enumerate(fixb["attendees"]) if "vik" in (a["name"] + a["email"]).lower())
+    a0 = fixb["attendees"][i0]
+    E = lambda **k: ws_mod.AttendeeEdit(**{"attendee": i0, "name": a0["name"], "email": a0["email"], "whatsapp": a0["whatsapp"], "org": a0.get("org") or "", **k})  # noqa: E731
+    er = await ws_mod.adm_edit_attendee(wid, fixb["id"], E(name=a0["name"] + " K"), user=SA)
+    after = (await db.workshop_bookings.find_one({"id": fixb["id"]}, {"_id": 0}))
+    check(er["changed"] == ["name"] and after["attendees"][i0]["name"].endswith(" K") and after["attendees"][i0].get("address") == a0.get("address") and after["total"] == fixb["total"]
+          and after["billing"] == fixb["billing"], "attendee name corrected; address, billing and price untouched")
+    for bad in ({"email": "nope"}, {"whatsapp": "123"}, {"name": ""}):
+        try:
+            await ws_mod.adm_edit_attendee(wid, fixb["id"], E(**bad), user=SA)
+            check(False, f"bad correction refused {bad}")
+        except HTTPException as e:
+            check(e.status_code == 400, f"bad correction refused {bad}")
+    await ws_mod.adm_edit_attendee(wid, fixb["id"], E(), user=SA)   # put it back for the checks below
+    cur_ = await db.workshops.find_one({"id": wid}, {"_id": 0})
+    try:
+        await ws_mod.adm_update(wid, ws_mod.WorkshopIn(trainers=[{"name": "Z"}], base_updated_at="older"), user=SA)
+        check(False, "a save over somebody else's change is refused")
+    except HTTPException as e:
+        check(e.status_code == 409, "a save over somebody else's change is refused")
+    await ws_mod.adm_update(wid, ws_mod.WorkshopIn(trainers=[{"name": "Z", "status": "confirmed"}], base_updated_at=cur_.get("updated_at") or ""), user=SA)
+    cp = await ws_mod.adm_create(ws_mod.CreateIn(copy_from=wid), user=SA)
+    check(cp["id"] != wid and cp["slug"] != cur_["slug"] and cp["published"] is False and cp["seats_used"] == 0 and cp["tiers"] == cur_["tiers"]
+          and cp["trainers"][0]["status"] == "tentative" and "created_by" in cp, "a copy: same content, hidden, no bookings, speakers to confirm again")
+    await db.workshops.delete_one({"id": cp["id"]})
     check(len(r["rows"]) == 1 and r["summary"]["books"] == {"b1": 2, "b2": 2} and r["summary"]["ebooks"]["e1"] == 2, "search + books to hand over totals")
     await ws_mod.adm_checkin(wid, b1["booking_id"], ws_mod.CheckinIn(attendee=1), user=SA)
     check((await ws_mod.adm_bookings(wid))["summary"]["checked_in"] == 1, "check-in counted")

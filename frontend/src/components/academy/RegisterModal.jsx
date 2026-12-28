@@ -18,7 +18,10 @@ import { useAuth } from "../../context/AuthContext";
  *   2 Books (per attendee, optional; no such step if the workshop has none) →
  *   3 Address & pay (each attendee's address, billing name, GSTIN, T&C, Pay)
  *
- * The address is asked LAST (Dec 2026): of 52 people who opened the form from an
+ * Only state (it decides CGST+SGST or IGST) and PIN are asked since 28 Dec 2026: books are
+ * handed over at the workshop, so nothing is posted and a street address was 2 more boxes
+ * per person for no use.
+ * They are asked LAST (Dec 2026): of 52 people who opened the form from an
  * email, none got past a first step that wanted eight fields each. It is still
  * required for every attendee — the server refuses a booking without it.
  *
@@ -29,7 +32,7 @@ import { useAuth } from "../../context/AuthContext";
  * Pay is off and the test-email tools show instead.
  */
 const C = { ind: "#2A2163", ind2: "#3B2F86", lav: "#7C73D9", lavbg: "#EEECFB" };
-const EMPTY = () => ({ name: "", email: "", whatsapp: "", org: "", address: { line: "", city: "", state: "", pin: "" }, books: [], ebooks: [] });
+const EMPTY = () => ({ name: "", email: "", whatsapp: "", org: "", address: { state: "", pin: "" }, books: [], ebooks: [] });
 
 // The address belongs to step 3, everything else about a person to step 1. An error
 // key is "<attendee index>.<field>", so this is what decides which step shows it.
@@ -155,8 +158,6 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
         people.forEach((a, i) => {
             if (same && i) return;   // a copy of attendee 1's, with no fields of its own to highlight
             const ad = a.address;
-            if (ad.line.trim().length < 5) e[`${i}.line`] = "House / flat, street and area";
-            if (ad.city.trim().length < 2) e[`${i}.city`] = "City";
             if (!ad.state) e[`${i}.state`] = "Choose the state";
             const pin = ad.pin.replace(/\s/g, "");
             if (ad.state === OUTSIDE_INDIA ? !POSTAL_RE.test(pin) : !PIN_RE.test(pin)) e[`${i}.pin`] = ad.state === OUTSIDE_INDIA ? "Postal code" : "6-digit PIN code";
@@ -230,7 +231,7 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
         setStep(step === 1 && hasBooks ? 2 : 3);
     };
     const back = () => setStep(step === 3 && hasBooks ? 2 : 1);
-    const stepNames = hasBooks ? ["You", "Books (optional)", "Address & pay"] : ["You", "Address & pay"];
+    const stepNames = hasBooks ? ["You", "Books (optional)", "Review & pay"] : ["You", "Review & pay"];
     const shownStep = hasBooks ? step : step === 3 ? 2 : 1;
     const actionLabel = step === 3 ? (paying ? "Opening secure payment…" : `Pay ${formatINR(total)} securely`) : "Continue →";
     const sp = seatPrice(tier, n);
@@ -262,7 +263,7 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
                                 <div className={`flex justify-between gap-3 text-sm py-1 ${l.kind === "free" ? "text-[#15803D] text-xs" : ""}`}>
                                     <span>{l.label} {l.kind !== "free" && <span className="text-[11px] text-[#6B7280]">({l.gst ? "incl. GST" : "no GST"})</span>}</span><span>{formatINR(l.amount)}</span>
                                 </div>
-                                {l.saving > 0 && <div className="flex justify-between text-xs text-[#15803D] pb-1"><span>{l.kind === "seat" ? `Group price (was ${formatINR(l.amount + l.saving)})` : "Bundle price"}</span><span>−{formatINR(l.saving)}</span></div>}
+                                {l.saving > 0 && /* The amount above already has it: a "−₹500" on the right read as one more deduction. */ <div className="text-xs text-[#15803D] pb-1">{l.kind === "seat" ? "Group price" : "Bundle price"}: you save {formatINR(l.saving)} (was {formatINR(l.amount + l.saving)})</div>}
                             </React.Fragment>
                         ))}
                     </div>
@@ -394,11 +395,9 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
                                             </div>
                                             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mt-3">
                                                 {same && i > 0 ? (
-                                                    <p className="col-span-full text-sm text-[#4B5563]">Same address as {people[0].name}</p>
+                                                    <p className="col-span-full text-sm text-[#4B5563]">Same state and PIN code as {people[0].name}</p>
                                                 ) : (
                                                     <>
-                                                        <div className="col-span-full"><Field id={id("line")} label="Address — house / flat, street, area *" err={err("line")} value={a.address.line} onChange={(v) => setAddr(i, { line: v })} autoComplete={i ? "off" : "street-address"} /></div>
-                                                        <Field id={id("city")} label="City *" err={err("city")} value={a.address.city} onChange={(v) => setAddr(i, { city: v })} autoComplete={i ? "off" : "address-level2"} />
                                                         <div className="text-xs text-[#4B5563]">
                                                             <label htmlFor={id("state")}>State *</label>
                                                             <select id={id("state")} value={a.address.state} onChange={(e) => setAddr(i, { state: e.target.value })} autoComplete={i ? "off" : "address-level1"} className={inputClass(err("state"))} {...errorProps(id("state"), err("state"))}>
@@ -407,7 +406,7 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
                                                             <FieldError id={id("state")} err={err("state")} />
                                                         </div>
                                                         {/* Number pad for an Indian PIN; the full keyboard abroad, where postal codes have letters. */}
-                                                        <div className="col-span-2 lg:col-span-1"><Field id={id("pin")} label={abroad ? "Postal code *" : "PIN code *"} inputMode={abroad ? "text" : "numeric"} err={err("pin")} value={a.address.pin} onChange={(v) => setAddr(i, { pin: v })} autoComplete={i ? "off" : "postal-code"} /></div>
+                                                        <div><Field id={id("pin")} label={abroad ? "Postal code *" : "PIN code *"} inputMode={abroad ? "text" : "numeric"} err={err("pin")} value={a.address.pin} onChange={(v) => setAddr(i, { pin: v })} autoComplete={i ? "off" : "postal-code"} /></div>
                                                     </>
                                                 )}
                                                 <div className="col-span-full"><Field id={id("org")} label="Organisation / designation (optional)" value={a.org} onChange={(v) => set(i, { org: v })} autoComplete={i ? "off" : "organization"} /></div>
@@ -417,7 +416,7 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
                                         {i === 0 && n > 1 && (
                                             <label className="flex gap-2.5 text-sm p-3 mb-3 border border-[#E5E7EB] bg-white">
                                                 <input type="checkbox" checked={same} onChange={(e) => tickSame(e.target.checked)} className="mt-1 shrink-0" data-testid="reg-same-address" />
-                                                <span>Same address for all attendees</span>
+                                                <span>Same state and PIN code for all attendees</span>
                                             </label>
                                         )}
                                     </React.Fragment>

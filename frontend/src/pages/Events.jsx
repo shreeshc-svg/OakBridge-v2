@@ -31,6 +31,7 @@ function renderRich(text, color = "#F59E0B") {
 }
 import { ArrowUpRight, Calendar, MapPin, Users, Sparkles, Mic, BookOpen, Award, Music, Smile, ShoppingBag, Brain, Building2 } from "lucide-react";
 import { breadcrumbLd } from "../lib/schema";
+import WorkshopCallout from "../components/academy/WorkshopCallout";
 
 // Through mediaUrl so these seeded banners follow REACT_APP_MEDIA_BASE too.
 const ASSET = (p) => mediaUrl(p);
@@ -695,6 +696,9 @@ export default function Events() {
                     </div>
                 </div>
             </section>
+
+            {/* The Academy workshop on sale now, if any: the only event here a visitor can book today. */}
+            <WorkshopCallout name="events" className="md:!px-12 lg:!px-16 2xl:!px-24 3xl:!px-40" />
 
             {eventOrder.map((key) => (
                 <React.Fragment key={key}>{sectionMap[key]}</React.Fragment>

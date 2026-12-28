@@ -58,7 +58,7 @@ async def _workshop(preview: bool, wid: str = "") -> Optional[dict]:
         return None
     await workshops.release_expired(ws["id"])
     ws = await db.workshops.find_one({"id": ws["id"]}, {"_id": 0})
-    return workshops.public_view(ws, preview=preview and not ws.get("published"))
+    return workshops.public_view(ws, preview=preview and not ws.get("published"), drafts=preview)
 
 
 def _view(d: dict) -> dict:

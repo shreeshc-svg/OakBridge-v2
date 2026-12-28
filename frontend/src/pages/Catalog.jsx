@@ -7,6 +7,7 @@ import { Search, SlidersHorizontal, X, Clock, BookOpen, Download } from "lucide-
 import BookCard from "../components/BookCard";
 import { fetchBooks, fetchBooksWithMeta, fetchCategories, fetchSiteContent, fetchSettings, mediaUrl, logSearch, fetchSuggestIndex, fetchAuthors, recordRewriteClick } from "../lib/api";
 import { PromoBar } from "../components/PromoBits";
+import WorkshopCallout, { wantsWorkshop } from "../components/academy/WorkshopCallout";
 import { PodExplore } from "../components/PodBits";
 import { useCart } from "../context/CartContext";
 import EbookCta from "../components/EbookCta";
@@ -849,6 +850,8 @@ export default function Catalog() {
                     <EbookCta variant="bar" site={site} className="mb-6" />
                     {/* Festive offer, when one is live (Admin → Coupons & Promotions). */}
                     <PromoBar className="mb-6" />
+                    {/* Someone searching "dpdp" or "workshop" found only books. */}
+                    {wantsWorkshop(search) && <WorkshopCallout name="search" soft className="mb-6" />}
                     {/* New service: point readers to the Print on Demand shelf. */}
                     {category !== "print-on-demand" && podSchedule?.explore_strip === true && (
                         <PodExplore className="mb-6" showNew={podSchedule?.show_new === true} count={cats.find((c) => c.id === "print-on-demand")?.book_count || 0}

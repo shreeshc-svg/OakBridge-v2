@@ -53,7 +53,7 @@ check(ac.includes('previewId !== "page" ? previewId : ""') && /\/admin\/academy-
 check(/useBootState\("academyPage", null\)/.test(ac), "hydrates from boot state (no React #418)");
 // pop-up
 check(/role: "dialog", "aria-modal": "true"/.test(modal) && /e\.key === "Escape"/.test(modal) && /document\.body\.style\.overflow = "hidden"/.test(modal), "pop-up: real dialog, Esc closes, page locked behind");
-check(/hasBooks \? \["You", "Books \(optional\)", "Address & pay"\] : \["You", "Address & pay"\]/.test(modal) && /api\.post\("\/workshops\/book"/.test(modal) && /api\.post\("\/workshops\/verify"/.test(modal), "3 named steps (2 without books); books via the same server booking + verify");
+check(/hasBooks \? \["You", "Books \(optional\)", "Review & pay"\] : \["You", "Review & pay"\]/.test(modal) && /api\.post\("\/workshops\/book"/.test(modal) && /api\.post\("\/workshops\/verify"/.test(modal), "3 named steps (2 without books); books via the same server booking + verify");
 // Registration order (Dec 2026): step 1 = who you are, step 3 = where you live. Each step's own
 // source is cut out so a field that drifts back to the wrong step fails here.
 const at = (s) => { const i = modal.indexOf(s); if (i < 0) throw new Error(`RegisterModal: "${s}" not found`); return i; };
@@ -61,9 +61,9 @@ const step1 = modal.slice(at("{!isOpen && a.name"), at("{step === 2 && ("));
 const step3 = modal.slice(at("{step === 3 && ("), at("{/* Back is here on every screen"));
 const labels = (s) => [...s.matchAll(/label=(?:"([^"]+)"|\{abroad \? "([^"]+)")/g)].map((m) => m[1] || m[2]);
 check(labels(step1).join(" | ") === "Full name * | Email * | WhatsApp number *" && !/<select/.test(step1), "step 1 asks name, email and WhatsApp only");
-check(/Address — house/.test(step3) && /City \*/.test(step3) && />State \*</.test(step3) && /"Postal code \*" : "PIN code \*"/.test(step3) && /Organisation \/ designation \(optional\)/.test(step3) && /GSTIN \(optional/.test(step3), "step 3 asks the address (required), organisation and GSTIN (optional)");
+check(!/street|house|City \*/i.test(step3) && />State \*</.test(step3) && /"Postal code \*" : "PIN code \*"/.test(step3) && /Organisation \/ designation \(optional\)/.test(step3) && /GSTIN \(optional/.test(step3), "step 3 asks state and PIN (required), organisation and GSTIN (optional); no street or city (owner, 28 Dec 2026)");
 const fn = (name) => { const s = modal.slice(at(`const ${name} = `)); return s.slice(0, s.search(/\r?\n    \};/)); };
-check(!/\.(line|city|state|pin)`\]/.test(fn("checkDetails")) && ["line", "city", "state", "pin"].every((k) => fn("checkAddresses").includes("`${i}." + k + "`")), "step 1 is checked without the address; every address part still is");
+check(!/\.(line|city|state|pin)`\]/.test(fn("checkDetails")) && ["state", "pin"].every((k) => fn("checkAddresses").includes("`${i}." + k + "`")), "step 1 is checked without state and PIN; step 3 checks both");
 check(/step === 1 && stopAt\(checkDetails\(\)/.test(fn("next")) && /stopAt\(\{ \.\.\.checkDetails\(\), \.\.\.checkAddresses\(\), \.\.\.checkReview\(\) \}/.test(fn("pay")) && fn("pay").indexOf("stopAt") < fn("pay").indexOf("/workshops/book"), "Continue checks step 1; Pay checks everything before booking");
 check(/if \(DETAIL_KEY\.test\(key\)\) \{ setStep\(1\);/.test(fn("stopAt")) && /setJump\(\{ key \}\)/.test(fn("stopAt")) && /scrollIntoView\(\{ block: "center" \}\)/.test(modal), "only a name/email/WhatsApp error goes back to step 1; the first bad field is focused and scrolled to");
 // The rule itself, run: which step owns an error key.
@@ -81,7 +81,7 @@ check(["ws.title", "ws.lead", "ws.time_text", "ws.venue", "workshopDate(ws.date)
 check(/ws\.next_tier\?\.price > tier\.price && /.test(modal) && !/tier\.(start|end|until|date)/.test(modal + parts), "next price shown when there is one; never when it changes");
 // Phones and accessibility
 check(/htmlFor=\{id\}/.test(parts) && /<input id=\{id\}/.test(parts) && /"aria-invalid": true, "aria-describedby"/.test(parts) && !/<Field (?!id=)/.test(modal), "every field: label tied to its box, errors tied to the field");
-check(/type="email" inputMode="email"/.test(step1) && /type="tel" inputMode="tel"/.test(step1) && /inputMode=\{abroad \? "text" : "numeric"\}/.test(step3) && ["name", "email", "tel"].every((k) => step1.includes(`"off" : "${k}"`)) && ["street-address", "address-level2", "address-level1", "postal-code"].every((k) => step3.includes(`"off" : "${k}"`)), "right keyboard and autofill for each field (letters allowed in a foreign postal code)");
+check(/type="email" inputMode="email"/.test(step1) && /type="tel" inputMode="tel"/.test(step1) && /inputMode=\{abroad \? "text" : "numeric"\}/.test(step3) && ["name", "email", "tel"].every((k) => step1.includes(`"off" : "${k}"`)) && ["address-level1", "postal-code"].every((k) => step3.includes(`"off" : "${k}"`)), "right keyboard and autofill for each field (letters allowed in a foreign postal code)");
 check(/input:not\(\[type="checkbox"\]\)[\s\S]{0,200}font-size: max\(16px, 1em\) !important/.test(r("index.css")) && /SCROLL_ROOM = "scroll-mt-\d+ scroll-mb-\d+"/.test(parts), "phones: 16px fields (no iOS zoom); a focused field clears the bottom bar");
 check(/asPage \? "sticky z-30 !pr-\[88px\]/.test(modal) && !/z-\[61\]/.test(modal) && /mx-auto md:grid md:grid-cols/.test(modal), "phone bar: clear of the chat button, under the cookie banner and open chat; its parent isn't a grid (or it can't stick)");
 check(/const actionLabel = .*"Continue →"/.test(modal) && /Don't need a book\? Just press Continue/.test(modal) && !/Next →/.test(modal), "Continue buttons; the books step says it can be skipped");

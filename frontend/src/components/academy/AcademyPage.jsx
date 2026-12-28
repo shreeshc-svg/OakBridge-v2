@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import Seo from "../Seo";
 import RegisterModal from "./RegisterModal";
 import { formatINR, mediaUrl, subscribeNewsletter } from "../../lib/api";
+import { longDay } from "../../lib/workshopDay";
 import { fillCard, seatPrice } from "../../lib/workshopPrice";
 import { useFormShield, HoneypotField } from "../../lib/formShield";
 import { trackAcademy, trackAcademyOnce, clickLabel } from "../../lib/academyTrack";
@@ -24,7 +25,10 @@ import { useAuth } from "../../context/AuthContext";
  */
 const C = { ind: "#2A2163", ind2: "#3B2F86", lav: "#7C73D9", lavbg: "#EEECFB", lav2: "#D9D5F8", cream: "#FBF8F1" };
 const DEFAULT_LOGO = "/academy-logo.svg";
-const fmtDate = (d) => { try { return new Date(`${d}T00:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }); } catch { return d; } };
+const fmtDate = (d) => longDay(d) || d;
+// "Speaker name" / "Faculty name" are the template's own placeholders, not people.
+const realPeople = (list) => (list || []).filter((p) => (p?.name || "").trim() && !/^(speaker|faculty|trainer) name$/i.test(p.name.trim()));
+const initials = (name) => String(name || "").split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && !/^(dr|mr|ms|mrs|adv|prof)\.?$/i.test(w)).slice(0, 2).map((w) => w[0]).join("");
 const lines = (s) => String(s || "").split("\n").map((x) => x.trim()).filter(Boolean);
 const split = (s) => { const m = String(s).split(/\s+[—–-]\s+/); return [m[0], m.slice(1).join(" — ")]; };
 // "**bold** rest" -> <b>bold</b> rest (the only formatting admins get; everything else is plain text)
@@ -72,7 +76,8 @@ export default function AcademyPage({ page, ws, preview = false }) {
         const qs = q.toString();
         navigate(`/academy/register${qs ? `?${qs}` : ""}`, { replace: true });
     }, [canBook, preview, navigate, ws?.max_per_booking]);
-    const ctx = { ws, canBook, openReg, waitId, logo: img(intro.logo) || DEFAULT_LOGO };
+    // The agenda shows under the speakers unless the page has its own Agenda section.
+    const ctx = { ws, canBook, openReg, waitId, agendaBlock: blocks.some((b) => b.type === "agenda"), logo: img(intro.logo) || DEFAULT_LOGO };
     // Insights (Dec 2026): one visit per session + every button/link click on the page.
     // Never in the staff preview; staff browsers are skipped inside trackAcademy.
     const { isAuthenticated } = useAuth();
@@ -132,7 +137,7 @@ function Block({ b, ctx, band }) {
     const P = { b, ctx, band };
     switch (b.type) {
         case "carousel": return <Carousel {...P} />;
-        case "workshop": return <WorkshopCard {...P} />;
+        case "workshop": return <><WorkshopCard {...P} /><Speakers ctx={ctx} />{!ctx.agendaBlock && (ctx.ws?.agenda || []).length > 0 && <Agenda b={{ id: "agenda", eyebrow: "Agenda", title: "What happens on the day" }} ctx={ctx} />}</>;
         case "comparison": return <Comparison {...P} />;
         case "list": return <ListBlock {...P} />;
         case "benefits": return <Benefits {...P} />;
@@ -336,6 +341,35 @@ function WorkshopCard({ b, ctx, band }) {
     );
 }
 
+/* Who teaches it, right under the price: Admin → Academy workshops → Speakers.
+   Nothing until a name is entered there, so no placeholder can reach a customer. */
+function Speakers({ ctx }) {
+    const people = realPeople(ctx.ws?.trainers);
+    if (!people.length) return null;
+    return (
+        <Section id="speakers" band="white">
+            <Wrap>
+                <Eyebrow className="text-center">Your speakers</Eyebrow>
+                <H2 className="text-center">Learn from people who work with the DPDP Act</H2>
+                <div className="flex flex-wrap justify-center gap-4 mt-6" data-testid="academy-speakers">
+                    {people.map((p, i) => (
+                        <div key={i} className="w-full sm:w-[260px] border border-[#E5E7EB] p-5 text-center" style={{ background: C.cream }}>
+                            {p.photo ? <img src={img(p.photo)} alt={p.name} className="w-28 h-28 rounded-full mx-auto mb-3 object-cover" loading="lazy" />
+                                : <div className="w-28 h-28 rounded-full mx-auto mb-3 flex items-center justify-center font-serif text-3xl text-white" style={{ background: C.ind }} aria-hidden="true">{initials(p.name)}</div>}
+                            <b className="text-[17px]" style={{ color: C.ind }}>{p.name}</b>
+                            {p.tentative && <div className="text-xs font-semibold text-[#B45309]">Not confirmed: only staff see this</div>}
+                            {(p.role || p.org) && <div className="text-sm text-[#4B5563] mt-1">{[p.role, p.org].filter(Boolean).join(", ")}</div>}
+                            {p.topic && <div className="text-sm mt-2" style={{ color: C.ind2 }}>{p.topic}</div>}
+                            {p.bio && <p className="text-[13px] text-[#4B5563] mt-2 leading-relaxed">{p.bio}</p>}
+                            {p.link && <a href={p.link} target="_blank" rel="noopener noreferrer" className="inline-block text-[13px] underline mt-2" style={{ color: C.ind }}>View profile</a>}
+                        </div>
+                    ))}
+                </div>
+            </Wrap>
+        </Section>
+    );
+}
+
 /* the sticky section menu (from sections that have a menu label) */
 function SubNav({ items, ctx }) {
     const [on, setOn] = useState(items[0]?.id);
@@ -359,7 +393,6 @@ function SubNav({ items, ctx }) {
 
 /* Why DPDP · why now — headline + side box + one comparison table (one column at a time on phones) */
 function Comparison({ b, ctx, band }) {
-    const [side, setSide] = useState("before");
     const rows = b.rows || [];
     // No row uses the first ("Aspect") column -> don't draw it (it left a wide empty column).
     const hasAspect = rows.some((r) => (r.aspect || "").trim());
@@ -383,11 +416,8 @@ function Comparison({ b, ctx, band }) {
                 </div>
                 {rows.length > 0 && (
                     <>
-                        <div className="md:hidden flex border border-[#E5E7EB] bg-white mb-2.5" role="tablist">
-                            {[["before", b.before_label], ["after", b.after_label]].map(([k, l]) => (
-                                <button key={k} type="button" role="tab" aria-selected={side === k} onClick={() => setSide(k)} className="flex-1 py-2.5 text-sm font-semibold" style={side === k ? { background: C.ind, color: "#fff" } : { color: "#6B7280" }}>{l}</button>
-                            ))}
-                        </div>
+                        {/* Phones: each row stacked, before then after. It was two tabs opening on
+                            "Before", so what people LEARN was behind a tap only 4 made (Dec 2026). */}
                         <table className="w-full border-collapse bg-white border border-[#E5E7EB] text-sm" data-testid="academy-comparison">
                             <thead className="hidden md:table-header-group"><tr className="bg-[#F5F7FA]" style={{ color: C.ind }}>
                                 {hasAspect && <th className="p-3 text-left" />}
@@ -396,10 +426,10 @@ function Comparison({ b, ctx, band }) {
                             </tr></thead>
                             <tbody>
                                 {rows.map((r, i) => (
-                                    <tr key={i} className="border-t border-[#E5E7EB] align-top">
-                                        {hasAspect && <td className="p-3 font-semibold w-[34%] md:w-[16%]" style={{ color: C.ind }}>{r.aspect}</td>}
-                                        <td className={`p-3 ${hasAspect ? "" : "md:w-[38%]"} ${side === "before" ? "" : "hidden md:table-cell"}`}><span className="text-[#DC2626]">✕ </span>{r.before}</td>
-                                        <td className={`p-3 bg-[#F0FDF4] ${side === "after" ? "" : "hidden md:table-cell"}`}><span className="text-[#15803D] font-bold">✓ </span>{r.after}</td>
+                                    <tr key={i} className="border-t border-[#E5E7EB] align-top block md:table-row">
+                                        {hasAspect && <td className="block md:table-cell p-3 pb-0 md:pb-3 font-semibold md:w-[16%]" style={{ color: C.ind }}>{r.aspect}</td>}
+                                        <td className={`block md:table-cell px-3 pt-3 pb-2 md:p-3 text-[#6B7280] md:text-inherit ${hasAspect ? "" : "md:w-[38%]"}`}><span className="md:hidden block text-[11px] font-semibold uppercase tracking-wide">{b.before_label}</span><span className="text-[#DC2626]">✕ </span>{r.before}</td>
+                                        <td className="block md:table-cell p-3 bg-[#F0FDF4]"><span className="md:hidden block text-[11px] font-semibold uppercase tracking-wide text-[#15803D]">{b.after_label}</span><span className="text-[#15803D] font-bold">✓ </span>{r.after}</td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -479,6 +509,10 @@ function Benefits({ b, ctx, band }) {
 /* Certificate — design shown in text, with the Academy logo */
 function Certificate({ b, ctx, band }) {
     const ws = ctx.ws || {};
+    // Empty "Faculty" lines are filled with the confirmed speakers ticked "Signs the certificate".
+    const signing = realPeople(ws.trainers).filter((p) => p.signs && !p.tentative).map((p) => p.name);
+    const signatories = (b.signatories || []).map((s) => (/^faculty name$/i.test(s.name || "") ? { ...s, name: "" } : s))
+        .map((s) => (!s.name && /faculty|speaker|trainer/i.test(s.role || "") && signing.length ? { ...s, name: signing.shift() } : s));
     const body = String(b.cert_body || "").replace("{workshop}", ws.title || "").replace("{date}", ws.date ? fmtDate(ws.date) : "").replace("{venue}", ws.venue || "");
     return (
         <Section id={b.id} band={band}>
@@ -492,7 +526,7 @@ function Certificate({ b, ctx, band }) {
                     {/* Signatures: first on the left, last on the right, any between spaced evenly. */}
                     {(b.signatories || []).length > 0 && (
                         <div className="flex flex-col md:flex-row md:justify-between gap-4 mt-7 text-xs">
-                            {b.signatories.map((s, j) => <div key={j} className="md:w-[30%] border-t border-[#94A3B8] pt-1.5"><b>{s.name || "\u00a0"}</b>{s.role && <><br />{s.role}</>}</div>)}
+                            {signatories.map((s, j) => <div key={j} className="md:w-[30%] border-t border-[#94A3B8] pt-1.5"><b>{s.name || "\u00a0"}</b>{s.role && <><br />{s.role}</>}</div>)}
                         </div>
                     )}
                 </div>
@@ -506,13 +540,12 @@ function Certificate({ b, ctx, band }) {
     );
 }
 
-/* Agenda & trainers from the workshop — "coming soon" while there's none (or it's hidden on the workshop) */
+/* Agenda from the workshop (speakers have their own section, Speakers) — "coming soon" while there's none (or it's hidden on the workshop) */
 function Agenda({ b, ctx, band }) {
     const ws = ctx.ws || {};
     const hidden = (ws.layout || []).some((x) => x.key === "agenda" && x.on === false);
     const agenda = hidden ? [] : ws.agenda || [];
-    const trainers = hidden ? [] : ws.trainers || [];
-    if (!agenda.length && !trainers.length) {
+    if (!agenda.length) {
         if (!b.soon_title) return null;
         return (
             <Section id={b.id} band={band}><Wrap narrow><div className="bg-white border border-dashed p-8 text-center" style={{ borderColor: C.lav }}>
@@ -522,21 +555,11 @@ function Agenda({ b, ctx, band }) {
     }
     return (
         <Section id={b.id} band={band}>
-            <Wrap className="grid md:grid-cols-2 gap-10">
+            <Wrap narrow>
                 {agenda.length > 0 && (
                     <div><Eyebrow>{b.eyebrow}</Eyebrow><H2>{b.title}</H2>
                         <div className="border-l-2 ml-2 mt-5" style={{ borderColor: C.lav }}>
-                            {agenda.map((s, i) => <div key={i} className="relative pl-6 pb-5"><span className="absolute -left-[7px] top-1 w-3 h-3 rounded-full" style={{ background: C.lav }} /><span className="text-xs font-bold" style={{ color: C.lav }}>{s.time}</span><b className="block my-0.5" style={{ color: C.ind }}>{s.title}</b>{s.speaker && <span className="text-sm text-[#4B5563]">{s.speaker}</span>}</div>)}
-                        </div>
-                    </div>
-                )}
-                {trainers.length > 0 && (
-                    <div><Eyebrow>Your trainers</Eyebrow><H2>Learn from the authors</H2>
-                        <div className="grid grid-cols-2 gap-3.5 mt-5">
-                            {trainers.map((p, i) => <div key={i} className="bg-white border border-[#E5E7EB] p-4 text-center">
-                                {p.photo ? <img src={img(p.photo)} alt={p.name} className="w-20 h-20 rounded-full mx-auto mb-2.5 object-cover" loading="lazy" /> : <div className="w-20 h-20 rounded-full mx-auto mb-2.5 flex items-center justify-center font-serif text-2xl text-white" style={{ background: C.ind }}>{String(p.name || "+").split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && !/^dr\.?$/i.test(w)).slice(0, 2).map((w) => w[0]).join("")}</div>}
-                                <b style={{ color: C.ind }}>{p.name}</b>{p.role && <div className="text-[13px] text-[#4B5563]">{p.role}</div>}
-                            </div>)}
+                            {agenda.map((s, i) => <div key={i} className="relative pl-6 pb-5"><span className="absolute -left-[7px] top-1 w-3 h-3 rounded-full" style={{ background: C.lav }} /><span className="text-xs font-bold" style={{ color: C.lav }}>{s.time}</span><b className="block my-0.5" style={{ color: C.ind }}>{s.title}</b>{s.text && <p className="text-sm text-[#4B5563]">{s.text}</p>}{s.speaker && <span className="text-sm text-[#4B5563]">{s.speaker}</span>}</div>)}
                         </div>
                     </div>
                 )}

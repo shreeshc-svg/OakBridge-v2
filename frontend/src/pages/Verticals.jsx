@@ -5,6 +5,7 @@ import Seo from "../components/Seo";
 import { Link } from "react-router-dom";
 import { BookOpen, Calendar, Cpu, GraduationCap, ArrowUpRight } from "lucide-react";
 import { breadcrumbLd } from "../lib/schema";
+import { WorkshopBadge } from "../components/academy/WorkshopCallout";
 
 // Icons are referenced by name so admin-editable cards can pick one.
 const ICONS = { BookOpen, Calendar, Cpu, GraduationCap };
@@ -77,8 +78,8 @@ const DEFAULT_VERTICALS = [
             "In-house workshops for law firms and corporates",
             "Certification tracks in Tax, Corporate Law and Governance",
         ],
-        cta_label: "See upcoming cohorts",
-        cta_to: "/contact",
+        cta_label: "See the Academy",
+        cta_to: "/academy",
         image: "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1400&q=80",
     },
 ];
@@ -114,6 +115,7 @@ function VerticalCard({ v, reverse, site }) {
                             Coming Soon
                         </span>
                     )}
+                    {v.id === "training" && <WorkshopBadge name="verticals" />}
                 </div>
                 <h2 className="font-serif text-4xl md:text-5xl mt-4 text-[#002B5C] leading-tight max-w-xl">
                     {v.title}

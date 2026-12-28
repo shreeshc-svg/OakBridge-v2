@@ -290,7 +290,7 @@ def default_page() -> list:
            cert_title="Certificate of Completion", sample_name="Asha Rao",
            cert_body="has successfully completed the one-day workshop {workshop} held on {date} at {venue}.",
            # Placeholder names on the sample certificate (store's request, Dec 2026) — the real ones go on the printed certificates.
-           signatories=[{"name": "Faculty Name", "role": "Faculty"}, {"name": "Faculty Name", "role": "Faculty"}, {"name": "", "role": "For Oakbridge Academy"}],
+           signatories=[{"name": "", "role": "Faculty"}, {"name": "", "role": "Faculty"}, {"name": "", "role": "For Oakbridge Academy"}],
            cta_label="Earn your certificate — register", cta_link="register"),
         _b("agenda", nav="Agenda", eyebrow="Agenda", title="The day", soon_title="Agenda coming soon",
            soon_text="We're finalising the sessions and speaker line-up — the full agenda will be published here shortly."),

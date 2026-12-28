@@ -6,6 +6,7 @@ import { isSuperadmin } from "../../lib/rbac";
 import { useAuth } from "../../context/AuthContext";
 import AcademyPageEditor from "../../components/admin/AcademyPageEditor";
 import AcademyInsights from "../../components/admin/AcademyInsights";
+import { AgendaTab, AttendeeEditor, SpeakersTab } from "../../components/admin/WorkshopPeople";
 
 /*
  * Admin → Academy workshops (Dec 2026; backend/workshops.py).
@@ -51,6 +52,16 @@ export default function AdminWorkshops() {
     };
 
     const cur = (rows || []).find((w) => w.id === sel);
+    const copy = async () => {
+        if (!window.confirm(`Make a copy of "${cur.title}"? The copy is hidden, with the same text, prices and sessions, but no bookings or codes. Check its date and the seat dates.`)) return;
+        try {
+            const w = await api.post("/admin/workshops", { copy_from: cur.id }).then((r) => r.data);
+            toast.success("Copied — hidden until published.");
+            setSel(w.id);
+            setTab("details");
+            loadList();
+        } catch (e) { toast.error(formatApiError(e)); }
+    };
     return (
         <div className="p-6 md:p-8 max-w-[1200px]" data-testid="admin-workshops">
             <div className="flex flex-wrap items-end gap-3 mb-5">
@@ -64,6 +75,7 @@ export default function AdminWorkshops() {
                         {rows.map((w) => <option key={w.id} value={w.id}>{w.title} · {w.date}{w.published ? " · LIVE" : " · hidden"}</option>)}
                     </select>
                 )}
+                {cur && area === "workshops" && <button type="button" className={BTN} onClick={copy} data-testid="ws-copy">Copy this workshop</button>}
                 <button type="button" className={BTN} onClick={create} data-testid="ws-create"><Plus className="w-4 h-4" />New workshop</button>
             </div>
             <div className="flex gap-1 mb-5 border border-[#E5E7EB] bg-white p-1 w-fit" role="tablist">
@@ -76,12 +88,14 @@ export default function AdminWorkshops() {
             ) : (
                 <>
                     <StatusBar w={cur} sa={sa} onChange={loadList} onDeleted={() => { setSel(""); loadList(); }} />
-                    <div className="flex gap-1 border-b border-[#E5E7EB] mb-5">
-                        {[["details", "Details"], ["bookings", `Bookings (${cur.seats_paid} paid seat${cur.seats_paid === 1 ? "" : "s"})`], ["codes", "eBook codes"]].map(([k, l]) => (
+                    <div className="flex flex-wrap gap-1 border-b border-[#E5E7EB] mb-5">
+                        {[["details", "Details"], ["speakers", `Speakers (${(cur.trainers || []).filter((p) => p.status === "confirmed").length}/${(cur.trainers || []).length})`], ["agenda", `Agenda (${(cur.agenda || []).length}${cur.agenda_live ? "" : ", draft"})`], ["bookings", `Bookings (${cur.seats_paid} paid seat${cur.seats_paid === 1 ? "" : "s"})`], ["codes", "eBook codes"]].map(([k, l]) => (
                             <button key={k} type="button" onClick={() => setTab(k)} className={`px-4 py-2.5 text-sm -mb-px border-b-2 ${tab === k ? "border-[#002B5C] text-[#002B5C] font-semibold" : "border-transparent text-[#4B5563]"}`}>{l}</button>
                         ))}
                     </div>
                     {tab === "details" && <Details key={cur.id} wid={cur.id} onSaved={loadList} />}
+                    {tab === "speakers" && <SpeakersTab key={cur.id} wid={cur.id} onSaved={loadList} />}
+                    {tab === "agenda" && <AgendaTab key={cur.id} wid={cur.id} onSaved={loadList} />}
                     {tab === "bookings" && <Bookings key={cur.id} w={cur} sa={sa} />}
                     {tab === "codes" && <Codes key={cur.id} wid={cur.id} />}
                 </>
@@ -122,8 +136,6 @@ const LISTS = {
     tiers: { title: "Seat types (in order — the first whose dates include today is on sale)", fields: [["name", "Name", 2], ["key", "Key", 1], ["price", "1 seat ₹", 1, "number"], ["price2", "Each, 2 attendees ₹", 1, "number"], ["price3", "Each, 3+ attendees ₹", 1, "number"], ["start", "From", 1, "date"], ["end", "Until", 1, "date"], ["blurb", "Line under the name", 2]],
         note: "Prices include GST. Group prices apply to EVERY seat in a booking (2 attendees → each pays the 2-attendee price; 3 or more → the 3+ price). Leave 0 for no group price. Dates are never shown to customers." },
     benefits: { title: "What you get", fields: [["title", "Title", 2], ["text", "Text", 4, "textarea"], ["badge", "Badge (e.g. Free for everyone)", 2]] },
-    agenda: { title: "Agenda", fields: [["time", "Time", 1], ["title", "Session", 3], ["speaker", "Speaker", 2]] },
-    trainers: { title: "Trainers", fields: [["name", "Name", 2], ["role", "Designation · bio", 3], ["photo", "Photo", 2, "photo"]] },
     faqs: { title: "FAQs", fields: [["q", "Question", 3], ["a", "Answer", 5, "textarea"]] },
 };
 
@@ -156,7 +168,7 @@ function Details({ wid, onSaved }) {
         if (!f.date) { toast.error("Set the workshop date."); return; }
         setSaving(true);
         const keys = ["slug", "title", "lead", "date", "time_text", "venue", "capacity", "max_per_booking", "few_left", "hold_minutes", "seat_gst_rate", "ebook_gst_rate",
-            "tax_split", "seats_text", "tiers", "addons", "free_ebook", "benefits", "agenda", "trainers", "faqs", "terms", "consent_text", "whatsapp_consent_text", "partner_consent_text", "layout", "price_card", "agenda_soon"];
+            "tax_split", "seats_text", "tiers", "addons", "free_ebook", "benefits", "faqs", "terms", "consent_text", "whatsapp_consent_text", "partner_consent_text", "layout", "price_card", "agenda_soon"];
         try {
             const r = await api.put(`/admin/workshops/${wid}`, Object.fromEntries(keys.map((k) => [k, f[k]])));
             setF(r.data);
@@ -223,11 +235,12 @@ function Details({ wid, onSaved }) {
                 </Card>
         ),
         benefits: () => listCard("benefits"),
-        agenda: () => listCard("agenda"),
-        trainers: () => listCard("trainers"),
+        // Speakers and Agenda have tabs of their own that save by themselves; sent from here
+        // too, this form's older copy would overwrite them.
+        people: () => <Card title="Speakers and agenda" note="Edit them in the Speakers and Agenda tabs above. This section of the page shows the agenda; speakers appear under the price as soon as one is confirmed." />,
         faqs: () => listCard("faqs"),
         agenda_soon: () => (
-            <Card title="Agenda coming soon" note="Shown on the page in place of Agenda & trainers while that section is hidden (eye off in Page layout). Empty the heading to show nothing instead."
+            <Card title="Agenda coming soon" note="Shown on the page while there is no agenda to show, if the Academy page has an Agenda section. Empty the heading to show nothing instead."
                 onTemplate={() => fillFromTemplate(["agenda_soon"], "Agenda coming soon")}>
                 <div className="grid gap-3">
                     <label className="block text-xs text-[#4B5563]">Heading<input className={`${IN} mt-1`} value={f.agenda_soon?.title ?? ""} onChange={(e) => set("agenda_soon", { ...(f.agenda_soon || {}), title: e.target.value })} /></label>
@@ -287,8 +300,8 @@ function Details({ wid, onSaved }) {
 // The /academy sections below the banner — same keys and rules as
 // workshops_core.PAGE_SECTIONS / normalize_layout (Register can't be hidden).
 const PAGE_SECTIONS = ["seats", "benefits", "addons", "agenda", "register", "faq"];
-const SECTION_LABELS = { seats: "Seat prices", benefits: "What you get", addons: "Add the books", agenda: "Agenda & trainers", register: "Register (booking form)", faq: "Questions & terms" };
-const SECTION_CARDS = { seats: ["tiers"], benefits: ["benefits", "free"], addons: ["addons"], agenda: ["agenda", "trainers", "agenda_soon"], register: ["gst"], faq: ["faqs", "terms"] };
+const SECTION_LABELS = { seats: "Seat prices", benefits: "What you get", addons: "Add the books", agenda: "Agenda", register: "Register (booking form)", faq: "Questions & terms" };
+const SECTION_CARDS = { seats: ["tiers"], benefits: ["benefits", "free"], addons: ["addons"], agenda: ["people", "agenda_soon"], register: ["gst"], faq: ["faqs", "terms"] };
 const normalizeLayout = (layout) => {
     const seen = new Set();
     const out = (Array.isArray(layout) ? layout : []).filter((x) => PAGE_SECTIONS.includes(x?.key) && !seen.has(x.key) && seen.add(x.key))
@@ -430,6 +443,7 @@ function Bookings({ w, sa }) {
     const [q, setQ] = useState("");
     const [data, setData] = useState(null);
     const [open, setOpen] = useState("");
+    const [fix, setFix] = useState(null);   // { b: booking id, i: attendee } being corrected
     const load = useCallback(() => api.get(`/admin/workshops/${w.id}/bookings`, { params: { status, q } }).then((r) => setData(r.data)).catch((e) => toast.error(formatApiError(e))), [w.id, status, q]);
     useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
 
@@ -487,7 +501,7 @@ function Bookings({ w, sa }) {
                                         <tbody>
                                             {b.attendees.map((a, i) => (
                                                 <tr key={i} className="border-t border-[#F1F5F9] align-top">
-                                                    <td className="py-1.5">{a.name}<div className="text-xs text-[#6B7280]">{a.email}{a.org ? ` · ${a.org}` : ""}</div>
+                                                    <td className="py-1.5">{a.name}{b.status === "paid" && <button type="button" className="ml-2 text-xs underline text-[#002B5C]" onClick={() => setFix({ b: b.id, i })} data-testid="ws-attendee-edit">Edit</button>}<div className="text-xs text-[#6B7280]">{a.email}{a.org ? ` · ${a.org}` : ""}</div>
                                                         {a.address && <div className="text-xs text-[#6B7280]">{[a.address.line, a.address.city, a.address.state, a.address.pin].filter(Boolean).join(", ")}</div>}</td>
                                                     <td className="font-mono text-xs">{a.whatsapp}</td>
                                                     <td className="text-xs">{(a.books || []).map((k) => bookTitle[k] || k).join("; ") || "—"}</td>
@@ -500,6 +514,7 @@ function Bookings({ w, sa }) {
                                             ))}
                                         </tbody>
                                     </table>
+                                    {fix?.b === b.id && b.attendees[fix.i] && <AttendeeEditor key={`${b.id}-${fix.i}`} base={base} booking={b} index={fix.i} onDone={(saved) => { setFix(null); if (saved) load(); }} />}
                                     <div className="flex flex-wrap gap-2">
                                         {b.status === "paid" && <button type="button" className={BTN} onClick={() => act(() => api.post(`${base}/bookings/${b.id}/resend`), (d) => `Sent ${d?.sent ?? ""} email(s).`)}>Resend confirmation</button>}
                                         {b.status === "paid" && <button type="button" className={BTN} onClick={() => file(`${base}/bookings/${b.id}/invoice.pdf`, `Invoice-${b.number}.pdf`)}>Invoice PDF</button>}

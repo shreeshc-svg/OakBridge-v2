@@ -1,0 +1,24 @@
+/* The Academy workshop shown across the site, and dates that read the same in every browser. Run: node scripts/test-workshop-callout.mjs */
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
+const r = (f) => readFileSync(join(SRC, f), "utf8");
+const code = (f) => r(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+let failed = 0;
+const check = (c, l) => { console.log((c ? "ok   " : "FAIL ") + l); if (!c) failed++; };
+const D = await import("data:text/javascript;base64," + Buffer.from(r("lib/workshopDay.js")).toString("base64"));
+check(D.longDay("2027-02-05") === "Fri, 5 February 2027" && D.shortDay("2027-02-05") === "5 Feb", "the day in words, spelled out by hand");
+check(D.longDay("") === "" && D.longDay("2027-02-31") === "" && D.shortDay(null) === "", "a bad date shows nothing");
+check(!/toLocaleDateString/.test(code("components/academy/AcademyPage.jsx")) && !/toLocaleDateString/.test(code("components/academy/formParts.jsx")), "no browser-dependent date on the prerendered Academy page (React #418)");
+const co = code("components/academy/WorkshopCallout.jsx");
+const grab = (n) => eval(`(${co.match(new RegExp(`export const ${n} = (.*);`))[1]})`);
+const aboutDpdp = grab("aboutDpdp");
+check(["DPDP Compliance", "A Practical Guide to Digital Personal Data Protection", "Privacy Law"].every(aboutDpdp) && !["Income Tax Act", "", undefined].some(aboutDpdp), "which books it belongs beside");
+check(/w\.state === "open" && w\.tier/.test(co) && /useBootState\(`\$\{name\}:workshop`/.test(co), "only while bookings are open; saved in the page, so nothing jumps in");
+const names = ["Home", "Verticals", "Events", "BookDetail", "Catalog"].map((p) => code(`pages/${p}.jsx`).match(/<Workshop(?:Callout|Badge) name="([^"]+)"/)?.[1]);
+check(names.every(Boolean) && new Set(names).size === 5, `on five pages, each with its own saved copy (${names.join(", ")})`);
+const strip = code("components/PromoBits.jsx");
+check(/function useStripClosed/.test(strip) && !/setClosed/.test(strip) && (strip.match(/\$\{STRIP_BOX\}/g) || []).length === 2, "the two strips swap in one step at the same height");
+console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");
+process.exit(failed ? 1 : 0);

@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { toast } from "sonner";
-import { CalendarDays, Check, MapPin } from "lucide-react";
+import { CalendarDays, Check, MapPin, Users } from "lucide-react";
 import { api, formatApiError, formatINR } from "../../lib/api";
+import { longDay } from "../../lib/workshopDay";
 import { EMAIL_RE } from "../../lib/workshopPrice";
 
 /*
@@ -101,10 +102,7 @@ export function Field({ id, label, value, onChange, err, type = "text", inputMod
  * come. Everything here is the workshop's own data, so an edit in Admin shows
  * without a deploy; an empty value drops its line rather than showing a gap.
  */
-export const workshopDate = (d) => {
-    const at = new Date(`${d}T00:00:00+05:30`);
-    return Number.isNaN(at.getTime()) ? "" : at.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
-};
+export const workshopDate = longDay;
 
 /* One line — the pop-up, and steps 2 and 3 of the page, where the visitor already knows the event. */
 export const EventLine = ({ ws }) => {
@@ -128,6 +126,8 @@ export function EventIntro({ ws, children }) {
                 <div className="mt-3 space-y-1.5 text-sm">
                     {(date || ws.time_text) && <div className="flex gap-2"><CalendarDays className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" /><span>{date && <b>{date}</b>}{date && ws.time_text ? " · " : ""}{ws.time_text}</span></div>}
                     {ws.venue && <div className="flex gap-2"><MapPin className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" /><span>{ws.venue}</span></div>}
+                    {/* Named speakers are the strongest reason to book (Admin → Academy workshops → Speakers). */}
+                    {(ws.trainers || []).some((p) => p?.name && !/^(speaker|faculty|trainer) name$/i.test(p.name)) && <div className="flex gap-2"><Users className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" /><span>With {ws.trainers.map((p) => p.name).filter((x) => x && !/^(speaker|faculty|trainer) name$/i.test(x)).join(", ")}</span></div>}
                 </div>
             </div>
             {benefits.length > 0 && (

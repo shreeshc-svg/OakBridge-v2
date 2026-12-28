@@ -102,7 +102,8 @@ async def _take_seats(ws_id: str, n: int) -> bool:
 
 
 # ---------------------------------------------------------- public shape ---
-def public_view(ws: dict, preview: bool = False) -> dict:
+def public_view(ws: dict, preview: bool = False, drafts: bool = False) -> dict:
+    """drafts: a staff preview — speakers not confirmed yet and an agenda not shown yet are included."""
     on = core.today_ist()
     left = core.seats_left(ws)
     tier = core.current_tier(ws.get("tiers") or [], on)
@@ -124,7 +125,7 @@ def public_view(ws: dict, preview: bool = False) -> dict:
                    "ebooks": [{k: e.get(k) for k in ("key", "for", "title", "price", "list_price")} for e in addons.get("ebooks") or []],
                    "ebooks_bundle_price": addons.get("ebooks_bundle_price")},
         "free_ebook": {"title": (ws.get("free_ebook") or {}).get("title")},
-        "benefits": ws.get("benefits") or [], "agenda": ws.get("agenda") or [], "trainers": ws.get("trainers") or [],
+        "benefits": ws.get("benefits") or [], "agenda": core.public_agenda(ws, drafts), "trainers": core.real_trainers(ws.get("trainers"), drafts),
         "faqs": ws.get("faqs") or [], "terms": ws.get("terms") or "",
         # Box 1 can't be blank (it's the required agreement): empty in Admin -> the default wording.
         "consent_text": ws.get("consent_text") or core.DEFAULT_WORKSHOP["consent_text"],
@@ -658,6 +659,9 @@ class WorkshopIn(BaseModel):
     benefits: Optional[list] = None
     agenda: Optional[list] = None
     trainers: Optional[list] = None
+    agenda_live: Optional[bool] = None
+    # The updated_at the screen loaded: refused if somebody saved since (Speakers and Agenda tabs).
+    base_updated_at: Optional[str] = None
     faqs: Optional[list] = None
     terms: Optional[str] = None
     consent_text: Optional[str] = None
@@ -748,8 +752,23 @@ def clean_update(body: dict, cur: dict) -> dict:
         out["layout"] = core.normalize_layout(body["layout"])
     if body.get("free_ebook") is not None:
         out["free_ebook"] = {"title": _txt(body["free_ebook"].get("title"), 200), "code": _txt(body["free_ebook"].get("code"), 64)}
-    shapes = {"benefits": ("title", "text", "badge"), "agenda": ("time", "title", "speaker"), "trainers": ("name", "role", "photo"),
-              "faqs": ("q", "a")}
+    people = cur.get("trainers")
+    if body.get("trainers") is not None:
+        people, why = core.clean_speakers(body["trainers"])
+        if why:
+            raise HTTPException(status_code=400, detail=why)
+        out["trainers"] = people
+    if body.get("agenda") is not None:
+        out["agenda"], why = core.clean_agenda(body["agenda"], people)
+        if why:
+            raise HTTPException(status_code=400, detail=why)
+    if body.get("agenda_live") is not None:
+        out["agenda_live"] = bool(body["agenda_live"])
+        if out["agenda_live"] and not core.real_agenda(out.get("agenda", cur.get("agenda"))):
+            raise HTTPException(status_code=400, detail="Add at least one session before showing the agenda.")
+    elif "agenda" in out and not out["agenda"]:
+        out["agenda_live"] = False   # the last session was removed
+    shapes = {"benefits": ("title", "text", "badge"), "faqs": ("q", "a")}
     for k, fields in shapes.items():
         if body.get(k) is not None:
             out[k] = [{f: _txt(x.get(f), 1500 if f in ("text", "a") else 400) for f in fields} for x in body[k][:30] if isinstance(x, dict)]
@@ -777,11 +796,18 @@ async def adm_list():
 
 class CreateIn(BaseModel):
     from_template: bool = True
+    copy_from: str = ""   # another workshop's id: its content, none of its bookings or codes
 
 
 @admin_router.post("")
 async def adm_create(body: CreateIn, user: dict = Depends(require_admin)):
-    base = copy.deepcopy(core.DEFAULT_WORKSHOP) if body.from_template else {"title": "New workshop", "tiers": [], "addons": {"books": [], "ebooks": []}}
+    # The template's sample speakers and sessions are not copied: they have tabs of their own.
+    base = {**copy.deepcopy(core.DEFAULT_WORKSHOP), "agenda": [], "trainers": []} if body.from_template else {"title": "New workshop", "tiers": [], "addons": {"books": [], "ebooks": []}}
+    if body.copy_from:
+        src = await _get(body.copy_from)
+        base = {k: copy.deepcopy(v) for k, v in src.items() if k in WorkshopIn.__annotations__ and k != "base_updated_at"}
+        # Last time's people and timings are kept to edit, but nobody has said yes to the new date.
+        base.update(title=f"{src.get('title')} (copy)"[:200], agenda_live=False, trainers=[{**p, "status": "tentative"} for p in base.get("trainers") or []])
     slug = base.get("slug") or "workshop"
     while await db.workshops.find_one({"slug": slug}, {"_id": 1}):
         slug = f"{base.get('slug') or 'workshop'}-{uuid.uuid4().hex[:4]}"
@@ -809,6 +835,8 @@ async def adm_get(wid: str):
 @admin_router.put("/{wid}")
 async def adm_update(wid: str, body: WorkshopIn, user: dict = Depends(require_admin)):
     cur = await _get(wid)
+    if body.base_updated_at is not None and (cur.get("updated_at") or "") != body.base_updated_at:
+        raise HTTPException(status_code=409, detail="This workshop was changed by someone else after you opened it. Press Reload, then make your change again.")
     upd = clean_update(body.model_dump(exclude_none=True), cur)
     if "slug" in upd and await db.workshops.find_one({"slug": upd["slug"], "id": {"$ne": wid}}, {"_id": 1}):
         raise HTTPException(status_code=400, detail="Another workshop already uses that slug.")
@@ -852,7 +880,7 @@ async def adm_delete(wid: str, user: dict = Depends(require_admin)):
 @admin_router.get("/{wid}/preview")
 async def adm_preview(wid: str):
     await release_expired(wid)
-    return {"workshop": public_view(await _get(wid), preview=True)}
+    return {"workshop": public_view(await _get(wid), preview=True, drafts=True)}
 
 
 @admin_router.post("/{wid}/quote")
@@ -1043,6 +1071,37 @@ async def adm_resend(wid: str, bid: str, user: dict = Depends(require_admin)):
     n = await send_confirmations(bid)
     await audit_log(db, "WORKSHOP_BOOKING_RESENT", email=user.get("email", ""), role=user.get("role", ""), meta={"booking": b["number"]})
     return {"sent": n}
+
+
+class AttendeeEdit(BaseModel):
+    attendee: int
+    name: str = ""
+    email: str = ""
+    whatsapp: str = ""
+    org: str = ""
+
+
+@admin_router.put("/{wid}/bookings/{bid}/attendee")
+async def adm_edit_attendee(wid: str, bid: str, body: AttendeeEdit, user: dict = Depends(require_admin)):
+    """Correct an attendee's name (it goes on the certificate), email, WhatsApp or
+    organisation. Not the state, billing name, GSTIN or price: those are on a GST
+    invoice that has already been issued."""
+    b = await db.workshop_bookings.find_one({"id": bid, "workshop_id": wid, "status": "paid"}, {"_id": 0, "attendees": 1, "number": 1})
+    if not b or not 0 <= body.attendee < len(b["attendees"]):
+        raise HTTPException(status_code=404, detail="Attendee not found.")
+    old = b["attendees"][body.attendee]
+    c, why = core.clean_attendee({"name": body.name, "email": body.email, "whatsapp": body.whatsapp, "org": body.org, "address": {"state": "Delhi", "pin": "110001"}})
+    if why:
+        raise HTTPException(status_code=400, detail=why)
+    if any(i != body.attendee and str(a.get("email") or "").lower() == c["email"].lower() for i, a in enumerate(b["attendees"])):
+        raise HTTPException(status_code=400, detail="Another attendee in this booking already has that email.")
+    new = {k: c[k] for k in ("name", "email", "whatsapp", "org")}
+    changed = [k for k, v in new.items() if v != (old.get(k) or "")]
+    if changed:
+        await db.workshop_bookings.update_one({"id": bid}, {"$set": {f"attendees.{body.attendee}.{k}": new[k] for k in changed}})
+        await audit_log(db, "WORKSHOP_ATTENDEE_EDITED", email=user.get("email", ""), role=user.get("role", ""),
+                        meta={"booking": b["number"], "attendee": body.attendee + 1, "fields": ", ".join(changed)})
+    return {"ok": True, "changed": changed}
 
 
 class CheckinIn(BaseModel):

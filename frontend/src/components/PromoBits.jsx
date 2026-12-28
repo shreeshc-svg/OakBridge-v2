@@ -47,38 +47,64 @@ export function freeLine(settings, short = false) {
     return `${what}, anywhere in India${days ? ` · ${days}` : ""}`;
 }
 
+/*
+ * Which strip shows, decided in the render itself so one replaces the other in a
+ * single step. The promotion's strip used to wait for an effect: the free-delivery
+ * strip left, the page moved up, the promotion's strip came, the page moved down
+ * (layout shift 0.10 on a phone, 28 Dec 2026). Reading sessionStorage while
+ * rendering is safe here: `promo` is always null on the first render.
+ * Both strips keep the same least height for the same reason.
+ */
+const STRIP_EVENT = "oakbridge:strip";
+const STRIP_BOX = "min-h-[55px] md:min-h-[37px] flex items-center justify-center text-center leading-snug";
+let closedId = null; // for browsers that block storage
+function useStripClosed(id) {
+    const [, again] = useState(0);
+    useEffect(() => {
+        const f = () => again((n) => n + 1);
+        window.addEventListener(STRIP_EVENT, f);
+        return () => window.removeEventListener(STRIP_EVENT, f);
+    }, []);
+    if (!id) return false;
+    if (closedId === id) return true;
+    try { return sessionStorage.getItem(DISMISS) === id; } catch { return false; }
+}
+const closeStrip = (id) => {
+    closedId = id;
+    try { sessionStorage.setItem(DISMISS, id); } catch { /* this page only */ }
+    window.dispatchEvent(new Event(STRIP_EVENT));
+};
+
 export function FreeDeliveryStrip() {
     const { promo, settings } = useCart();
+    const closed = useStripClosed(promo?.id);
     const text = freeLine(settings);
     // A running promotion shows its own strip, with this line appended to it.
-    if (!text || (promo && promo.banner)) return null;
+    if (!text || (promo && promo.banner && !closed)) return null;
     return (
-        <div data-testid="free-delivery-strip" className="bg-[#002B5C] text-white text-[12px] md:text-[13px] px-4 py-1.5 text-center leading-snug">
-            <Truck size={14} strokeWidth={1.5} className="inline -mt-0.5 mr-1.5 text-[#F59E0B]" aria-hidden="true" />
-            {text}
+        <div data-testid="free-delivery-strip" className={`bg-[#002B5C] text-white text-[12px] md:text-[13px] px-4 py-1.5 ${STRIP_BOX}`}>
+            <span><Truck size={14} strokeWidth={1.5} className="inline -mt-0.5 mr-1.5 text-[#F59E0B]" aria-hidden="true" />
+            {text}</span>
         </div>
     );
 }
 
 export function PromoStrip() {
     const { promo, settings } = useCart();
-    const [closed, setClosed] = useState(true);
-    useEffect(() => {
-        try { setClosed(sessionStorage.getItem(DISMISS) === promo?.id); } catch { setClosed(false); }
-    }, [promo?.id]);
+    const closed = useStripClosed(promo?.id);
     if (!promo || !promo.banner || closed) return null;
     const look = stripLook(promo);
     return (
         <div data-testid="promo-strip" role="region" aria-label={promo.label}
             style={{ backgroundColor: look.bg, color: look.text }}
-            className={`promo-strip relative ${look.size} px-10 py-2 text-center leading-snug`}>
-            <span className="font-semibold" style={{ color: look.accent }}>{promo.label}</span>
+            className={`promo-strip relative ${look.size} px-10 py-2 ${STRIP_BOX}`}>
+            <div><span className="font-semibold" style={{ color: look.accent }}>{promo.label}</span>
             <span className="mx-1.5 opacity-60">·</span>
             <span>{promo.message ? <><span className="hidden md:inline">{promo.message} — </span>{promo.offer}</> : promo.offer}</span>
             <span className="hidden sm:inline opacity-70"> · ends {endsOn(promo.ends_at)}</span>
             {/* One line, not two strips: the free-delivery promise rides along. */}
-            {freeLine(settings) && <span className="hidden lg:inline opacity-80"> · {freeLine(settings, true)}</span>}
-            <button type="button" aria-label="Close" onClick={() => { setClosed(true); try { sessionStorage.setItem(DISMISS, promo.id); } catch { /* */ } }}
+            {freeLine(settings) && <span className="hidden lg:inline opacity-80"> · {freeLine(settings, true)}</span>}</div>
+            <button type="button" aria-label="Close" onClick={() => closeStrip(promo.id)}
                 className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center opacity-70 hover:opacity-100">
                 <X size={14} />
             </button>

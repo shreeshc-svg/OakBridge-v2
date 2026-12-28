@@ -64,7 +64,7 @@ _mod("fastapi", APIRouter=_Router, HTTPException=HTTPException, Depends=lambda *
 _mod("pydantic", BaseModel=BaseModel)
 _mod("audit", audit_log=_audit)
 _mod("extensions", db=db, require_admin=None, require_superadmin=None)
-_mod("workshops", release_expired=_release, public_view=lambda ws, preview=False: {"id": ws["id"], "title": ws["title"], "preview": preview})
+_mod("workshops", release_expired=_release, public_view=lambda ws, preview=False, drafts=False: {"id": ws["id"], "title": ws["title"], "preview": preview})
 import academy_page_core as core  # noqa: E402
 import academy_page as ap  # noqa: E402
 

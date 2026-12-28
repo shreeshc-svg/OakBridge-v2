@@ -1,5 +1,6 @@
 import { PromoBadge } from "../components/PromoBits";
 import { CoverTrim } from "../components/Festive";
+import WorkshopCallout, { aboutDpdp } from "../components/academy/WorkshopCallout";
 import React, { useEffect, useRef, useState } from "react";
 import { bootHas, useBootState } from "../lib/boot";
 import { track } from "../lib/analytics";
@@ -1115,6 +1116,8 @@ export default function BookDetail() {
                     {/* Why buy here rather than on Amazon/Flipkart (components/WhyBuyHere.jsx).
                         Same condition as the delivery line: an in-stock book you can order now —
                         returns and dispatch promises don't fit a pre-order or print-on-demand copy. */}
+                    {/* A reader of a DPDP book is the person our DPDP workshop is for. */}
+                    {aboutDpdp(`${book.title} ${book.subject || ""}`) && <div className="order-9"><WorkshopCallout name="book" soft className="mt-6" /></div>}
                     <div className="order-9">
                         {!oos && !preorder.active && !pod && <WhyBuyHere setting={settings?.pdp_why_buy} book={book} />}
                     </div>
