@@ -30,10 +30,12 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+import hot_press
 import jobs as _jobs
 import marketing as mk
 import newsletter_core as core
 from audit import audit_log
+from book_formats import LISTED
 from extensions import db, require_admin, require_superadmin
 
 log = logging.getLogger(__name__)
@@ -84,15 +86,39 @@ async def _content(since: Optional[str], cfg: dict) -> tuple:
     featured = set()
     async for i in db.newsletter_issues.find({"status": {"$in": ["approved", "sent"]}}, {"_id": 0, "new_ids": 1}):
         featured.update(i.get("new_ids") or [])
-    base = {**NOT_A_BOOK, "enabled": {"$ne": False}}
-    new_q = {**base, "$or": [{"new_release": True}] + ([{"created_at": {"$gte": since}}] if since else [])}
-    proj = {"_id": 0, "id": 1, "title": 1, "author": 1, "price": 1, "cover_image": 1, "created_at": 1}
-    new_books = [b for b in await db.books.find(new_q, proj).sort("created_at", -1).limit(40).to_list(40)
-                 if b.get("id") not in featured][: cfg["max_books"]]
+    base = {**NOT_A_BOOK, "enabled": {"$ne": False}, **LISTED}
+    proj = {"id": 1, "title": 1, "author": 1, "price": 1, "original_price": 1, "cover_image": 1, "created_at": 1, "description": 1,
+            "new_release": 1, "release_rank": 1, "stock": 1, "pod": 1, "coming_soon": 1, "launch_at": 1}
+    # "Added since the last issue" was read from created_at, which books don't
+    # have (hot_press.py), so a book added in Admin and not ticked "New release"
+    # never appeared, and the order was the database's. Now: the shop's own "Hot
+    # off the press" order, and only books a reader can buy or pre-order today.
+    now, cut = _now(), _dt(since)
+
+    def is_new(b: dict) -> bool:
+        at = hot_press.added_at(b) or _dt(b.get("created_at"))
+        return bool(b.get("new_release")) or bool(cut and at and at >= cut)
+
+    def pre(b: dict) -> bool:
+        try:
+            return bool(b.get("coming_soon") and b.get("launch_at") and _dt(b["launch_at"]) > now)
+        except ValueError:
+            return False
+    docs = [b for b in await db.books.find(base, proj).to_list(3000)
+            if b.get("id") not in featured and is_new(b) and (pre(b) or (not b.get("coming_soon") and (int(b.get("stock", 1) or 0) > 0 or b.get("pod"))))]
+    new_books = [{**{k: v for k, v in b.items() if k != "_id"}, "_preorder": pre(b)} for b in hot_press.hot_order(docs, pre)][: cfg["max_books"]]
+    proj = {"_id": 0, "id": 1, "title": 1, "author": 1, "price": 1, "cover_image": 1}
     doc = await db.settings.find_one({"key": "home_bestsellers"}, {"_id": 0, "value": 1})
     ids = [str(x) for x in ((doc or {}).get("value") or []) if x][:20]
     best = {b["id"]: b async for b in db.books.find({**base, "id": {"$in": ids}}, proj)} if ids else {}
     return new_books, [best[i] for i in ids if i in best]
+
+
+def _audience(cfg: dict) -> dict:
+    chosen = cfg["audience"] == "lists"
+    return {"list_ids": cfg["list_ids"] if chosen else [], "exclude_list_ids": cfg["exclude_list_ids"] if chosen else [],
+            "rules": [{"type": "source", "value": "newsletter"}] if cfg["audience"] == "newsletter_only" else [],
+            "statuses": ["verified", "valid", "risky"]}
 
 
 async def build_draft(slot: datetime, cfg: dict, *, by: str = "system") -> dict:
@@ -107,8 +133,7 @@ async def build_draft(slot: datetime, cfg: dict, *, by: str = "system") -> dict:
         issue.update(status="skipped", reason=iss["reason"])
     else:
         name = f"Newsletter — {slot.astimezone(core.IST).strftime('%d %b %Y')}"
-        audience = {"list_ids": [], "rules": [{"type": "source", "value": "newsletter"}] if cfg["audience"] == "newsletter_only" else [],
-                    "statuses": ["verified", "valid", "risky"]}
+        audience = _audience(cfg)
         cid = str(uuid.uuid4())
         await db.mk_campaigns.insert_one({
             "id": cid, "name": name, "channel": "email", "kind": "newsletter", "subject": iss["subject"],
@@ -163,8 +188,11 @@ async def tick() -> dict:
     # Approved issues: mark sent once their campaign has finished.
     async for i in db.newsletter_issues.find({"status": "approved"}, {"_id": 0, "id": 1, "campaign_id": 1}):
         c = await db.mk_campaigns.find_one({"id": i.get("campaign_id")}, {"_id": 0, "status": 1})
-        if c and c.get("status") in ("sent", "cancelled"):
-            await db.newsletter_issues.update_one({"id": i["id"]}, {"$set": {"status": "sent" if c["status"] == "sent" else "cancelled"}})
+        # No campaign at all = deleted before anything was sent (only unsent
+        # ones are ever deleted). It stayed "approved" for good, so its books
+        # counted as already shown and never came back (7 Dec 2026 issue).
+        if not c or c.get("status") in ("sent", "cancelled"):
+            await db.newsletter_issues.update_one({"id": i["id"]}, {"$set": {"status": "sent" if c and c["status"] == "sent" else "cancelled"}})
     if not cfg["enabled"]:
         return out
     last = await _last_issue()
@@ -198,6 +226,9 @@ class ConfigBody(BaseModel):
     lead_days: Optional[int] = None
     mode: Optional[str] = None
     audience: Optional[str] = None
+    list_ids: Optional[list] = None
+    exclude_list_ids: Optional[list] = None
+    smart: Optional[bool] = None
     sections: Optional[dict] = None
     max_books: Optional[int] = None
     min_items: Optional[int] = None
@@ -217,7 +248,8 @@ async def nl_overview():
     for i in issues:
         c = await db.mk_campaigns.find_one({"id": i.get("campaign_id")}, {"_id": 0, "status": 1, "stats": 1, "name": 1}) if i.get("campaign_id") else None
         i["campaign"] = c
-    audience = await db.mk_contacts.count_documents({"email_consent.status": "subscribed", "suppressed": {"$in": [None, ""]},
+    audience = await db.mk_contacts.count_documents(
+        await mk.audience_filter({"channel": "email", "kind": "newsletter", "audience": _audience(cfg)})) if cfg["audience"] == "lists" else await db.mk_contacts.count_documents({"email_consent.status": "subscribed", "suppressed": {"$in": [None, ""]},
                                                     **({"source": "newsletter"} if cfg["audience"] == "newsletter_only" else {})})
     return {"config": cfg, "describe": core.describe(cfg), "next_slot": nxt.isoformat(),
             "draft_at": (nxt - timedelta(days=cfg["lead_days"])).isoformat(), "issues": issues, "audience_now": audience}
@@ -234,7 +266,7 @@ async def nl_save(body: ConfigBody, user: dict = Depends(require_superadmin)):
     await db.integrations.update_one({"key": "newsletter"}, {"$set": {"key": "newsletter", **cfg, "updated_at": mk._iso(),
                                                                      "updated_by": user.get("email", "")}}, upsert=True)
     await audit_log(db, "NEWSLETTER_SETTINGS", email=user.get("email", ""), role=user.get("role", ""),
-                    meta={k: cfg[k] for k in ("enabled", "frequency", "weekday", "week_of_month", "time", "mode", "audience")})
+                    meta={k: cfg[k] for k in ("enabled", "frequency", "weekday", "week_of_month", "time", "mode", "audience", "list_ids", "smart")})
     return await nl_overview()
 
 

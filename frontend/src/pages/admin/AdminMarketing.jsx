@@ -9,7 +9,7 @@ import {
     mkValidateEstimate, mkValidatePending, mkBulkContacts, mkBulkDeleteLists, mkBulkDeleteCampaigns, mkRenameCampaign, mkRenameList, mkRenameImport, mkLearn, mkDisposableRefresh, mkSystemHealth, nlOverview, nlSave, nlDraftNow, nlApprove, nlSkip, fetchBooks, fetchCategories, mediaUrl, formatApiError,
 } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
-import { isSuperadmin, canDelete } from "../../lib/rbac";
+import { isSuperadmin, canDelete, canEditSender } from "../../lib/rbac";
 import { LineChart, BarChart, Funnel, Donut, Kpi, pct, inr } from "../../components/marketing/Charts";
 import { StepsTable, GrowthInsights, OfficeNetwork, VisitKpis } from "../../components/marketing/GrowthInsights";
 import { AIInsightCard, NextActions, SubjectCoach, AISwitch } from "../../components/marketing/AIInsights";
@@ -1500,7 +1500,7 @@ function HeroFields({ b, upd }) {
             <div className="grid sm:grid-cols-2 gap-2">
                 <input className={box} value={b.kicker || ""} onChange={(e) => upd({ kicker: e.target.value })} placeholder="Small line above, e.g. NEW IN LAW" />
                 <select className={box} aria-label="Colour" value={b.tone || "law"} onChange={(e) => upd({ tone: e.target.value })}>
-                    <option value="law">Law professionals (navy)</option><option value="business">Business &amp; compliance (slate)</option><option value="readers">Curious readers (dark plum)</option><option value="christmas">Christmas (evergreen)</option>
+                    <option value="law">Law professionals (navy)</option><option value="business">Business &amp; compliance (slate)</option><option value="readers">Curious readers (dark plum)</option><option value="christmas">Christmas (evergreen)</option><option value="weekly">Weekly update (navy)</option>
                 </select>
                 <input className={box} value={b.label || ""} onChange={(e) => upd({ label: e.target.value })} placeholder="Button text (See the book)" />
                 <input className={box} value={b.note || ""} onChange={(e) => upd({ note: e.target.value })} placeholder="After the price, e.g. Free delivery" />
@@ -2469,6 +2469,27 @@ const NL_TONE = { drafted: "border-[#7c3aed] text-[#7c3aed]", approved: "border-
     skipped: "border-[#9CA3AF] text-[#6B7280]", missed: "border-[#CC0033] text-[#CC0033]", cancelled: "border-[#9CA3AF] text-[#9CA3AF]" };
 const istTime = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
 
+// One press fills the form; nothing is saved until "Save schedule".
+const WEEKLY_UPDATE = { enabled: true, frequency: "weekly", weekday: 3, time: "10:30", lead_days: 2, mode: "approve", smart: true, audience: "lists",
+    max_books: 4, min_items: 1, sections: { new_releases: true, bestsellers: false, announcement: false } };
+
+/** Tick lists and segments for the newsletter (send to / leave out). */
+function NlLists({ lists, value, onChange, disabled, testid }) {
+    const on = new Set(value || []);
+    const toggle = (id) => { const n = new Set(on); if (n.has(id)) n.delete(id); else n.add(id); onChange([...n]); };
+    return (
+        <div className="max-h-52 overflow-y-auto border border-[#E5E7EB] p-2 space-y-1" data-testid={testid}>
+            {!lists ? "Loading…" : lists.map((l) => (
+                <label key={l.id} className="flex items-center gap-2">
+                    <input type="checkbox" checked={on.has(l.id)} disabled={disabled} onChange={() => toggle(l.id)} />
+                    <span>{l.name} <span className="text-xs text-[#6B7280]">{l.count ?? 0}{l.kind === "segment" ? " · segment" : ""}</span></span>
+                </label>
+            ))}
+            {lists && !lists.length && <span className="text-[#6B7280]">No lists yet: make one in Lists &amp; segments.</span>}
+        </div>
+    );
+}
+
 /** Marketing -> Newsletter: the automatic schedule, its settings, and every issue. */
 function Newsletter({ onOpen }) {
     const { user } = useAuth();
@@ -2478,10 +2499,12 @@ function Newsletter({ onOpen }) {
     const [busy, setBusy] = useState(false);
     const load = useCallback(() => { nlOverview().then((r) => { setD(r); setCfg(r.config); }).catch((e) => toast.error(formatApiError(e))); }, []);
     useEffect(load, [load]);
+    const [lists, setLists] = useState(null);
+    useEffect(() => { mkLists().then((r) => setLists([...r].sort((a, b) => (b.count || 0) - (a.count || 0)))).catch(() => setLists([])); }, []);
     if (!d || !cfg) return <p className="text-sm">Loading…</p>;
     const set = (p) => setCfg({ ...cfg, ...p });
     const save = async () => {
-        if (cfg.enabled && cfg.mode === "autopilot" && !window.confirm("Autopilot sends each issue to every subscriber without anyone approving it. Turn it on?")) return;
+        if (cfg.enabled && cfg.mode === "autopilot" && !window.confirm("Autopilot sends each issue without anyone approving it. Turn it on?")) return;
         setBusy(true);
         try { const r = await nlSave(cfg); setD(r); setCfg(r.config); toast.success("Saved."); } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
     };
@@ -2501,6 +2524,10 @@ function Newsletter({ onOpen }) {
             <div className="grid xl:grid-cols-2 gap-6">
                 <Panel title="Schedule">
                     <div className="space-y-3 text-sm">
+                        {su && <div className="border border-[#F59E0B] bg-[#FFFCF5] p-3">
+                            <b className="text-[#002B5C]">Weekly book update</b>: the newest books from Admin → Books, every Thursday, to the lists you tick, with a subject line written from the books.
+                            <button type="button" className={`${btn} border border-[#002B5C] bg-white mt-2 block`} onClick={() => set(WEEKLY_UPDATE)} data-testid="nl-weekly">Fill in the weekly update</button>
+                        </div>}
                         <label className="flex items-center gap-2"><input type="checkbox" checked={!!cfg.enabled} disabled={!su} onChange={(e) => set({ enabled: e.target.checked })} data-testid="nl-enabled" /> Send the newsletter automatically</label>
                         <div className="flex flex-wrap gap-2 items-center">
                             <select className={inp} value={cfg.frequency} disabled={!su} onChange={(e) => set({ frequency: e.target.value })} data-testid="nl-frequency">
@@ -2528,7 +2555,14 @@ function Newsletter({ onOpen }) {
                             <select className={`${inp} ml-2`} value={cfg.audience} disabled={!su} onChange={(e) => set({ audience: e.target.value })}>
                                 <option value="all_subscribed">Everyone who opted in to marketing emails</option>
                                 <option value="newsletter_only">Only newsletter sign-ups</option>
+                                <option value="lists">Only the lists and segments I tick</option>
                             </select></label>
+                        {cfg.audience === "lists" && (
+                            <div className="grid sm:grid-cols-2 gap-3">
+                                <div><b className="text-[#002B5C]">Send to</b><NlLists lists={lists} value={cfg.list_ids} disabled={!su} onChange={(v) => set({ list_ids: v })} testid="nl-lists" /></div>
+                                <div><b className="text-[#002B5C]">Leave out</b><NlLists lists={lists} value={cfg.exclude_list_ids} disabled={!su} onChange={(v) => set({ exclude_list_ids: v })} testid="nl-lists-out" /></div>
+                            </div>
+                        )}
                         <p className="text-xs text-[#6B7280]">Only people who agreed to marketing emails ever receive it; waitlist sign-ups don't count as newsletter consent. Every issue has one-click unsubscribe.</p>
                     </div>
                 </Panel>
@@ -2551,11 +2585,13 @@ function Newsletter({ onOpen }) {
                             <label>Books per section <input type="number" min="1" max="8" className={`${inp} w-16 ml-1`} value={cfg.max_books} disabled={!su} onChange={(e) => set({ max_books: Number(e.target.value) })} /></label>
                             <label>Skip the issue if fewer than <input type="number" min="1" max="10" className={`${inp} w-16 mx-1`} value={cfg.min_items} disabled={!su} onChange={(e) => set({ min_items: Number(e.target.value) })} /> books</label>
                         </div>
-                        <label className="block">Subject <span className="text-xs text-[#6B7280]">— {"{month}"} becomes e.g. "November 2026"</span>
+                        <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={!!cfg.smart} disabled={!su} onChange={(e) => set({ smart: e.target.checked })} data-testid="nl-smart" />
+                            <span><b>Write the subject from the books</b> — e.g. “The Founder’s War” is here, with 3 more. The wording changes every week, and the newest book leads the email. You can still edit it before approving.</span></label>
+                        {cfg.smart ? null : <><label className="block">Subject <span className="text-xs text-[#6B7280]">— {"{month}"} becomes e.g. "November 2026"</span>
                             <input className={`${inp} w-full`} value={cfg.subject} disabled={!su} onChange={(e) => set({ subject: e.target.value })} /></label>
                         <label className="block">Preview text<input className={`${inp} w-full`} value={cfg.preheader} disabled={!su} onChange={(e) => set({ preheader: e.target.value })} /></label>
                         <label className="block">Opening line <span className="text-xs text-[#6B7280]">— {"{{first_name}}"}, {"{period}"}</span>
-                            <input className={`${inp} w-full`} value={cfg.intro} disabled={!su} onChange={(e) => set({ intro: e.target.value })} /></label>
+                            <input className={`${inp} w-full`} value={cfg.intro} disabled={!su} onChange={(e) => set({ intro: e.target.value })} /></label></>}
                         <p className="text-xs text-[#6B7280]">An issue with no new releases and no announcement is skipped automatically — subscribers never get the same list twice.</p>
                     </div>
                 </Panel>
@@ -2601,6 +2637,8 @@ function Newsletter({ onOpen }) {
 function Settings() {
     const { user } = useAuth();
     const su = isSuperadmin(user?.role);
+    // Granted per person: Admin → Users → Sections → "Marketing: edit sender details".
+    const senderOnly = !su && canEditSender(user);
     const [s, setS] = useState(null);
     const [h, setH] = useState(null);
     const load = useCallback(() => {
@@ -2612,7 +2650,8 @@ function Settings() {
     if (s.error) return <p className="text-sm text-[#CC0033]">Could not load.</p>;
     const save = async () => {
         try {
-            const body = { from_name: s.from_name, from_email: s.from_email, reply_to: s.reply_to, footer: s.footer, logo: s.logo,
+            const sender = { from_name: s.from_name, from_email: s.from_email, reply_to: s.reply_to, footer: s.footer, logo: s.logo };
+            const body = senderOnly ? sender : { ...sender,
                 double_opt_in: s.double_opt_in, include_role_addresses: s.include_role_addresses, max_bounce: Number(s.max_bounce),
                 ses_validation: !!s.ses_validation, ses_budget_inr: Math.max(0, Number(s.ses_budget_inr) || 0), usd_inr: Number(s.usd_inr) || 88,
                 risk_policy: Object.fromEntries(Object.entries(s.risk_policy || {}).map(([k, v]) => [k, k !== "role" && v === "send" ? "tail" : v])), tail_max_bounce: Number(s.tail_max_bounce),
@@ -2632,12 +2671,13 @@ function Settings() {
             <div className="xl:col-span-2"><AISwitch canEdit={su} /></div>
             <Panel title="Sender">
                 <div className="space-y-2">
-                    {F("from_name", "From name")}
-                    {F("from_email", "From address (must be verified in SES)")}
-                    {F("reply_to", "Reply-to (optional)")}
-                    {F("logo", "Logo image URL for the email header (optional)")}
+                    {F("from_name", "From name", { disabled: !su && !senderOnly })}
+                    {F("from_email", "From address (must be verified in SES)", { disabled: !su && !senderOnly })}
+                    {F("reply_to", "Reply-to (optional)", { disabled: !su && !senderOnly })}
+                    {F("logo", "Logo image URL for the email header (optional)", { disabled: !su && !senderOnly })}
                     <label className="block text-sm">Footer (company name and postal address — required in marketing email)
-                        <textarea rows={3} className={box} value={s.footer || ""} disabled={!su} onChange={(e) => setS({ ...s, footer: e.target.value })} /></label>
+                        <textarea rows={3} className={box} value={s.footer || ""} disabled={!su && !senderOnly} onChange={(e) => setS({ ...s, footer: e.target.value })} /></label>
+                    {senderOnly && <button type="button" className={`${btn} bg-[#002B5C] text-white w-max`} onClick={save} data-testid="mk-save-sender">Save sender details</button>}
                 </div>
             </Panel>
             <Panel title="Rules">
@@ -2743,7 +2783,7 @@ function Settings() {
                 </div>
             </Panel>
             {su ? <button type="button" className={`${btn} bg-[#002B5C] text-white w-max`} onClick={save}>Save settings</button>
-                : <p className="text-xs text-[#6B7280]">Only a superadmin can change these.</p>}
+                : <p className="text-xs text-[#6B7280]">{senderOnly ? "You can change the sender details. Only a superadmin can change the rest." : "Only a superadmin can change these."}</p>}
         </div>
     );
 }

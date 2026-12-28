@@ -2299,8 +2299,20 @@ class SettingsBody(BaseModel):
 
 
 @admin_router.put("/settings")
-async def adm_put_settings(body: SettingsBody, user: dict = Depends(require_superadmin)):
+async def adm_put_settings(body: SettingsBody, user: dict = Depends(require_admin)):
+    """Super admins change everything; someone granted "Marketing: edit sender
+    details" (Admin → Users) changes the Sender box only (core.sender_problem)."""
+    import rbac
+    full = rbac.is_superadmin(user.get("role"))
+    if not full and "marketing-sender" not in rbac.effective_sections(user):
+        raise HTTPException(status_code=403, detail="Only a superadmin can change these.")
     upd = {k: v for k, v in body.model_dump().items() if v is not None}
+    for k in core.SENDER_KEYS:
+        if k in upd:   # one line each (a line break in a mail header is an attack); the footer may have several
+            upd[k] = upd[k].strip()[:1000] if k == "footer" else " ".join(upd[k].split())[:300]
+    problem = core.sender_problem(upd, full=full)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
     for k in ("from_email", "reply_to"):
         if upd.get(k) and not core.check_syntax(upd[k])["ok"]:
             raise HTTPException(status_code=400, detail=f"{k.replace('_', ' ')} is not a valid email address")

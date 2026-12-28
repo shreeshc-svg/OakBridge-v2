@@ -1154,6 +1154,8 @@ TONES = {
     "business": {"band": "#10243A", "accent": "#5FD6C4", "tag": "For business & compliance"},
     "readers": {"band": "#160A12", "accent": "#FF8A5C", "tag": "For curious readers"},
     "academy": {"band": "#2A2163", "accent": "#2A2163", "tag": "OakBridge Academy"},
+    # The weekly book update (newsletter_core.smart_blocks): readers of every kind.
+    "weekly": {"band": "#0B2A4F", "accent": "#F5C451", "tag": "New at OakBridge"},
     # Christmas (Dec 2026): evergreen and gold, same colours as the site's theme.
     "christmas": {"band": "#0F3D2E", "accent": "#F5C451", "tag": "Season\u2019s greetings", "top": "&#10052; &nbsp; &#10022; &nbsp; &#10052; &nbsp; &#10022; &nbsp; &#10052;"},
 }
@@ -1362,6 +1364,33 @@ def render_email(blocks: list, *, brand: dict, contact: dict, link_for, open_pix
     )
     text_doc = "\n\n".join(x for x in text if x) + (f"\n\n--\n{brand.get('footer') or ''}\nUnsubscribe: {unsubscribe_url}" if unsubscribe_url else "")
     return html_doc, text_doc
+
+
+# ---------------------------------------------------------- sender details ---
+SENDER_KEYS = ("from_name", "from_email", "reply_to", "logo", "footer")
+OWN_DOMAIN = "oakbridge.in"
+
+
+def sender_problem(upd: dict, *, full: bool) -> str:
+    """Why these sender details can't be saved, or "". `full` = a super admin;
+    anyone else holds only the "edit sender details" right, so may change these
+    five fields and nothing else, and only to an address of our own domain: a
+    typo there would stop every campaign, or send it from a stranger's address."""
+    if not full:
+        other = [k for k in upd if k not in SENDER_KEYS]
+        if other:
+            return "You can change the sender details only. A superadmin changes the rest."
+        if "from_email" in upd and str(upd["from_email"]).rpartition("@")[2].lower() != OWN_DOMAIN:
+            return f"The From address must be an @{OWN_DOMAIN} address."
+    if "from_email" in upd and not upd["from_email"]:
+        return "The From address can't be empty."
+    if "from_name" in upd and not upd["from_name"]:
+        return "The From name can't be empty."
+    if "footer" in upd and not upd["footer"]:
+        return "The footer can't be empty: marketing email must show the company name and postal address."
+    if upd.get("logo") and not re.match(r"^https://[^\s\"'<>]+$", upd["logo"], re.I):
+        return "The logo must be a web address starting with https://"
+    return ""
 
 
 # ------------------------------------------------------------ analytics ---

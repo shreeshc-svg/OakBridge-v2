@@ -27,6 +27,8 @@ export const SECTIONS = [
     "orders",
     "whatsapp",
     "marketing",
+    // Not a page: an extra right inside Marketing → Settings, the Sender box.
+    "marketing-sender",
     "coupons",
     "messages",
     "submissions",
@@ -59,6 +61,7 @@ export const SECTION_LABELS = {
     orders: "Orders",
     whatsapp: "WhatsApp",
     marketing: "Marketing",
+    "marketing-sender": "Marketing: edit sender details",
     coupons: "Coupons & Promotions",
     messages: "Messages",
     submissions: "Submissions",
@@ -82,7 +85,7 @@ export const SECTION_GROUPS = [
         sections: ["pages", "navigation", "media", "media-gallery", "careers", "page-bookstore", "page-book", "ebooks", "workshops"],
     },
     { label: "Fulfilment", sections: ["orders", "whatsapp", "coupons"] },
-    { label: "Marketing", sections: ["marketing"] },
+    { label: "Marketing", sections: ["marketing", "marketing-sender"] },
     { label: "Enquiries", sections: ["messages", "submissions", "waitlists", "spam", "asterisk-chats"] },
     { label: "Governance", sections: ["users", "audit", "legal", "settings"] },
 ];
@@ -109,7 +112,7 @@ export const ROLE_PRESETS = {
     superadmin: SECTIONS,
     admin: SECTIONS,
     // Asterisk chats: customers' conversations — super admins and people granted it only.
-    manager: SECTIONS.filter((s) => !["users", "legal", "settings", "asterisk-chats"].includes(s)),
+    manager: SECTIONS.filter((s) => !["users", "legal", "settings", "asterisk-chats", "marketing-sender"].includes(s)),
     editor: [
         "dashboard", "books", "authors", "pages", "navigation",
         "media", "media-gallery", "careers", "page-bookstore", "page-book", "ebooks",
@@ -155,6 +158,9 @@ export const sectionForPath = (path) => {
  * protection.
  */
 export const canDelete = (user) => isSuperadmin(user?.role);
+
+/** May edit the Sender box in Marketing → Settings (granted per person in Admin → Users). */
+export const canEditSender = (user) => effectiveSections(user).includes("marketing-sender");
 
 export const effectiveSections = (user) => {
     if (!user) return [];

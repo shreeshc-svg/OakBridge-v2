@@ -76,6 +76,33 @@ check(not any(b.get("type") == "button" and b.get("label") == "Go"
               for b in N.build_issue(bad_btn, new_books=[], best_books=[], slot=slot, site="https://x", cover_base="https://x")["blocks"]),
       "announcement button only for https links")
 
+print("-- weekly book update: subject and layout from the books --")
+import marketing_core as mc  # noqa: E402
+FW = {"id": "fw", "title": "The Founder's War", "author": "A Kumar", "price": 636, "original_price": 795, "cover_image": "/api/files/a.jpg", "description": "<p>How start-ups are really won. A second line.</p>"}
+LONG = {"id": "lg", "title": "Constructive Counsel Series – Construction Mediation – A Practical Handbook on Strategy, Process and Resolution", "author": "M Oberoi", "price": 636, "cover_image": "/api/files/b.jpg"}
+sm = N.validate({"frequency": "weekly", "weekday": 3, "smart": True, "min_items": 1, "sections": {"new_releases": True, "bestsellers": False}})
+weeks = [datetime(2027, 1, 7, 5, 0, tzinfo=timezone.utc) + timedelta(days=7 * i) for i in range(4)]
+subs = [N.build_issue(sm, new_books=[FW, LONG], best_books=[], slot=w, site="https://www.oakbridge.in", cover_base="https://api.x")["subject"] for w in weeks]
+check(len(set(subs)) == 4 and all("Founder" in s for s in subs) and not any("Oakbridge —" in s for s in subs), f"four weeks, four different subjects, each about the book: {subs}")
+check(all(len(s.replace("{{first_name|Reader}}", "Reader")) <= 78 for s in subs) and all(len(N.smart_subject([LONG], w)[0]) <= 78 for w in weeks), "never cut off by a long title")
+i1 = N.build_issue(sm, new_books=[FW, LONG], best_books=[], slot=weeks[0], site="https://www.oakbridge.in", cover_base="https://api.x")
+check([b["type"] for b in i1["blocks"]] == ["hero", "text", "heading", "book", "button"] and "Construction Mediation" in i1["preheader"], "newest book big, the rest below, one closing button")
+check("How start-ups are really won." in i1["blocks"][1]["text"] and i1["blocks"][0]["mrp"] == "₹795", "its own description and MRP")
+h1, _ = mc.render_email(i1["blocks"], brand={}, contact={"first_name": "Asha"}, link_for=lambda u: u)
+check("New at OakBridge" in h1 and "{{" not in h1, "renders in the approved design")
+p1 = N.build_issue(sm, new_books=[{**FW, "_preorder": True}], best_books=[], slot=weeks[0], site="https://x", cover_base="https://x")
+check(p1["enough"] and p1["blocks"][0]["label"] == "Pre-order your copy" and "Just in" not in p1["subject"] and "is here" not in p1["subject"], f"a pre-order is never called out already: {p1['subject']}")
+an = N.validate({**sm, "sections": {"new_releases": True, "bestsellers": False, "announcement": True}, "announcement": {"title": "Law Summit"}})
+types_ = [(b["type"], b.get("text", "")) for b in N.build_issue(an, new_books=[FW, LONG], best_books=[], slot=weeks[0], site="https://x", cover_base="https://x")["blocks"]]
+check(("heading", "Law Summit") in types_ and ("heading", "New releases") not in types_, "the announcement comes along, nothing else does")
+check(not N.build_issue(sm, new_books=[], best_books=[], slot=weeks[0], site="https://x", cover_base="https://x")["enough"], "a week with no new book is skipped")
+try:
+    N.validate({"audience": "lists"})
+    check(False, "lists with none ticked is refused")
+except ValueError:
+    check(True, "lists with none ticked is refused, never sent to everyone")
+check(N.validate({"audience": "lists", "list_ids": ["a", "a", 3, ""]})["list_ids"] == ["a"], "list ids cleaned")
+
 print()
 if failed:
     print(f"{failed} assertion(s) failed")

@@ -52,6 +52,8 @@ SECTIONS: tuple[str, ...] = (
     "orders",
     "whatsapp",
     "marketing",
+    # Not a page: an extra right inside Marketing → Settings, the Sender box.
+    "marketing-sender",
     "coupons",
     "messages",
     "submissions",
@@ -84,6 +86,7 @@ SECTION_LABELS: dict[str, str] = {
     "orders": "Orders",
     "whatsapp": "WhatsApp",
     "marketing": "Marketing",
+    "marketing-sender": "Marketing: edit sender details",
     "coupons": "Coupons & Promotions",
     "messages": "Messages",
     "submissions": "Submissions",
@@ -131,6 +134,9 @@ SECTION_PATHS: dict[str, set[str]] = {
     # Admin → Marketing: contacts, verification, campaigns, analytics. Image
     # blocks upload through the media library endpoints.
     "marketing": {"marketing", "media", "uploads"},
+    # Unlocks no path by itself: PUT /marketing/settings still needs "marketing",
+    # and marketing.adm_put_settings lets this holder change the sender only.
+    "marketing-sender": set(),
     "coupons": {"coupons"},
     "messages": {"messages"},
     "submissions": {"submissions"},
@@ -212,7 +218,7 @@ for _section, _paths in SECTION_PATHS.items():
 ROLE_PRESETS: dict[str, tuple[str, ...]] = {
     "superadmin": SECTIONS,
     "admin": SECTIONS,  # legacy value — identical, so no existing login breaks
-    "manager": tuple(s for s in SECTIONS if s not in {"users", "legal", "settings", "asterisk-chats"}),
+    "manager": tuple(s for s in SECTIONS if s not in {"users", "legal", "settings", "asterisk-chats", "marketing-sender"}),
     "editor": (
         "dashboard", "books", "authors", "pages", "navigation",
         "media", "media-gallery", "careers", "page-bookstore", "page-book", "ebooks",

@@ -187,6 +187,20 @@ async def main():
           "no new releases, no announcement -> skipped, no campaign created")
     check(any("skipped" in a for a in alerts), "admin told it was skipped")
 
+    print("-- weekly update to chosen lists --")
+    check(NL._audience(NL.core.validate({"audience": "lists", "list_ids": ["L1"], "exclude_list_ids": ["L2"]}))["list_ids"] == ["L1"], "the draft is aimed at the ticked lists")
+    check(NL._audience(NL.core.validate({"list_ids": ["L1"]}))["list_ids"] == [], "…only while that choice is on")
+    db.books.docs.clear()
+    soon = "2099-01-01T00:00:00+00:00"
+    for b in ({"id": "sold", "stock": 0, "new_release": True}, {"id": "pre", "stock": 0, "coming_soon": True, "launch_at": soon, "new_release": True},
+              {"id": "late", "coming_soon": True, "stock": 5, "launch_at": "", "new_release": True}, {"id": "added", "stock": 9, "created_at": "2027-03-05T00:00:00+00:00"},
+              {"id": "old", "stock": 9, "created_at": "2026-01-01T00:00:00+00:00"}, {"id": "hb", "stock": 9, "new_release": True, "format_primary": False}):
+        await db.books.insert_one({"title": b["id"], "author": "A", "price": 100, "cover_image": "/api/x.jpg", **b})
+    got, _ = await NL._content("2027-03-02T05:00:00+00:00", NL.core.validate({}))
+    check([b["id"] for b in got] == ["pre", "added"], f"pre-order first, then books added since the last issue; sold out, undated and second formats left out ({[b['id'] for b in got]})")
+    await db.newsletter_issues.insert_one({"id": "gone", "slot": "2027-04-01", "status": "approved", "campaign_id": "deleted", "new_ids": ["added"]})
+    await NL.tick()
+    check((await db.newsletter_issues.find_one({"id": "gone"}))["status"] == "cancelled", "an approved issue whose campaign was deleted is not 'sent': its books come back")
     print("-- switched off --")
     await db.integrations.update_one({"key": "newsletter"}, {"$set": {"enabled": False}})
     before = len(db.newsletter_issues.docs)
