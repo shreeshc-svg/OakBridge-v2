@@ -51,6 +51,7 @@ import oos  # noqa: E402,F401  (registers the OOS 10 am task email + escalation 
 import stock_alerts  # noqa: E402,F401  (registers the 10-minute low / out-of-stock email sweep)
 import customer_feedback  # noqa: E402,F401  (registers "Ask all customers for feedback")
 import workshop_ebooks  # noqa: E402,F401  (registers the workshop eBook-code retries)
+import reports  # noqa: E402,F401  (registers the daily and monthly reports)
 import log_cleanup  # noqa: E402,F401  (registers the old-log clean-up)
 import chat_insights  # noqa: E402,F401  (registers the daily Asterisk chat labelling + suggestions)
 from extensions import db  # noqa: E402

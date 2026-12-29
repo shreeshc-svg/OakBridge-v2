@@ -4969,6 +4969,9 @@ async def periodic() -> dict:
         import workshop_ebooks
         if await workshop_ebooks.due():   # workshop eBook codes still owed (workshop_ebooks.py); no task unless there is work
             dispatch("ws_ebooks", dedupe="sweep")
+        import reports
+        if await reports.due():   # 9:30 am sales report, drafts on the 1st (reports.py)
+            dispatch("reports", dedupe="tick")
         if ist.hour == 3:   # quietest hour: old technical logs, only if a super admin switched it on (log_cleanup.py)
             dispatch("log_cleanup", dedupe="nightly")
         if ist.hour >= 10:   # OOS: the 10 am task email + updates + escalation (oos.daily runs once per IST date)

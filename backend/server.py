@@ -2245,6 +2245,8 @@ from system_health import router as system_health_router  # noqa: E402  (Admin �
 app.include_router(system_health_router)
 from log_cleanup import router as log_cleanup_router  # noqa: E402  (System health → old technical logs)
 app.include_router(log_cleanup_router)
+from reports import router as reports_router  # noqa: E402  (Admin → Reports — super admins; daily sales + monthly reports)
+app.include_router(reports_router)
 from stock_alerts import router as stock_alerts_router  # noqa: E402  (low / out-of-stock emails — also registers the job)
 app.include_router(stock_alerts_router)
 from customer_feedback import admin_router as feedback_admin_router, public_router as feedback_public_router, wall_router as feedback_wall_router, added_router as feedback_added_router  # noqa: E402  (Admin → Users → Ask for feedback)

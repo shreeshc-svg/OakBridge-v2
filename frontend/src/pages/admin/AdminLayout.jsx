@@ -1,6 +1,6 @@
 import React from "react";
 import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
-import { LogOut, ExternalLink, Menu, X, ChevronDown, Activity } from "lucide-react";
+import { FileText, LogOut, ExternalLink, Menu, X, ChevronDown, Activity } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { Toaster } from "../../components/ui/sonner";
 import { fetchSettings } from "../../lib/api";
@@ -141,6 +141,12 @@ export default function AdminLayout() {
             {/* System health is super-admin only and deliberately NOT an RBAC section
                 (so it can't be granted to anyone): it lives here, outside ADMIN_NAV,
                 whose every link must map to a grantable section (sanity-check §15). */}
+            {isSuperadmin(user?.role) && (
+                <NavLink to="/admin/reports" data-testid="admin-nav-reports"
+                    className={({ isActive }) => `flex items-center gap-2 text-xs hover:text-white ${isActive ? "text-white" : "text-white/60"}`}>
+                    <FileText size={12} strokeWidth={1.5} /> Reports
+                </NavLink>
+            )}
             {isSuperadmin(user?.role) && (
                 <NavLink to="/admin/system-health" data-testid="admin-nav-system-health"
                     className={({ isActive }) => `flex items-center gap-2 text-xs hover:text-white ${isActive ? "text-white" : "text-white/60"}`}>

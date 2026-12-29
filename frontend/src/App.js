@@ -71,6 +71,7 @@ const AdminReadingLists = lazy(() => import("@/pages/admin/AdminReadingLists"));
 const AdminCatalogues = lazy(() => import("@/pages/admin/AdminCatalogues"));
 const AdminEventHighlights = lazy(() => import("@/pages/admin/AdminEventHighlights"));
 const AdminAsteriskChats = lazy(() => import("@/pages/admin/AdminAsteriskChats"));
+const AdminReports = lazy(() => import("@/pages/admin/AdminReports"));
 const AdminSystemHealth = lazy(() => import("@/pages/admin/AdminSystemHealth"));
 const AdminWorkshops = lazy(() => import("@/pages/admin/AdminWorkshops"));
 const WorkshopBooking = lazy(() => import("@/pages/WorkshopBooking"));
@@ -340,6 +341,7 @@ function App() {
                                 <Route path="pages/event-highlights" element={lazyPage(AdminEventHighlights)} />
                                 <Route path="asterisk-chats" element={lazyPage(AdminAsteriskChats)} />
                                 {/* Super admins only: no RBAC section, so canPath() and the API both refuse everyone else. */}
+                                <Route path="reports" element={lazyPage(AdminReports)} />
                                 <Route path="system-health" element={lazyPage(AdminSystemHealth)} />
                                 <Route path="navigation" element={lazyPage(AdminNavigation)} />
                                 <Route path="media" element={lazyPage(AdminMedia)} />

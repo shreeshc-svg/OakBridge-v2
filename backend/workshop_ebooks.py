@@ -365,7 +365,11 @@ async def on_booking_cancelled(bid: str) -> None:
 async def due() -> bool:
     """Asked every minute (marketing.periodic), so it is one small lookup — and no
     background task is created unless something is waiting."""
-    return bool(await db.workshop_bookings.find_one({"ebooks_next": {"$gt": "", "$lte": _now().isoformat()}}, {"_id": 0, "id": 1}))
+    try:
+        return bool(await db.workshop_bookings.find_one({"ebooks_next": {"$gt": "", "$lte": _now().isoformat()}}, {"_id": 0, "id": 1}))
+    except Exception:  # noqa: BLE001 — other scheduled work is started after this check
+        log.exception("workshop ebooks: due check failed")
+        return False
 
 
 @_jobs.handler("ws_ebooks")

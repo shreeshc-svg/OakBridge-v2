@@ -112,7 +112,7 @@ Overridden by §5a: only when the user explicitly asks. When used: minimal conte
 - Beware self-referential tests: a regex test that matches the comment explaining the code, or a constant compared with itself, proves nothing.
 
 ## G11. Git Discipline
-No unrelated changes. Never discard, reset, revert or overwrite user work without instruction. Review `git diff` before reporting. Group changes logically. No formatting-only churn.
+Every push people would notice adds a plain-English line to `backend/site_changes.py` (feeds the monthly reports). No unrelated changes. Never discard, reset, revert or overwrite user work without instruction. Review `git diff` before reporting. Group changes logically. No formatting-only churn.
 
 ## G12. Communication
 Default shape: **Plan** (2–5 steps) · **Implementation** · **Verification** (what was actually checked) · **Notes** (risks/unknowns, only if relevant). No restating the request, no tutorials, no speculation, no unearned certainty. For genuinely blocking ambiguity, ask one focused question.
