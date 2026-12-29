@@ -137,7 +137,7 @@ class EReader:
     """The contract: one code per order_ref; one per person per book; cancel; 409 once redeemed."""
 
     def __init__(self):
-        self.codes, self.calls, self.down, self.answer, self.n = [], [], 0, None, 0
+        self.codes, self.calls, self.down, self.answer, self.n, self.unknown = [], [], 0, None, 0, set()
 
     def http(self, method, path, body, params, timeout):
         self.calls.append((path, body or params))
@@ -166,6 +166,8 @@ class EReader:
                 return 409, {"success": False, "message": "Already redeemed"}
             c["status"] = "cancelled"
             return 200, {"success": True, "message": "Code cancelled", "data": {}}
+        if params["event_key"] in self.unknown:
+            return 422, {"success": False, "message": f"Unknown event_key: {params['event_key']}"}
         return 200, {"success": True, "data": {"totals": {}, "codes": [{"order_ref": c["ref"], "code": c["code"], "status": c["status"], "redeemed_at": c["redeemed_at"]}
                                                                        for c in self.codes if c["ev"] == params["event_key"] and not c["test"]]}}
 
@@ -320,6 +322,14 @@ async def main():
     await we.sync("w1")
     ov = await we.overview("w1")
     check(ov["totals"]["redeemed"] == 2 and next(r for r in ov["rows"] if r["email"] == "dee@x.in" and r["key"] == "e1")["state"] == "redeemed", "redemptions shown per person")
+    ER.unknown = {KEYS["e2"]}
+    ER.redeem((await rec(b4["id"]))["attendees"][0]["codes"]["free"])
+    r = await we.sync("w1")
+    check(len(r["problems"]) == 1 and "Unknown event_key" in r["problems"][0] and (await we.overview("w1"))["totals"]["redeemed"] == 3, "one book the eReader doesn't know: the others are still checked, and it is named")
+    ER.unknown = set(KEYS.values())
+    check(await err(we.sync("w1"), 502), "none of them known: an error")
+    ER.unknown = set()
+    next(c for c in ER.codes if c["email"] == "lee@x.in").update(status="issued", redeemed_at=None)
     kay = (await rec(b3["id"]))["attendees"][0]["codes"]["free"]
     next(c for c in ER.codes if c["code"] == kay)["status"] = "cancelled"
     await we.sync("w1")

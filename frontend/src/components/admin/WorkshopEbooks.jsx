@@ -74,7 +74,10 @@ export default function WorkshopEbooks({ wid, sa, onChange }) {
                 <input className={`${IN} w-[220px]`} placeholder="Name, email, booking, code" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search codes" />
                 <button type="button" className={BTN} onClick={load} aria-label="Refresh"><RefreshCw className="w-4 h-4" /></button>
                 <span className="ml-auto flex flex-wrap gap-2">
-                    <button type="button" className={BTN} disabled={!!busy || !ready || !d.connected} onClick={() => act("sync", () => api.post(`${base}/sync`), () => "Checked with the eReader.")}>{busy === "sync" ? "Checking…" : "Check who redeemed"}</button>
+                    <button type="button" className={BTN} disabled={!!busy || !ready || !d.connected} onClick={() => act("sync", () => api.post(`${base}/sync`), (r) => {
+                        (r.problems || []).forEach((p) => toast.error(`Not checked — ${p}`));
+                        return r.problems?.length ? "The other eBooks were checked." : "Checked with the eReader.";
+                    })}>{busy === "sync" ? "Checking…" : "Check who redeemed"}</button>
                     <button type="button" className={BTN_P} disabled={!!busy || !ready || !d.connected || missing < 1} data-testid="ws-ebooks-all" onClick={() => {
                         if (window.confirm(`Issue the missing codes and email each attendee theirs? (${missing} code${missing === 1 ? "" : "s"})`)) act("all", () => api.post(`${base}/issue`, {}), (r) => `Issuing for ${r.bookings} booking(s). Refresh in a minute.`);
                     }}>Issue all missing</button>

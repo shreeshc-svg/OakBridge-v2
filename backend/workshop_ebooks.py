@@ -510,12 +510,18 @@ async def resend(wid: str, body: ResendIn, user: dict = Depends(require_admin)):
 async def sync(wid: str):
     """Ask the eReader who has redeemed. Matched on the CODE: one person with two
     bookings has one code, listed there under the first booking's reference."""
-    ws, seen = await _ws(wid), {}
-    for ev in set((ws.get("ereader_keys") or {}).values()):
+    ws, seen, problems = await _ws(wid), {}, []
+    keys, names = ws.get("ereader_keys") or {}, ec.titles(ws)
+    for k, ev in keys.items():
         http, data, msg = await _call("GET", "/status", params={"event_key": ev})
         if ec.verdict(http) != "ok" or not isinstance(data.get("codes"), list):
-            raise HTTPException(status_code=502, detail=f"Couldn't check with the eReader: {msg}")
+            # One book the eReader doesn't know yet must not hide who redeemed the
+            # others (29 Dec 2026: the Practical Guide's key blocked all three).
+            problems.append(f"{names.get(k, k)}: {msg}")
+            continue
         seen.update({str(c.get("code")): c for c in data["codes"] if isinstance(c, dict) and c.get("code")})
+    if problems and len(problems) == len(keys):
+        raise HTTPException(status_code=502, detail=f"Couldn't check with the eReader. {problems[0]}")
     async for b in db.workshop_bookings.find({"workshop_id": wid, "status": "paid"}, {"_id": 0}):
         upd = {}
         for i, a in enumerate(b["attendees"]):
@@ -532,7 +538,7 @@ async def sync(wid: str):
         if c:
             await db.workshop_guest_codes.update_one({"id": g["id"]}, {"$set": {"redeemed_at": str(c.get("redeemed_at") or "")[:40] or None}})
     await db.workshops.update_one({"id": wid}, {"$set": {"ereader_synced_at": _now().isoformat()}})
-    return {"codes": len(seen)}
+    return {"codes": len(seen), "problems": problems}
 
 
 @router.get("/{wid}/ebooks/log")
