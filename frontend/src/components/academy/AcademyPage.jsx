@@ -341,6 +341,35 @@ function WorkshopCard({ b, ctx, band }) {
     );
 }
 
+/* Photo beside the name, bio cut at three lines: a tall card per speaker pushed
+   the rest of the page away, on phones most of all (29 Dec 2026). The whole bio
+   stays in the page's HTML, for search engines and screen readers. */
+function SpeakerCard({ p }) {
+    const [open, setOpen] = useState(false);
+    const long = (p.bio || "").length > 200;
+    return (
+        <div className="w-full sm:w-[380px] border border-[#E5E7EB] p-4 self-start text-left" style={{ background: C.cream }}>
+            <div className="flex items-center gap-3">
+                {p.photo ? <img src={img(p.photo)} alt={p.name} className="w-16 h-16 rounded-full shrink-0 object-cover" loading="lazy" />
+                    : <div className="w-16 h-16 rounded-full shrink-0 flex items-center justify-center font-serif text-xl text-white" style={{ background: C.ind }} aria-hidden="true">{initials(p.name)}</div>}
+                <div className="min-w-0">
+                    <b className="text-[16px] leading-tight" style={{ color: C.ind }}>{p.name}</b>
+                    {p.tentative && <div className="text-xs font-semibold text-[#B45309]">Not confirmed: only staff see this</div>}
+                    {(p.role || p.org) && <div className="text-[13px] leading-snug text-[#4B5563] mt-0.5">{[p.role, p.org].filter(Boolean).join(", ")}</div>}
+                </div>
+            </div>
+            {p.topic && <div className="text-sm mt-2" style={{ color: C.ind2 }}>{p.topic}</div>}
+            {p.bio && <p className={`text-[13px] text-[#4B5563] mt-2 leading-relaxed ${long && !open ? "line-clamp-3" : ""}`}>{p.bio}</p>}
+            {(long || p.link) && (
+                <div className="flex gap-4 mt-1.5 text-[13px]" style={{ color: C.ind }}>
+                    {long && <button type="button" className="underline py-1" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="academy-speaker-more">{open ? "Show less" : "Read more"}</button>}
+                    {p.link && <a href={p.link} target="_blank" rel="noopener noreferrer" className="underline py-1">View profile</a>}
+                </div>
+            )}
+        </div>
+    );
+}
+
 /* Who teaches it, right under the price: Admin → Academy workshops → Speakers.
    Nothing until a name is entered there, so no placeholder can reach a customer. */
 function Speakers({ ctx }) {
@@ -352,18 +381,7 @@ function Speakers({ ctx }) {
                 <Eyebrow className="text-center">Your speakers</Eyebrow>
                 <H2 className="text-center">Learn from people who work with the DPDP Act</H2>
                 <div className="flex flex-wrap justify-center gap-4 mt-6" data-testid="academy-speakers">
-                    {people.map((p, i) => (
-                        <div key={i} className="w-full sm:w-[260px] border border-[#E5E7EB] p-5 text-center" style={{ background: C.cream }}>
-                            {p.photo ? <img src={img(p.photo)} alt={p.name} className="w-28 h-28 rounded-full mx-auto mb-3 object-cover" loading="lazy" />
-                                : <div className="w-28 h-28 rounded-full mx-auto mb-3 flex items-center justify-center font-serif text-3xl text-white" style={{ background: C.ind }} aria-hidden="true">{initials(p.name)}</div>}
-                            <b className="text-[17px]" style={{ color: C.ind }}>{p.name}</b>
-                            {p.tentative && <div className="text-xs font-semibold text-[#B45309]">Not confirmed: only staff see this</div>}
-                            {(p.role || p.org) && <div className="text-sm text-[#4B5563] mt-1">{[p.role, p.org].filter(Boolean).join(", ")}</div>}
-                            {p.topic && <div className="text-sm mt-2" style={{ color: C.ind2 }}>{p.topic}</div>}
-                            {p.bio && <p className="text-[13px] text-[#4B5563] mt-2 leading-relaxed">{p.bio}</p>}
-                            {p.link && <a href={p.link} target="_blank" rel="noopener noreferrer" className="inline-block text-[13px] underline mt-2" style={{ color: C.ind }}>View profile</a>}
-                        </div>
-                    ))}
+                    {people.map((p, i) => <SpeakerCard key={i} p={p} />)}
                 </div>
             </Wrap>
         </Section>

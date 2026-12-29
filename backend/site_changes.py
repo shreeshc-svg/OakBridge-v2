@@ -37,4 +37,5 @@ CHANGES = (
     ("2612-61", "2026-12-23", "upgrade", "Website", "Lighter book covers", "28 heavy cover images were made smaller so that pages open faster."),
     ("2612-62", "2026-12-28", "upgrade", "Academy", "Workshop speakers and agenda", "Speakers, sessions and attendee details can be added and corrected in Admin."),
     ("2612-63", "2026-12-29", "upgrade", "Admin", "Old technical logs cleared", "The database went from 72% to about 41% full. Orders and customer records were not touched."),
+    ("2612-64", "2026-12-29", "upgrade", "Academy", "Shorter speaker cards", "Speakers on the Academy page now show in small cards, with Read more for longer bios."),
 )
