@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { api, formatApiError } from "../../lib/api";
+import OldLogs from "../../components/admin/OldLogs";
 
 /*
  * Admin → System health (Dec 2026; backend/system_health.py).
@@ -176,6 +177,7 @@ export default function AdminSystemHealth() {
                     </>}
                 </Card>
             </div>
+            <OldLogs />
             <p className="text-[11px] text-[#6B7280]">p95 = the value 95% of hours stayed under. Thresholds are in docs/performance.md. Viewing this page is recorded in the audit log.</p>
         </div>
     );

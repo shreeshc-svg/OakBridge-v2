@@ -7,6 +7,7 @@ import { useAuth } from "../../context/AuthContext";
 import { canDelete } from "../../lib/rbac";
 import { labelFor, readGo } from "../../lib/chatRoutes";
 import AsteriskInsights from "../../components/admin/AsteriskInsights";
+import AsteriskLearning from "../../components/admin/AsteriskLearning";
 
 /*
  * Admin → Inbox → Asterisk chats (Dec 2026; backend/chat_log.py).
@@ -19,9 +20,9 @@ import AsteriskInsights from "../../components/admin/AsteriskInsights";
  * Use it to improve Asterisk: the filters pull out the answers that didn't
  * help — refused, sent the customer to email, thumbs-down, or errors.
  */
-const FLAGS = [["", "All"], ["thumbs_down", "👎 Not helpful"], ["sent_to_email", "Sent to email"], ["refused", "Refused"],
+const FLAGS = [["", "All"], ["thumbs_down", "👎 Not helpful"], ["sent_to_email", "Sent to email"], ["refused", "Refused"], ["harsh", "Harsh words"],
     ["error", "Errors"], ["orders", "About orders"]];
-const FLAG_LABEL = { thumbs_down: "👎", sent_to_email: "sent to email", refused: "refused", error: "error" };
+const FLAG_LABEL = { thumbs_down: "👎", sent_to_email: "sent to email", refused: "refused", error: "error", harsh: "harsh words" };
 // Team status on a chat (chat_log.py STATUSES; "new" = never set).
 const STATUS = [["", "Any status"], ["new", "New"], ["follow_up", "Needs follow-up"], ["reviewed", "Reviewed"]];
 const STATUS_LABEL = { new: "New", follow_up: "Needs follow-up", reviewed: "Reviewed" };
@@ -59,8 +60,8 @@ export default function AdminAsteriskChats() {
     // chats | insights (chat_insights.py) — in the URL, so /admin/asterisk-chats?tab=insights
     // can be bookmarked and the back button returns to the same tab.
     const [params, setParams] = useSearchParams();
-    const tab = params.get("tab") === "insights" ? "insights" : "chats";
-    const setTab = (k) => setParams(k === "insights" ? { tab: "insights" } : {}, { replace: true });
+    const tab = ["insights", "learning"].includes(params.get("tab")) ? params.get("tab") : "chats";
+    const setTab = (k) => setParams(k === "chats" ? {} : { tab: k }, { replace: true });
     useEffect(() => { api.get("/admin/asterisk-chats/stats", { params: { days: 30 } }).then((r) => setStats(r.data)).catch(() => {}); }, []);
     const load = useCallback(() => {
         api.get("/admin/asterisk-chats", { params: { flag: flag || undefined, status: status || undefined, q: q.trim() || undefined, page } })
@@ -86,12 +87,12 @@ export default function AdminAsteriskChats() {
                 <p className="text-sm text-[#4B5563] mt-1">What customers ask Asterisk, and where it helps or fails them. Contact details are masked; conversations are deleted automatically one year after the last message.</p>
             </div>
             <div className="flex gap-1 border-b border-[#E5E7EB]">
-                {[["chats", "Conversations"], ["insights", "Insights"]].map(([k, l]) => (
+                {[["chats", "Conversations"], ["insights", "Insights"], ["learning", "Learning"]].map(([k, l]) => (
                     <button key={k} type="button" onClick={() => setTab(k)} data-testid={`asterisk-tab-${k}`}
                         className={`px-4 py-2 text-sm border-b-2 -mb-px ${tab === k ? "border-[#002B5C] text-[#002B5C] font-medium" : "border-transparent text-[#6B7280]"}`}>{l}</button>
                 ))}
             </div>
-            {tab === "insights" ? <AsteriskInsights onOpen={setOpen} /> : <>
+            {tab === "insights" ? <AsteriskInsights onOpen={setOpen} /> : tab === "learning" ? <AsteriskLearning onOpen={setOpen} mayDelete={mayDelete} /> : <>
             {stats && (
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     {[["Conversations (30 days)", stats.conversations], ["Answered in chat", stats.answered_in_chat_pct == null ? "—" : `${stats.answered_in_chat_pct}%`],

@@ -2058,7 +2058,9 @@ async def ses_events(token: str, request: Request):
     if want_arn and env.get("TopicArn") != want_arn:
         raise HTTPException(status_code=403, detail="Wrong topic")
     typ = env.get("Type")
-    await db.mk_events.insert_one({"at": _iso(), "type": typ, "body": raw[:20000].decode("utf-8", "replace")})
+    await db.mk_events.insert_one({"at": _iso(), "type": typ,
+                                   # The notice itself; Amazon's envelope (signature, certificate links) was a third of the size.
+                                   "body": str(env.get("Message") or "")[:4000]})
     if typ == "SubscriptionConfirmation":
         url = env.get("SubscribeURL") or ""
         host = urlparse(url).hostname or ""
@@ -4964,6 +4966,8 @@ async def periodic() -> dict:
         dispatch("search_learn", dedupe=_now().strftime("%Y%m%d"))     # search that learns: AI proposals for dead-end searches (search_learning.py)
         dispatch("chat_insights", dedupe="ci" + _now().strftime("%Y%m%d"))   # Asterisk chats: label new conversations + suggestions (chat_insights.py)
         ist = _now() + timedelta(hours=5, minutes=30)
+        if ist.hour == 3:   # quietest hour: old technical logs, only if a super admin switched it on (log_cleanup.py)
+            dispatch("log_cleanup", dedupe="nightly")
         if ist.hour >= 10:   # OOS: the 10 am task email + updates + escalation (oos.daily runs once per IST date)
             dispatch("oos_daily", dedupe="oos" + ist.strftime("%Y%m%d"))
     except Exception:  # noqa: BLE001

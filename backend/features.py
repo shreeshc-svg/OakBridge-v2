@@ -35,6 +35,8 @@ from openpyxl.utils import get_column_letter
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from antispam import normalise_email
+import chat_learn
+import chat_manners
 from chat_books_core import RULES as BOOK_RULES
 from hampers import BANNER_DEFAULTS
 from extensions import (AUTHOR_ALIASES, author_match_key, db, get_current_user,
@@ -3972,7 +3974,8 @@ async def _chat_system_prompt(orders_ctx: str = "", books_ctx: str = "", ws_fact
     return (
         "You are \"Asterisk\", the assistant on the Oakbridge Publishing website (oakbridge.in), a "
         "law and academic publishing house in Gurugram, India.\n\n"
-        "TONE: Always professional, friendly and cooperative. Warm and helpful, never curt.\n\n"
+        "TONE: Always professional, friendly and cooperative. Warm and helpful, never curt. If a message is rude, stay calm, answer the question in "
+        "it, never repeat or use an offensive word, and don't comment on the language: the customer has already been reminded.\n\n"
         "RULES:\n"
         "- You ONLY help with Oakbridge: its books, ordering, shipping, returns, events, training, "
         "accounts and using this website.\n"
@@ -4203,7 +4206,7 @@ replaced rather than shown."""
 # assistant without changing it here does not break anything loudly — the guard
 # simply stops recognising a leaked prompt, which is the failure you would never
 # notice. test-chat-guardrails.mjs asserts the two stay in step.
-_PROMPT_LEAK_MARKERS = ("ANTI-MISUSE", "CUSTOMER ORDERS (", "RELEVANT BOOKS (", 'You are "Asterisk"')
+_PROMPT_LEAK_MARKERS = ("ANTI-MISUSE", "CUSTOMER ORDERS (", "RELEVANT BOOKS (", "TEAM ANSWERS (", 'You are "Asterisk"')
 
 
 @public_router.post("/chat")
@@ -4237,6 +4240,15 @@ async def chat_endpoint(
         turn = await chat_log.record(sid, user, payload.message, CHAT_REFUSAL, source=src)
         return {"reply": CHAT_REFUSAL, "turn": turn}
 
+    # Harsh words: a soft reminder, decided here and not by the model. A real
+    # question still gets its answer below, with the reminder in front of it.
+    earlier = [t.content for t in payload.history if t.role == "user"]
+    manners = chat_manners.note(payload.message, earlier)
+    if manners and chat_manners.only_abuse(payload.message):
+        reply = chat_manners.alone(payload.message, earlier)
+        turn = await chat_log.record(sid, user, payload.message, reply, source=src, harsh=True)
+        return {"reply": reply, "turn": turn}
+
     # The message is passed in because tracking numbers are only added for an
     # order the customer has quoted the number of — see _user_orders_context.
     orders_ctx = await _user_orders_context(user, payload.message) if user else ""
@@ -4255,7 +4267,8 @@ async def chat_endpoint(
         ws_facts, ws_block = await workshop_chat.chat_context(payload.message, hist_text, user, payload.page or "")
     except Exception:  # noqa: BLE001 — the workshop must never take the shop's chat down
         log.exception("chat: workshop context failed")
-    system = await _chat_system_prompt(orders_ctx, books_ctx, ws_facts, ws_block)
+    learned_block, learned = await chat_learn.context(payload.message)   # answers the team approved (chat_learn.py)
+    system = await _chat_system_prompt(orders_ctx, books_ctx, ws_facts, ws_block) + learned_block
     history = [{"role": t.role, "content": t.content} for t in payload.history][-6:]
     messages = history + [{"role": "user", "content": payload.message.strip()}]
     try:
@@ -4282,7 +4295,9 @@ async def chat_endpoint(
         log.warning("chat: reply contained system-prompt text, replaced. ip=%s", ip or "unknown")
         reply = CHAT_REFUSAL
 
-    turn = await chat_log.record(sid, user, payload.message, reply, source=src,
+    if manners:
+        reply = f"{manners}\n\n{reply}"
+    turn = await chat_log.record(sid, user, payload.message, reply, source=src, harsh=bool(manners), learned=learned,
                                  order_number=order_seen or next(iter(_order_numbers_in(payload.message)), None))
     return {"reply": reply, "turn": turn}
 

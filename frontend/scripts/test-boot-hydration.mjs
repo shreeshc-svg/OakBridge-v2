@@ -139,7 +139,7 @@ ok(/if \(!quiet\) setLoading\(true\);/.test(pdp), "BookDetail: no Loading… fla
 ok(/if \(!quiet\) setBook\(null\);/.test(pdp), "BookDetail: a failed quiet refresh keeps the page, not 'not found'");
 ok(pdp.lastIndexOf("warm.current = false") > pdp.indexOf("fetchBookPreview(id)"), "BookDetail: warm cleared only after every fetch effect has read it");
 const plp = code("src/pages/Catalog.jsx");
-ok(/const listKey = `plp:\$\{sp\.toString\(\)\}`;/.test(plp), "Catalog: list snapshot keyed by query string (a filtered URL never hydrates the unfiltered list)");
+ok(/const listKey = `plp:\$\{pageQuery\(sp\.toString\(\)\)\}`;/.test(plp), "Catalog: list snapshot keyed by query string (a filtered URL never hydrates the unfiltered list)");
 ok(/\}, \[paramsKey\]\);/.test(plp) && !/\}, \[sp, settings\]\);/.test(plp), "Catalog: first-page fetch keyed on the request, not on the settings object");
 ok(/if \(!quiet\) \{\s*setLoading\(true\);\s*setBooks\(\[\]\);/.test(plp), "Catalog: no grid reset on the hydrating mount");
 ok(/const skipRef = useRef\(books\.length\);/.test(plp), "Catalog: infinite scroll continues after the snapshot's books");
@@ -154,6 +154,19 @@ const reviews = code("src/components/ReviewsSection.jsx");
 ok(/useBootState\(`reviews:\$\{bookId\}`, \[\]\)/.test(reviews) && /if \(!quiet\) setLoading\(true\);/.test(reviews), "ReviewsSection: snapshot + quiet first load");
 const ebook = code("src/components/EbookCta.jsx");
 ok(/useBootState\(`ebookcta:\$\{variant\}`/.test(ebook), "EbookCta: snapshot per placement");
+
+// Events, and the bookstore opened with a query (29 Dec 2026).
+const ev = code("src/pages/Events.jsx");
+ok(["site", "vidhi", "summit", "flagship", "settings", "hero"].every((k) => ev.includes(`useBootState("events:${k}"`)), "Events: everything it draws first comes from the snapshot");
+const bootSrc = read("src/lib/boot.js");
+const cut = bootSrc.slice(bootSrc.indexOf("const TRACKING"), bootSrc.indexOf("/** The value the prerenderer rendered"));
+const B = await import("data:text/javascript;base64," + Buffer.from(cut).toString("base64"));
+const at = (u) => { const x = new URL(u, "https://www.oakbridge.in"); return B.servedForAnotherQuery({ pathname: x.pathname, search: x.search }); };
+ok(!at("/books") && !at("/books?utm_source=email&utm_medium=campaign") && !at("/books?srsltid=AfmB") && !at("/books/abc?x=1") && !at("/?search=a"), "email and Google links to the plain bookstore keep its saved page");
+ok(at("/books?search=dpdp") && at("/books?category=law&utm_source=email") && at("/books?new_release=true"), "a search or filter is drawn from scratch, once");
+ok(/!servedForAnotherQuery\(window\.location\)/.test(read("src/index.js")), "index.js asks before hydrating");
+const page = read("public/index.html");
+ok(/\.plp-query \[data-plp-results\]\{visibility:hidden;animation:plp-show 0s 4s forwards\}/.test(page) && /data-plp-results/.test(plp) && /classList\.remove\("plp-query"\)/.test(plp), "the wrong list never flashes, and shows itself if scripts fail");
 
 console.log(failed ?`\n${failed} FAILED` : "\nAll boot-hydration checks passed.");
 process.exit(failed ? 1 : 0);

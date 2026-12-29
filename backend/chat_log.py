@@ -13,7 +13,7 @@ WHY RECORD AT ALL: to see what customers ask, where Asterisk fails (refuses,
 sends people to email, gets a thumbs-down), and train it better.
 
 PRIVACY (DPDP Act 2023 + DPDP Rules 2025):
-  * Notice: the chat says "Chats are saved to improve Asterisk" with a link to
+  * Notice: the chat says "Chats are saved for our internal records and for training" with a link to
     the privacy policy, which has a matching paragraph (legal_defaults.py).
   * Minimum data: email addresses, phone numbers, card-like digit runs and
     PIN codes are masked BEFORE anything is stored (mask()). Order numbers
@@ -92,7 +92,7 @@ def flags_for(reply: str, error: bool = False) -> list:
     r = (reply or "").lower()
     if error:
         out.append("error")
-    if (reply or "").startswith(REFUSAL_START):
+    if REFUSAL_START in (reply or ""):   # a reminder about language may come first
         out.append("refused")
     if "info@oakbridge.in" in r or "email us" in r or "write to us" in r:
         out.append("sent_to_email")
@@ -120,14 +120,17 @@ def _now() -> datetime:
 
 
 async def record(session_id: Optional[str], user: Optional[dict], question: str, reply: str, *,
-                 error: bool = False, source: str = "", order_number: Optional[str] = None) -> Optional[int]:
+                 error: bool = False, source: str = "", order_number: Optional[str] = None, harsh: bool = False,
+                 learned: Optional[list] = None) -> Optional[int]:
     """Append one exchange; returns its turn index (for 👍/👎). Never raises —
     a logging problem must never cost a customer their answer."""
     try:
         if not session_id or not SESSION_RE.match(session_id):
             return None
         now = _now()
-        turn = {"at": now.isoformat(), "q": mask(question)[:1000], "a": mask(reply)[:4000], "flags": flags_for(reply, error)}
+        turn = {"at": now.isoformat(), "q": mask(question)[:1000], "a": mask(reply)[:4000], "flags": flags_for(reply, error) + (["harsh"] if harsh else [])}
+        if learned:
+            turn["learned"] = learned   # the approved answers it was given (chat_learn.on_vote)
         doc = await db.asterisk_chats.find_one({"id": session_id}, {"_id": 0, "n": 1})
         n = int((doc or {}).get("n") or 0)
         if n >= MAX_TURNS:
@@ -179,9 +182,14 @@ async def feedback(body: FeedbackBody):
     upd = {"$set": {f"turns.{body.turn}.vote": body.vote}}
     if body.vote == "down":
         upd["$addToSet"] = {"flags": "thumbs_down"}
+    was = await db.asterisk_chats.find_one({"id": body.session_id}, {"_id": 0, "turns": 1}) or {}
     res = await db.asterisk_chats.update_one({"id": body.session_id, "n": {"$gt": body.turn}}, upd)
     if not res.matched_count:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    turn = (was.get("turns") or [])[body.turn:body.turn + 1]
+    if turn and turn[0].get("learned"):
+        import chat_learn
+        await chat_learn.on_vote(turn[0]["learned"], body.vote, turn[0].get("vote") or "")
     return {"ok": True}
 
 
@@ -202,7 +210,7 @@ def _filter(q: str = "", flag: str = "", status: str = "") -> dict:
     """The list's filters as a query — shared by the list and "Delete all shown"
     so the two can never disagree about which chats are meant."""
     flt: dict = {}
-    if flag in ("refused", "sent_to_email", "thumbs_down", "error"):
+    if flag in ("refused", "sent_to_email", "thumbs_down", "error", "harsh"):
         flt["flags"] = flag
     elif flag == "orders":
         flt["orders.0"] = {"$exists": True}

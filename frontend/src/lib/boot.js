@@ -59,6 +59,27 @@ function readSnapshot() {
     return snapshot;
 }
 
+/*
+ * Address parts that say where a visitor came from, not what they asked for:
+ * /books?utm_source=email (every "Choose your books" button in our emails) and
+ * /books?srsltid=… (Google's free listings) are the plain bookstore.
+ */
+const TRACKING = /^(utm_\w+|gclid|gbraid|wbraid|fbclid|msclkid|srsltid|_gl|ref|oak_auto|mc_cid|mc_eid)$/i;
+export function pageQuery(search) {
+    const p = new URLSearchParams(search || "");
+    [...p.keys()].forEach((k) => { if (TRACKING.test(k)) p.delete(k); });
+    return p.toString();
+}
+
+/**
+ * The host serves the same prerendered /books file for /books?search=tax. That
+ * markup is the whole shop, not what was asked for, so there is nothing to
+ * hydrate: index.js draws such a page from scratch instead (it was hydrated,
+ * failed, and was drawn twice — React #418). public/index.html hides the wrong
+ * list until then.
+ */
+export const servedForAnotherQuery = (loc) => /^\/books\/?$/.test(loc.pathname) && pageQuery(loc.search) !== "";
+
 /** The value the prerenderer rendered for `key`, or undefined. */
 export function bootRead(key) {
     return readSnapshot()[key];

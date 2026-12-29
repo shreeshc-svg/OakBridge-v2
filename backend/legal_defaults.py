@@ -246,8 +246,8 @@ data for that purpose); consent where we ask for it.
 
 **2.9 Our AI assistant (Asterisk).** Your messages and, if you are signed in (or open
 the chat from the button in your order email), a summary of your own orders.
-*Purpose:* answer your question, and — from your saved conversations — improve the
-assistant's answers. We save each conversation with email addresses, phone numbers
+*Purpose:* answer your question, keep an internal record of it, and — from your saved
+conversations — train and improve the assistant's answers. We save each conversation with email addresses, phone numbers
 and similar numbers masked out; if you are signed in it is linked to your account so
 our support team can help you, and only staff specifically authorised can read it.
 *Basis:* consent (you choose to use it).

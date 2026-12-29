@@ -31,6 +31,7 @@ function renderRich(text, color = "#F59E0B") {
 }
 import { ArrowUpRight, Calendar, MapPin, Users, Sparkles, Mic, BookOpen, Award, Music, Smile, ShoppingBag, Brain, Building2 } from "lucide-react";
 import { breadcrumbLd } from "../lib/schema";
+import { useBootState } from "../lib/boot";
 import WorkshopCallout from "../components/academy/WorkshopCallout";
 
 // Through mediaUrl so these seeded banners follow REACT_APP_MEDIA_BASE too.
@@ -258,13 +259,15 @@ function SpeakerMarquee({ speakers, autoplay = true, seconds = 40, dark = false 
 }
 
 export default function Events() {
-    const [site, setSite] = useState({});
-    const [vidhiSpeakers, setVidhiSpeakers] = useState(VIDHI_SPEAKERS);
+    // Boot state (lib/boot.js): the page is prerendered with this data loaded. Starting from the
+    // built-in defaults made the first render a different page, so React drew it all again (#418).
+    const [site, setSite] = useBootState("events:site", {});
+    const [vidhiSpeakers, setVidhiSpeakers] = useBootState("events:vidhi", VIDHI_SPEAKERS);
     const [vidhiYear, setVidhiYear] = useState(null);
-    const [summitSpeakers, setSummitSpeakers] = useState(SUMMIT_SPEAKERS);
+    const [summitSpeakers, setSummitSpeakers] = useBootState("events:summit", SUMMIT_SPEAKERS);
     const [summitYear, setSummitYear] = useState(null);
-    const [flagshipData, setFlagshipData] = useState(null);
-    const [settings, setSettings] = useState({});
+    const [flagshipData, setFlagshipData] = useBootState("events:flagship", null);
+    const [settings, setSettings] = useBootState("events:settings", {});
     useEffect(() => {
         fetchSiteContent().then(setSite).catch(() => {});
         fetchSettings().then(setSettings).catch(() => {});
@@ -283,7 +286,7 @@ export default function Events() {
         fetchCollection("events_flagship")
             .then(setFlagshipData)
             .catch(() => {});
-    }, []);
+    }, [setSite, setSettings, setVidhiSpeakers, setSummitSpeakers, setFlagshipData]);
     /* The card's OWN image wins; the hero banner is only a fallback for a card
        with none. This was the other way round, so an image uploaded for the
        Summit card in Admin was silently ignored while the hero banner was set
@@ -319,14 +322,14 @@ export default function Events() {
             fit: "contain",
         },
     ];
-    const [heroIdx, setHeroIdx] = useState(0);
+    const [heroIdx, setHeroIdx] = useBootState("events:hero", 0);
 
     useEffect(() => {
         const timer = setInterval(() => {
             setHeroIdx((i) => (i + 1) % HERO_BANNERS.length);
         }, 6000);
         return () => clearInterval(timer);
-    }, [HERO_BANNERS.length]);
+    }, [HERO_BANNERS.length, setHeroIdx]);
 
     // Vidhi speakers grouped by year (newest first). Falls back to a flat list
     // when the data carries no year (e.g. the built-in placeholders).

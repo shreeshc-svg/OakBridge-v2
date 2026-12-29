@@ -97,6 +97,11 @@ async def _job(payload: dict):
             return {"skipped": "ran recently"}
     res = await run_labels()
     res.update(await run_suggestions())
+    try:   # the questions that went badly -> Learning, for someone to answer
+        import chat_learn
+        res.update(await chat_learn.suggest())
+    except Exception:  # noqa: BLE001 — never costs the labelling above
+        log.exception("chat insights: learning step failed")
     await db.chat_insights.update_one({"key": "last_run"}, {"$set": {"key": "last_run", "at": _now().isoformat(), **res}}, upsert=True)
     return res
 

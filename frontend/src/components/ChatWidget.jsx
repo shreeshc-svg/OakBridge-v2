@@ -652,8 +652,8 @@ export default function ChatWidget() {
                         </button>
                     </div>
                     <div className={`px-4 text-[10px] text-[#6B7280] bg-white ${vv?.kb ? "hidden" : "pb-2.5 [padding-bottom:max(0.625rem,env(safe-area-inset-bottom))]"}`}>
-                        AI agent built in-house by Oakbridge — may be imperfect. Chats are saved to improve it (contact details masked) —{" "}
-                        <Link to="/privacy" className="underline">privacy</Link>.
+                        AI agent built in-house by Oakbridge, may be imperfect. Chats are saved for internal record-keeping and training (contact details masked). See our{" "}
+                        <Link to="/privacy" className="underline">privacy notice</Link>.
                     </div>
                 </div>
             )}

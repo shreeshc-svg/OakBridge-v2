@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { bootHas, useBootState } from "../lib/boot";
+import { bootHas, pageQuery, useBootState } from "../lib/boot";
 import Breadcrumbs from "../components/Breadcrumbs";
 import Seo from "../components/Seo";
 import { Link, useSearchParams } from "react-router-dom";
@@ -238,7 +238,7 @@ export default function Catalog() {
      * NOT hydrate with the unfiltered list — no snapshot for their key, so
      * they fall back to the normal empty start, exactly as before.
      */
-    const listKey = `plp:${sp.toString()}`;
+    const listKey = `plp:${pageQuery(sp.toString())}`;
     const warm = useRef(bootHas(`${listKey}:books`));
     const [books, setBooks] = useBootState(`${listKey}:books`, []);
     const [cats, setCats] = useBootState("plp:cats", []);
@@ -248,6 +248,9 @@ export default function Catalog() {
     const [loadingMore, setLoadingMore] = useState(false); // subsequent pages
     const [hasMore, setHasMore] = useBootState(`${listKey}:hasMore`, true);
     const [showFilters, setShowFilters] = useState(false);
+
+    // The right list is on its way: show the results area again (public/index.html hid it).
+    useEffect(() => { document.documentElement.classList.remove("plp-query"); }, []);
 
     const skipRef = useRef(books.length); // how many we've loaded so far (the snapshot's, when hydrating)
     const busyRef = useRef(false);   // guards against overlapping fetches
@@ -844,7 +847,7 @@ export default function Catalog() {
                 </aside>
 
                 {/* ============ GRID ============ */}
-                <section className="lg:col-span-9">
+                <section className="lg:col-span-9" data-plp-results>
                     {/* E-book platform strip — above the listing so it reads as an
                         alternative format, not an advert. Hidden until configured. */}
                     <EbookCta variant="bar" site={site} className="mb-6" />
