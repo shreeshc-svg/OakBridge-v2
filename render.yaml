@@ -88,6 +88,8 @@ services:
         value: "10"
       - key: MSG91_COUNTRY_CODE     # default country code for bare numbers
         value: "91"
+      - key: EREADER_API_KEY        # workshop eBook codes from ebooks.oakbridge.in (workshop_ebooks.py) — same on the worker
+        sync: false
       # --- Media storage on AWS S3 (private bucket; served via /api/files/*) ---
       - key: S3_BUCKET              # your S3 bucket name
         sync: false
@@ -162,6 +164,8 @@ services:
       - key: SNS_TOPIC_ARN
         sync: false
       - key: INTERAKT_API_KEY
+        sync: false
+      - key: EREADER_API_KEY        # workshop eBook codes (workshop_ebooks.py) — same value on the web service
         sync: false
       - key: RESEND_API_KEY
         sync: false

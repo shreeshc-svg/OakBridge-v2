@@ -4966,6 +4966,9 @@ async def periodic() -> dict:
         dispatch("search_learn", dedupe=_now().strftime("%Y%m%d"))     # search that learns: AI proposals for dead-end searches (search_learning.py)
         dispatch("chat_insights", dedupe="ci" + _now().strftime("%Y%m%d"))   # Asterisk chats: label new conversations + suggestions (chat_insights.py)
         ist = _now() + timedelta(hours=5, minutes=30)
+        import workshop_ebooks
+        if await workshop_ebooks.due():   # workshop eBook codes still owed (workshop_ebooks.py); no task unless there is work
+            dispatch("ws_ebooks", dedupe="sweep")
         if ist.hour == 3:   # quietest hour: old technical logs, only if a super admin switched it on (log_cleanup.py)
             dispatch("log_cleanup", dedupe="nightly")
         if ist.hour >= 10:   # OOS: the 10 am task email + updates + escalation (oos.daily runs once per IST date)

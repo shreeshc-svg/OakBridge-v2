@@ -270,7 +270,7 @@ export function AttendeeEditor({ base, booking, index, onDone }) {
         setBusy(true);
         try {
             const r = await api.put(`${base}/bookings/${booking.id}/attendee`, { attendee: index, ...f });
-            toast.success(r.data.changed.length ? "Saved. Use “Resend confirmation” if they need the email again." : "Nothing changed.");
+            toast.success(r.data.new_codes ? "Saved. Their eBook codes were for the old address, so new ones are being made and emailed." : r.data.changed.length ? "Saved. Use “Resend confirmation” if they need the email again." : "Nothing changed.");
             onDone(true);
         } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
     };

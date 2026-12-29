@@ -69,8 +69,9 @@ export default function WorkshopBooking() {
                                 {paid && Object.keys(a.codes).length > 0 && (
                                     <div className="text-[13px] mt-2">eBook codes (also emailed to {a.name.split(" ")[0]}):<br />
                                         {Object.entries(a.codes).map(([k, c]) => (
-                                            <span key={k} className="inline-block font-mono bg-[#F5F7FA] border border-dashed border-[#002B5C] px-2.5 py-1 mt-1 mr-1.5 text-[#002B5C]">{c || "code to follow by email"}</span>
+                                            <span key={k} className="inline-block font-mono bg-[#F5F7FA] border border-dashed border-[#002B5C] px-2.5 py-1 mt-1 mr-1.5 text-[#002B5C]">{c || "code to follow by email"}{a.links?.[k] && <a className="ml-2 underline font-sans" href={a.links[k]} target="_blank" rel="noreferrer">Get the eBook</a>}</span>
                                         ))}
+                                        {Object.keys(a.links || {}).length > 0 && <div className="text-xs text-[#4B5563] mt-1">Sign in to the eReader with the email address given for {a.name.split(" ")[0]} in this booking. The code only works for it.</div>}
                                     </div>
                                 )}
                             </div>

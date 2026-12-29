@@ -44,6 +44,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+import workshop_ebooks
 import workshops_core as core
 from audit import audit_log
 from extensions import db, require_admin, require_superadmin
@@ -411,6 +412,10 @@ async def settle(b: dict, payment_id: Optional[str], amount_paise, source: str, 
     if amount_paise and int(amount_paise) != expected:
         alerts.append(f"Razorpay captured ₹{int(amount_paise) / 100:,.2f} but the booking total is ₹{expected / 100:,.2f}.")
     await _assign_codes(b["id"])
+    try:
+        await workshop_ebooks.on_paid(b["id"])
+    except Exception:  # noqa: BLE001 — the sweep gets them; the booking must go on
+        log.exception("workshop: eBook codes failed for %s", b["number"])
     await _invoice_no(b["id"])
     await audit_log(db, "WORKSHOP_BOOKING_PAID", email=b["billing"]["email"], role="customer",
                     meta={"booking": b["number"], "seats": b["seats"], "total": b["total"], "via": source})
@@ -418,6 +423,10 @@ async def settle(b: dict, payment_id: Optional[str], amount_paise, source: str, 
         await send_confirmations(b["id"])
     except Exception:  # noqa: BLE001 — never lose a paid booking over an email
         log.exception("workshop: confirmation emails failed for %s", b["number"])
+    try:
+        await workshop_ebooks.after_confirmation(b["id"])
+    except Exception:  # noqa: BLE001
+        log.exception("workshop: eBook follow-up not set for %s", b["number"])
     try:
         await _notify_team(b["id"], alerts)
     except Exception:  # noqa: BLE001
@@ -431,26 +440,26 @@ async def _assign_codes(bid: str) -> None:
     code is claimed atomically, so two bookings can never get the same one. If a
     list runs out, the attendee is marked 'code to follow' and the team alerted."""
     b = await db.workshop_bookings.find_one({"id": bid}, {"_id": 0})
-    ws = await db.workshops.find_one({"id": b["workshop_id"]}, {"_id": 0, "free_ebook": 1})
-    free = (ws or {}).get("free_ebook") or {}
-    changed = False
+    ws = await db.workshops.find_one({"id": b["workshop_id"]}, {"_id": 0, "free_ebook": 1, "ereader_keys": 1}) or {}
+    free, auto = ws.get("free_ebook") or {}, ws.get("ereader_keys") or {}
+    upd = {}
     for i, a in enumerate(b["attendees"]):
         codes = dict(a.get("codes") or {})
-        if free.get("code") and "free" not in codes:
+        if free.get("code") and "free" not in codes and not auto.get("free"):
             codes["free"] = free["code"]
         for key in a.get("ebooks") or []:
-            if codes.get(key):
+            if codes.get(key) or auto.get(key):   # auto: the eReader makes this one (workshop_ebooks.py)
                 continue
             c = await db.workshop_codes.find_one_and_update(
                 {"workshop_id": b["workshop_id"], "ebook_key": key, "booking_id": None},
                 {"$set": {"booking_id": bid, "booking_number": b["number"], "attendee": i, "email": a["email"], "assigned_at": _now().isoformat()}},
                 projection={"_id": 0, "code": 1})
             codes[key] = c["code"] if c else None
-        if codes != (a.get("codes") or {}):
-            b["attendees"][i]["codes"] = codes
-            changed = True
-    if changed:
-        await db.workshop_bookings.update_one({"id": bid}, {"$set": {"attendees": b["attendees"]}})
+        # Only what changed: writing every attendee back could undo an edit, or a
+        # code the eReader delivered, made since `b` was read.
+        upd.update({f"attendees.{i}.codes.{k}": v for k, v in codes.items() if k not in (a.get("codes") or {}) or a["codes"][k] != v})
+    if upd:
+        await db.workshop_bookings.update_one({"id": bid}, {"$set": upd})
 
 
 async def _invoice_no(bid: str) -> str:
@@ -476,12 +485,16 @@ def _esc(s) -> str:
 def _attendee_html(ws: dict, b: dict, a: dict, idx: int) -> str:
     books = {x["key"]: x["title"] for x in (ws.get("addons") or {}).get("books") or []}
     ebooks = {x["key"]: x["title"] for x in (ws.get("addons") or {}).get("ebooks") or []}
-    code_rows = []
-    for k, title in ([("free", f"Free eBook: {(ws.get('free_ebook') or {}).get('title', '')}")] if (a.get("codes") or {}).get("free") else []) + \
+    code_rows, infos, auto = [], a.get("code_info") or {}, ws.get("ereader_keys") or {}
+    free_title = (ws.get("free_ebook") or {}).get("title")
+    for k, title in ([("free", f"Free eBook: {free_title or ''}")] if (a.get("codes") or {}).get("free") or (free_title and auto.get("free")) else []) + \
             [(k, ebooks.get(k, k)) for k in a.get("ebooks") or []]:
         c = (a.get("codes") or {}).get(k)
         code_rows.append(f'<tr><td style="padding:6px 0;">{_esc(title)}</td><td style="padding:6px 0;font-family:monospace;font-size:14px;">'
-                         f'{_esc(c) if c else "<i>code to follow by email</i>"}</td></tr>')
+                         f'{_esc(c) if c else "<i>code to follow by email</i>"}{workshop_ebooks.code_line(infos.get(k) or {}) if c else ""}</td></tr>')
+    # Only eReader-made codes are tied to an address; pasted lists and the shared code aren't.
+    same = (f'<p style="margin:10px 0 0;">{workshop_ebooks.SAME_EMAIL.format(e=_esc(a["email"]))}</p>'
+            if any((infos.get(k) or {}).get("url") for k in (a.get("codes") or {})) else "")
     take = "".join(f"<li>{_esc(books.get(k, k))}</li>" for k in a.get("books") or [])
     # Only for bookings that ticked the WhatsApp box (or agreed to the old combined text).
     wa_line = ('<p style="margin:16px 0 0;color:#15803D;">✓ We\'ll add ' + _esc(a["whatsapp"]) +
@@ -500,7 +513,7 @@ def _attendee_html(ws: dict, b: dict, a: dict, idx: int) -> str:
   <tr><td style="padding:22px 24px;font-size:14px;line-height:1.6;">
     <p style="margin:0 0 12px;">Hi {_esc(a['name'].split(' ')[0])}, your seat is confirmed (seat {idx + 1} of {b['seats']} in this booking · {_esc(b['tier']['name'])}).</p>
     {f'<p style="margin:0 0 4px;"><b>Collect at the workshop:</b></p><ul style="margin:0 0 12px;">{take}</ul>' if take else ''}
-    {f'<p style="margin:12px 0 4px;"><b>Your eBook codes</b> (redeem on the Oakbridge eReader):</p><table cellpadding="0" cellspacing="0" style="width:100%;font-size:13px;">{"".join(code_rows)}</table>' if code_rows else ''}
+    {f'<p style="margin:12px 0 4px;"><b>Your eBook codes</b> (redeem on the Oakbridge eReader):</p><table cellpadding="0" cellspacing="0" style="width:100%;font-size:13px;">{"".join(code_rows)}</table>{same}' if code_rows else ''}
     {wa_line}
     <p style="margin:16px 0 0;color:#6B7280;font-size:12px;">Bookings are final — no refunds once paid. Questions? Reply to this email.</p>
   </td></tr>
@@ -525,6 +538,7 @@ async def send_confirmations(bid: str, only: Optional[int] = None) -> int:
         if await send_email(to=a["email"], subject=f"You're booked: {ws.get('title')} — {b['number']}", html=_attendee_html(ws, b, a, i),
                             attachments=att):
             sent += 1
+            await workshop_ebooks.mark_emailed(bid, i, a)
     await db.workshop_bookings.update_one({"id": bid}, {"$set": {"emails_sent_at": _now().isoformat()}})
     return sent
 
@@ -629,12 +643,14 @@ async def booking_view(bid: str, t: str = ""):
         raise HTTPException(status_code=404, detail="Booking not found.")
     ws = await db.workshops.find_one({"id": b["workshop_id"]}, {"_id": 0})
     books = {x["key"]: x["title"] for x in (ws.get("addons") or {}).get("books") or []}
-    paid = b["status"] == "paid"
+    paid, auto = b["status"] == "paid", ws.get("ereader_keys") or {}
     return {"number": b["number"], "status": b["status"], "seats": b["seats"], "tier": b["tier"]["name"], "total": b["total"], "whatsapp": wants_whatsapp(b),
             "workshop": {"title": ws.get("title"), "date": ws.get("date"), "time_text": ws.get("time_text"), "venue": ws.get("venue"),
                          "slug": ws.get("slug")},
             "attendees": [{"name": a["name"], "books": [books.get(k, k) for k in a.get("books") or []],
-                           "codes": (a.get("codes") or {}) if paid else {}, "ebooks": a.get("ebooks") or []} for a in b["attendees"]]}
+                           "codes": ({**({"free": None} if auto.get("free") and (ws.get("free_ebook") or {}).get("title") else {}), **{k: None for k in a.get("ebooks") or []},
+                                      **(a.get("codes") or {})}) if paid else {},
+                           "links": {k: x["url"] for k, x in (a.get("code_info") or {}).items() if paid and x.get("url") and (a.get("codes") or {}).get(k)}, "ebooks": a.get("ebooks") or []} for a in b["attendees"]]}
 
 
 # ================================================================ admin ===
@@ -791,6 +807,7 @@ async def adm_list():
         # A list comprehension, not sum(... async for ...): that would be an async
         # generator, which sum() can't iterate (TypeError -> 500 -> "Network Error").
         w["seats_paid"] = sum([int(b["seats"]) async for b in db.workshop_bookings.find({"workshop_id": w["id"], "status": "paid"}, {"_id": 0, "seats": 1})])
+        w["ebooks_waiting"] = await workshop_ebooks.attention(w["id"], w) if w["paid_bookings"] else 0
     return {"rows": rows}
 
 
@@ -976,11 +993,11 @@ async def adm_codes(wid: str):
     out = []
     for e in (ws.get("addons") or {}).get("ebooks") or []:
         rows = await db.workshop_codes.find({"workshop_id": wid, "ebook_key": e["key"]}, {"_id": 0}).sort("added_at", 1).to_list(5000)
-        out.append({"ebook_key": e["key"], "title": e["title"], "total": len(rows), "left": sum(1 for r in rows if not r.get("booking_id")),
+        out.append({"ebook_key": e["key"], "title": e["title"], "auto": bool((ws.get("ereader_keys") or {}).get(e["key"])), "total": len(rows), "left": sum(1 for r in rows if not r.get("booking_id")),
                     "codes": rows})
     waiting = 0
     async for b in db.workshop_bookings.find({"workshop_id": wid, "status": "paid"}, {"_id": 0, "attendees": 1}):
-        waiting += sum(1 for a in b["attendees"] if _code_waiting(a, (ws.get("free_ebook") or {}).get("code")))
+        waiting += sum(1 for a in b["attendees"] if _code_waiting(a, None if (ws.get("ereader_keys") or {}).get("free") else (ws.get("free_ebook") or {}).get("code")))
     return {"lists": out, "free_code": (ws.get("free_ebook") or {}).get("code") or "", "waiting": waiting}
 
 
@@ -1016,7 +1033,8 @@ async def adm_codes_send_pending(wid: str, user: dict = Depends(require_admin)):
     """After uploading more codes: give them to paid attendees still waiting,
     and email just those attendees."""
     fixed = 0
-    free_code = ((await _get(wid)).get("free_ebook") or {}).get("code")
+    ws = await _get(wid)
+    free_code = None if (ws.get("ereader_keys") or {}).get("free") else (ws.get("free_ebook") or {}).get("code")
     async for b in db.workshop_bookings.find({"workshop_id": wid, "status": "paid"}, {"_id": 0, "id": 1, "attendees": 1}):
         waiting = [i for i, a in enumerate(b["attendees"]) if _code_waiting(a, free_code)]
         if not waiting:
@@ -1101,7 +1119,13 @@ async def adm_edit_attendee(wid: str, bid: str, body: AttendeeEdit, user: dict =
         await db.workshop_bookings.update_one({"id": bid}, {"$set": {f"attendees.{body.attendee}.{k}": new[k] for k in changed}})
         await audit_log(db, "WORKSHOP_ATTENDEE_EDITED", email=user.get("email", ""), role=user.get("role", ""),
                         meta={"booking": b["number"], "attendee": body.attendee + 1, "fields": ", ".join(changed)})
-    return {"ok": True, "changed": changed}
+    new_codes = False
+    if "email" in changed and str(old.get("email") or "").lower() != new["email"].lower():
+        try:   # their eBook codes only work for the old address
+            new_codes = await workshop_ebooks.on_email_changed(bid, body.attendee, old)
+        except Exception:  # noqa: BLE001 — the correction itself is saved
+            log.exception("workshop: eBook codes not moved for %s", b["number"])
+    return {"ok": True, "changed": changed, "new_codes": new_codes}
 
 
 class CheckinIn(BaseModel):
@@ -1138,6 +1162,10 @@ async def adm_cancel(wid: str, bid: str, body: CancelIn, user: dict = Depends(re
     await db.workshops.update_one({"id": wid}, {"$inc": {"seats_used": -int(b["seats"])}})
     await audit_log(db, "WORKSHOP_BOOKING_CANCELLED", email=user.get("email", ""), role=user.get("role", ""),
                     meta={"booking": b["number"], "was": b["status"], "reason": _txt(body.reason, 300)})
+    try:
+        await workshop_ebooks.on_booking_cancelled(bid)
+    except Exception:  # noqa: BLE001
+        log.exception("workshop: eBook codes not cancelled for %s", b["number"])
     return {"ok": True}
 
 

@@ -7,15 +7,17 @@ import { useAuth } from "../../context/AuthContext";
 import AcademyPageEditor from "../../components/admin/AcademyPageEditor";
 import AcademyInsights from "../../components/admin/AcademyInsights";
 import { AgendaTab, AttendeeEditor, SpeakersTab } from "../../components/admin/WorkshopPeople";
+import WorkshopEbooks from "../../components/admin/WorkshopEbooks";
 
 /*
  * Admin → Academy workshops (Dec 2026; backend/workshops.py).
  *
  * Details: every word, price, seat type and add-on on the /academy workshop
  * page. Bookings: who paid, check-in, resend, invoice, cancel, exports.
- * eBook codes: paste the eReader code lists; each paid attendee gets one code
- * per eBook automatically, and "Send pending codes" catches anyone who paid
- * while a list was empty.
+ * eBook codes: made by the eReader when somebody pays, one per attendee per
+ * eBook (components/admin/WorkshopEbooks.jsx). An eBook with no event key still
+ * uses a pasted list of codes, and "Send pending codes" catches anyone who paid
+ * while that list was empty.
  *
  * A new workshop is HIDDEN. Only a super admin can publish it (that starts real
  * sales) or cancel a booking; the server enforces both, this only hides the
@@ -89,7 +91,7 @@ export default function AdminWorkshops() {
                 <>
                     <StatusBar w={cur} sa={sa} onChange={loadList} onDeleted={() => { setSel(""); loadList(); }} />
                     <div className="flex flex-wrap gap-1 border-b border-[#E5E7EB] mb-5">
-                        {[["details", "Details"], ["speakers", `Speakers (${(cur.trainers || []).filter((p) => p.status === "confirmed").length}/${(cur.trainers || []).length})`], ["agenda", `Agenda (${(cur.agenda || []).length}${cur.agenda_live ? "" : ", draft"})`], ["bookings", `Bookings (${cur.seats_paid} paid seat${cur.seats_paid === 1 ? "" : "s"})`], ["codes", "eBook codes"]].map(([k, l]) => (
+                        {[["details", "Details"], ["speakers", `Speakers (${(cur.trainers || []).filter((p) => p.status === "confirmed").length}/${(cur.trainers || []).length})`], ["agenda", `Agenda (${(cur.agenda || []).length}${cur.agenda_live ? "" : ", draft"})`], ["bookings", `Bookings (${cur.seats_paid} paid seat${cur.seats_paid === 1 ? "" : "s"})`], ["codes", `eBook codes${cur.ebooks_waiting ? ` (${cur.ebooks_waiting} waiting)` : ""}`]].map(([k, l]) => (
                             <button key={k} type="button" onClick={() => setTab(k)} className={`px-4 py-2.5 text-sm -mb-px border-b-2 ${tab === k ? "border-[#002B5C] text-[#002B5C] font-semibold" : "border-transparent text-[#4B5563]"}`}>{l}</button>
                         ))}
                     </div>
@@ -97,7 +99,7 @@ export default function AdminWorkshops() {
                     {tab === "speakers" && <SpeakersTab key={cur.id} wid={cur.id} onSaved={loadList} />}
                     {tab === "agenda" && <AgendaTab key={cur.id} wid={cur.id} onSaved={loadList} />}
                     {tab === "bookings" && <Bookings key={cur.id} w={cur} sa={sa} />}
-                    {tab === "codes" && <Codes key={cur.id} wid={cur.id} />}
+                    {tab === "codes" && <div className="space-y-6" key={cur.id}><WorkshopEbooks wid={cur.id} sa={sa} onChange={loadList} /><Codes wid={cur.id} /></div>}
                 </>
             )}
         </div>
@@ -505,7 +507,7 @@ function Bookings({ w, sa }) {
                                                         {a.address && <div className="text-xs text-[#6B7280]">{[a.address.line, a.address.city, a.address.state, a.address.pin].filter(Boolean).join(", ")}</div>}</td>
                                                     <td className="font-mono text-xs">{a.whatsapp}</td>
                                                     <td className="text-xs">{(a.books || []).map((k) => bookTitle[k] || k).join("; ") || "—"}</td>
-                                                    <td className="text-xs font-mono">{Object.entries(a.codes || {}).map(([k, c]) => <div key={k}>{k}: {c || <span className="text-[#CC0033]">waiting</span>}</div>)}</td>
+                                                    <td className="text-xs font-mono">{b.status !== "paid" ? "—" : [...(w.free_ebook?.title ? ["free"] : []), ...(a.ebooks || [])].map((k) => <div key={k}>{k}: {a.codes?.[k] ? <span className="text-[#166534]">✓ {a.codes[k]}</span> : <span className="text-[#CC0033] font-semibold">Not issued</span>}</div>)}</td>
                                                     <td>{b.status === "paid" && (
                                                         <label className="text-xs inline-flex items-center gap-1"><input type="checkbox" checked={!!a.checked_in_at}
                                                             onChange={(e) => act(() => api.post(`${base}/bookings/${b.id}/checkin`, { attendee: i, on: e.target.checked }))} />{a.checked_in_at ? "in" : ""}</label>
@@ -560,9 +562,13 @@ function Codes({ wid }) {
     const sendPending = async () => {
         try { const r = await api.post(`/admin/workshops/${wid}/codes/send-pending`).then((x) => x.data); toast.success(`Sent codes to ${r.sent} attendee(s).`); load(); } catch (e) { toast.error(formatApiError(e)); }
     };
-    if (!data) return <p className="text-sm text-[#4B5563]">Loading…</p>;
+    // Only the eBooks the eReader doesn't make codes for (no event key), and lists already in use.
+    if (!data) return null;
+    const lists = data.lists.filter((l) => !l.auto || l.total > 0);
+    if (!lists.length && !data.waiting) return null;
     return (
         <div className="space-y-5" data-testid="ws-codes">
+            <h3 className="font-semibold text-[#002B5C]">Pasted code lists (for eBooks with no event key)</h3>
             <p className="text-sm text-[#4B5563]">Paste the codes the eReader team creates — one per line. Each paid attendee gets one code per eBook they bought, automatically, in their confirmation email. The free eBook's shared code is set in Details{data.free_code ? "" : " (not set yet)"}.</p>
             {data.waiting > 0 && (
                 <div className="border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 flex flex-wrap items-center gap-3 text-sm">
@@ -570,8 +576,7 @@ function Codes({ wid }) {
                     <button type="button" className={BTN_P} onClick={sendPending}>Send pending codes</button>
                 </div>
             )}
-            {!data.lists.length && <p className="text-sm text-[#4B5563]">No eBook add-ons on this workshop.</p>}
-            {data.lists.map((l) => (
+            {lists.map((l) => (
                 <Card key={l.ebook_key} title={`${l.title} (${l.ebook_key})`} note={`${l.left} unused of ${l.total}`}>
                     <div className="flex gap-2 items-start mb-3">
                         <textarea className={`${IN} font-mono`} rows={3} placeholder="CODE-1&#10;CODE-2" value={paste[l.ebook_key] || ""} onChange={(e) => setPaste((p) => ({ ...p, [l.ebook_key]: e.target.value }))} />

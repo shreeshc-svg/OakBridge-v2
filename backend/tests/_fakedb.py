@@ -24,6 +24,8 @@ def _values(doc, path):
             if isinstance(c, dict) and p in c:
                 nxt.append(c[p])
             elif isinstance(c, list):
+                if p.isdigit():   # "attendees.0.email": that element, as Mongo does
+                    nxt.extend(c[int(p):int(p) + 1])
                 nxt.extend(x[p] for x in c if isinstance(x, dict) and p in x)
         cur = nxt
     return cur
