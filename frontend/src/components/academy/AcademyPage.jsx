@@ -348,20 +348,20 @@ function SpeakerCard({ p }) {
     const [open, setOpen] = useState(false);
     const long = (p.bio || "").length > 200;
     return (
-        <div className="w-full sm:w-[380px] border border-[#E5E7EB] p-4 self-start text-left" style={{ background: C.cream }}>
-            <div className="flex items-center gap-3">
-                {p.photo ? <img src={img(p.photo)} alt={p.name} className="w-16 h-16 rounded-full shrink-0 object-cover" loading="lazy" />
-                    : <div className="w-16 h-16 rounded-full shrink-0 flex items-center justify-center font-serif text-xl text-white" style={{ background: C.ind }} aria-hidden="true">{initials(p.name)}</div>}
+        <div className="w-full sm:w-[400px] border-2 p-5 self-start text-left shadow-[0_14px_34px_rgba(42,33,99,.16)]" style={{ background: `linear-gradient(180deg, ${C.lavbg} 0, #FFFFFF 110px)`, borderColor: C.ind }}>
+            <div className="flex items-center gap-4">
+                {p.photo ? <img src={img(p.photo)} alt={p.name} className="w-20 h-20 rounded-full shrink-0 object-cover border-[3px] border-white" style={{ boxShadow: `0 0 0 2px ${C.lav}` }} loading="lazy" />
+                    : <div className="w-20 h-20 rounded-full shrink-0 flex items-center justify-center font-serif text-2xl text-white border-[3px] border-white" style={{ background: C.ind, boxShadow: `0 0 0 2px ${C.lav}` }} aria-hidden="true">{initials(p.name)}</div>}
                 <div className="min-w-0">
-                    <b className="text-[16px] leading-tight" style={{ color: C.ind }}>{p.name}</b>
+                    <b className="text-[18px] leading-tight" style={{ color: C.ind }}>{p.name}</b>
                     {p.tentative && <div className="text-xs font-semibold text-[#B45309]">Not confirmed: only staff see this</div>}
                     {(p.role || p.org) && <div className="text-[13px] leading-snug text-[#4B5563] mt-0.5">{[p.role, p.org].filter(Boolean).join(", ")}</div>}
                 </div>
             </div>
             {p.topic && <div className="text-sm mt-2" style={{ color: C.ind2 }}>{p.topic}</div>}
-            {p.bio && <p className={`text-[13px] text-[#4B5563] mt-2 leading-relaxed ${long && !open ? "line-clamp-3" : ""}`}>{p.bio}</p>}
+            {p.bio && <p className={`text-sm text-[#374151] mt-3 leading-relaxed ${long && !open ? "line-clamp-3" : ""}`}>{p.bio}</p>}
             {(long || p.link) && (
-                <div className="flex gap-4 mt-1.5 text-[13px]" style={{ color: C.ind }}>
+                <div className="flex gap-4 mt-2 text-sm font-semibold" style={{ color: C.ind2 }}>
                     {long && <button type="button" className="underline py-1" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="academy-speaker-more">{open ? "Show less" : "Read more"}</button>}
                     {p.link && <a href={p.link} target="_blank" rel="noopener noreferrer" className="underline py-1">View profile</a>}
                 </div>
