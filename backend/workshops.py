@@ -402,6 +402,11 @@ async def settle(b: dict, payment_id: Optional[str], amount_paise, source: str, 
             except Exception:  # noqa: BLE001
                 log.exception("workshop: duplicate-payment alert failed for %s", b["number"])
         return False
+    try:
+        import academy_starts
+        await academy_starts.paid(b["workshop_id"], [(b.get("billing") or {}).get("email")] + [a.get("email") for a in b.get("attendees") or []])
+    except Exception:  # noqa: BLE001 — a clean-up never holds up a paid booking
+        log.exception("workshop: started-registration not cleared for %s", b["number"])
     alerts = []
     if prev in ("expired", "failed"):
         # Their hold had lapsed and the seats were given back: honour the booking anyway.

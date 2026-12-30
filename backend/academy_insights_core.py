@@ -52,6 +52,45 @@ def furthest(cur: Optional[str], new: str) -> str:
     return new if STEP_RANK.get(new, -1) > STEP_RANK[cur] else cur
 
 
+# Shown beside the tick box on the form (RegisterModal.jsx) and kept with the answer.
+REMIND_TEXT = "Remind me by email or WhatsApp if I don't finish booking."
+
+
+def clean_start(d: dict) -> Optional[dict]:
+    """Step 1 of the registration, as typed -> what we keep, or None if it isn't
+    a person's name, email and number. Same rules as a booking's attendee."""
+    import workshops_core as w
+    name = " ".join(re.sub(r"[<>\x00-\x1f]|https?:|www\.", " ", str(d.get("name") or "")).split())[:w.NAME_MAX]
+    email = str(d.get("email") or "").strip().lower()[:w.EMAIL_MAX]
+    wa = w.whatsapp(d.get("whatsapp"))
+    step = d.get("step") if d.get("step") in ("register", "books", "review") else "register"
+    try:
+        seats = max(1, min(int(d.get("seats") or 1), 20))
+    except (TypeError, ValueError):
+        seats = 1
+    if len(name) < 2 or not w.EMAIL_RE.match(email) or not wa:
+        return None
+    return {"name": name, "email": email, "whatsapp": wa, "seats": seats, "step": step, "remind": d.get("remind") is True}
+
+
+def can_remind(start: dict, contact: Optional[dict]) -> bool:
+    """One reminder is allowed with their own tick on the form, or marketing
+    consent — never to somebody who unsubscribed, complained or can't be reached."""
+    c = contact or {}
+    if c.get("suppressed") or c.get("email_status") in ("invalid", "suppressed") or (c.get("email_consent") or {}).get("status") in ("unsubscribed", "complained"):
+        return False
+    return start.get("remind") is True or can_market(contact)
+
+
+def long_date(s) -> str:
+    from datetime import date
+    try:
+        d = date.fromisoformat(str(s)[:10])
+    except ValueError:
+        return ""
+    return f"{d.day} {d.strftime('%B %Y')}"
+
+
 def can_market(contact: Optional[dict]) -> bool:
     """Marketing email allowed: a contact who subscribed (marketing consent),
     not unsubscribed / complained / lapsed, not suppressed or invalid. Same

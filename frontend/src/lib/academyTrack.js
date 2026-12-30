@@ -52,6 +52,25 @@ export function trackAcademyOnce(kind, key, signedIn = false) {
     }
 }
 
+/*
+ * Step 1 of the registration is filled in: keep it, so the team can help somebody
+ * who then stops (backend/academy_starts.py; the notice is above the button in
+ * RegisterModal). `step` is the step they are going to.
+ */
+export function academyStarted(details, signedIn = false) {
+    try {
+        if (off()) return;
+        whenPerson(() => {
+            const body = JSON.stringify({ ...details, proven: 1 });
+            const headers = { "Content-Type": "text/plain" };
+            if (signedIn) api.post("/academy/start", body, { headers }).catch(() => {});
+            else fetch(`${API}/academy/start`, { method: "POST", body, keepalive: true, headers }).catch(() => {});
+        });
+    } catch {
+        /* the registration must never fail because of this */
+    }
+}
+
 /** The label of whatever was clicked inside the Academy page (button / link text, or data-track). */
 export function clickLabel(target) {
     const el = target && target.closest ? target.closest("a,button,[role=tab]") : null;

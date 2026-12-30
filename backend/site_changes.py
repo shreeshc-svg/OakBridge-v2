@@ -38,5 +38,6 @@ CHANGES = (
     ("2612-62", "2026-12-28", "upgrade", "Academy", "Workshop speakers and agenda", "Speakers, sessions and attendee details can be added and corrected in Admin."),
     ("2612-63", "2026-12-29", "upgrade", "Admin", "Old technical logs cleared", "The database went from 72% to about 41% full. Orders and customer records were not touched."),
     ("2612-64", "2026-12-29", "upgrade", "Academy", "Shorter speaker cards", "Speakers on the Academy page now show in small cards, with Read more for longer bios."),
+    ("2612-13", "2026-12-30", "new", "Academy", "See who started registering and stopped", "People who fill in the first step of a workshop registration are listed in Admin. Those who agree can be sent one reminder."),
     ("2612-65", "2026-12-30", "upgrade", "Website", "Steadier pages", "Pages such as Events, eBooks, Gifting, Careers and the policies no longer blink while loading, and going back to a page no longer shows an older version first."),
 )

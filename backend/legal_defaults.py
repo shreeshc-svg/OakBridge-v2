@@ -26,7 +26,10 @@ _UPDATED = "24 July 2026"
 _UPDATED_DPDP = "12 October 2026"
 # The Privacy Notice alone was revised again on 13 Oct 2026 (job applications
 # added; consent records at sign-up, checkout, submissions and careers).
-_UPDATED_PRIVACY = "22 December 2026"
+_UPDATED_PRIVACY = "30 December 2026"
+# 30 Dec 2026: §2.14 (workshop registrations started). Told to the person on the
+# form itself, before they press Continue, and nothing about existing accounts
+# changes, so the agreement version below stays and nobody is asked again.
 # 19 Oct 2026: §2.10 now names the 30-day "where you first came from" memory and
 # the anonymous visit counts; the Cookie Policy lists the storage keys. Both are
 # governed by the COOKIE BANNER's analytics choice (or need no consent at all),
@@ -284,6 +287,16 @@ clicks anonymously, with nothing that identifies you (as in §2.10). *Basis:*
 consent, which you give when you accept this Privacy Notice for your account. You
 can withdraw it at any time (§3): we will delete this record and stop recording
 your Academy activity.
+
+**2.14 Workshop registrations you start.** When you press Continue on the first step
+of a workshop registration, we save the first attendee's name, email address and
+WhatsApp number, the number of seats and how far the registration got. *Purpose:*
+help you finish the booking, and understand where people stop. We send a reminder
+only if you tick the box asking for one, or have agreed to marketing email from us
+(§2.4), and at most once by email and once on WhatsApp. If you do not book, these
+details are deleted 30 days after your last visit to the form; if you do, they become
+part of your booking. *Basis:* you give them to us for this purpose; the reminder is
+by consent. Email us at any time to have them deleted sooner.
 
 **Payments:** card, UPI and bank details are entered on and processed by **Razorpay**.
 We never receive or store your full payment credentials.

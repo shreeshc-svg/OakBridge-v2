@@ -6,7 +6,7 @@ import { api, formatApiError, formatINR } from "../../lib/api";
 import { loadRazorpay } from "../../lib/razorpay";
 import { attendeeLines, bookingTotal, seatPrice, EMAIL_RE, GSTIN_RE, WA_RE, INDIAN_STATES, OUTSIDE_INDIA, PIN_RE, POSTAL_RE } from "../../lib/workshopPrice";
 import { errorProps, EventIntro, EventLine, Field, FieldError, inputClass, Opt, PreviewTools, SCROLL_ROOM } from "./formParts";
-import { trackAcademy, trackAcademyOnce } from "../../lib/academyTrack";
+import { academyStarted, trackAcademy, trackAcademyOnce } from "../../lib/academyTrack";
 import { useAuth } from "../../context/AuthContext";
 
 /*
@@ -57,6 +57,7 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
     const [consent, setConsent] = useState(false);       // box 1 — required
     const [waOptIn, setWaOptIn] = useState(false);       // box 2 — optional
     const [partnerOptIn, setPartnerOptIn] = useState(false); // box 3 — optional
+    const [remind, setRemind] = useState(false);         // step 1 — optional: one reminder if they stop here
     const [errors, setErrors] = useState({});
     const [paying, setPaying] = useState(false);
     const [showSum, setShowSum] = useState(false);
@@ -228,7 +229,11 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
         if (step === 3) { pay(); return; }
         if (step === 1 && stopAt(checkDetails(), "Please complete the highlighted details.")) return;
         setShowSum(false);
-        setStep(step === 1 && hasBooks ? 2 : 3);
+        const to = step === 1 && hasBooks ? 2 : 3;
+        // Attendee 1 only: they are the one reading the notice below the form.
+        const a = people[0];
+        if (!preview) academyStarted({ slug: ws.slug, name: a.name.trim(), email: a.email.trim(), whatsapp: a.whatsapp.trim(), seats: n, remind, step: to === 2 ? "books" : "review" }, isAuthenticated);
+        setStep(to);
     };
     const back = () => setStep(step === 3 && hasBooks ? 2 : 1);
     const stepNames = hasBooks ? ["You", "Books (optional)", "Review & pay"] : ["You", "Review & pay"];
@@ -354,6 +359,12 @@ export default function RegisterModal({ ws, preview = false, open, onClose, want
                                     <Plus className="w-4 h-4" /> Add another attendee (up to {max}){seatPrice(tier, n + 1) < sp ? ` — every seat ${formatINR(seatPrice(tier, n + 1))}` : ""}
                                 </button>
                             )}
+                            {/* Never pre-ticked. The wording is kept with the answer: academy_insights_core.REMIND_TEXT. */}
+                            <label className="flex gap-2.5 text-sm mt-4 text-[#1F2937]">
+                                <input type="checkbox" checked={remind} onChange={(e) => setRemind(e.target.checked)} className="mt-1 shrink-0" data-testid="reg-remind" />
+                                <span>Remind me by email or WhatsApp if I don&apos;t finish booking. <span className="text-[11px] text-[#6B7280]">(optional)</span></span>
+                            </label>
+                            <p className="text-xs text-[#4B5563] mt-2" data-testid="reg-save-notice">When you press Continue, we save {n > 1 ? "attendee 1's" : "your"} name, email and WhatsApp number to help with this booking. If you don&apos;t book, we delete them after 30 days. <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline">Privacy notice</a></p>
                         </>
                     )}
 

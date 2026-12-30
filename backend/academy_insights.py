@@ -150,9 +150,13 @@ async def summary(days: int = 30):
         async for x in db.mk_sends.find({"campaign_id": {"$in": camp_ids}, "bot_clicks": {"$gt": 0}, "sent_at": {"$gte": since_iso}},
                                         {"_id": 0, "clicked_at": 1}):
             scanner_clicks += 0 if x.get("clicked_at") else 1
-    paid = 0
-    async for b in db.workshop_bookings.find({"status": "paid", "paid_at": {"$gte": since_iso}}, {"_id": 0, "billing": 1}):
-        paid += 0 if core.is_internal((b.get("billing") or {}).get("email")) else 1
+    paid_rows = []
+    async for b in db.workshop_bookings.find({"status": "paid", "paid_at": {"$gte": since_iso}},
+                                             {"_id": 0, "number": 1, "billing": 1, "seats": 1, "total": 1, "paid_at": 1}).sort("paid_at", -1):
+        if not core.is_internal((b.get("billing") or {}).get("email")):
+            paid_rows.append({"number": b.get("number"), "name": (b.get("billing") or {}).get("name", ""), "email": (b.get("billing") or {}).get("email", ""),
+                              "seats": b.get("seats"), "total": b.get("total"), "at": b.get("paid_at")})
+    paid = len(paid_rows)
     leads = [x for x in await db.academy_leads.find({"last_seen": {"$gte": since_iso}}, {"_id": 0}).sort("last_seen", -1).to_list(2000)
              if not core.is_internal(x.get("email"))]
     # Unfinished registrations: the person typed their email, then didn't pay (and hasn't paid since).
@@ -167,6 +171,17 @@ async def summary(days: int = 30):
             continue
         unfinished.append({"booking_id": b["id"], "number": b["number"], "email": em, "name": (b.get("billing") or {}).get("name", ""),
                            "seats": b.get("seats"), "total": b.get("total"), "at": b.get("created_at"), "reminded_at": b.get("reminded_at")})
+    # + people who only got as far as filling in step 1 (academy_starts.py). Someone
+    # in both lists is one row: the booking, with what the form told us.
+    import academy_starts
+    starts = {s["email"]: s for s in await academy_starts.rows(since_iso, paid_emails)}
+    for x in unfinished:
+        s = starts.pop(x["email"], None) or {}
+        x.update(step="pay", whatsapp=s.get("whatsapp", ""), start_id=s.get("id"), remind=bool(s.get("remind")), emailed_at=s.get("emailed_at"), wa_at=s.get("wa_at"))
+    unfinished += [{"booking_id": None, "number": "", "email": s["email"], "name": s["name"], "seats": s["seats"], "total": None, "at": s["updated_at"], "reminded_at": None,
+                    "step": s["step"], "whatsapp": s["whatsapp"], "start_id": s["id"], "remind": bool(s.get("remind")), "emailed_at": s.get("emailed_at"), "wa_at": s.get("wa_at")}
+                   for s in starts.values()]
+    unfinished.sort(key=lambda x: x["at"] or "", reverse=True)
     cmap = await _contacts_by_email([x["email"] for x in leads] + [x["email"] for x in unfinished])
     paid_users = paid_emails
     lead_clicks: dict = {}
@@ -184,6 +199,7 @@ async def summary(days: int = 30):
         c = cmap.get(x["email"])
         x["consent"] = core.consent_label(c)
         x["can_market"] = core.can_market(c)
+        x["can_remind"] = core.can_remind(x, c)
     return {"days": days, "since": since_day, "until": _day(),
             "people_since": people_since, "machines": await growth.machines_between(since_day, _day(), area="academy"),
             "totals": {"visits": steps.get("page", 0), "register_opened": steps.get("register", 0), "paid": paid,
@@ -192,7 +208,7 @@ async def summary(days: int = 30):
             "daily": [daily[k] for k in sorted(daily)],
             "clicks": [{"key": k, "n": v} for k, v in sorted(clicks.items(), key=lambda kv: -kv[1])[:30]],
             "funnel": core.funnel_notes(core.funnel(steps, paid)),
-            "leads": leads, "unfinished": unfinished}
+            "leads": leads, "unfinished": unfinished, "paid": paid_rows}
 
 
 class ToListIn(BaseModel):

@@ -8,10 +8,10 @@ import { PeopleNote } from "../marketing/GrowthInsights";
  * Admin → Academy workshops → Insights (Dec 2026; backend/academy_insights.py).
  *
  * Visits, clicks and the registration funnel (everyone, anonymous counts), plus
- * LEADS: signed-in customers who looked at the Academy, and people who started
- * registering but didn't pay. Only people with marketing consent can be added to
- * a Marketing list or sent the one reminder — the server enforces that; this
- * screen just greys the others out and says why.
+ * LEADS: signed-in customers who looked at the Academy, people who filled in the
+ * first step of a registration but didn't pay, and who paid. Only people with
+ * marketing consent can be added to a Marketing list, and only those who agreed
+ * get a reminder — the server enforces both; this screen just greys the others out.
  */
 const BTN = "inline-flex items-center gap-1.5 border border-[#002B5C] text-[#002B5C] bg-white px-3 py-2 text-sm disabled:opacity-50";
 const BTN_P = "inline-flex items-center gap-1.5 bg-[#002B5C] text-white px-3 py-2 text-sm disabled:opacity-50";
@@ -156,29 +156,87 @@ export default function AcademyInsights() {
                 )}
             </div>
 
-            <div className="border border-[#E5E7EB] bg-white">
-                <div className="px-4 py-3 border-b border-[#E5E7EB]"><b className="text-[#002B5C]">Started registering, didn't pay</b>
-                    <span className="text-xs text-[#6B7280] ml-2">Your warmest leads. One reminder each, only with marketing consent.</span></div>
-                {d.unfinished.length === 0 ? <p className="text-sm text-[#6B7280] p-4">None in this period.</p> : (
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                            <thead><tr className="text-left text-[11px] uppercase tracking-wider text-[#6B7280] bg-[#F9FAFB]"><th className="p-2">Person</th><th className="p-2">Seats</th><th className="p-2">Total</th><th className="p-2">When</th><th className="p-2">Consent</th><th className="p-2" /></tr></thead>
-                            <tbody>
-                                {d.unfinished.map((u) => (
-                                    <tr key={u.booking_id} className="border-t border-[#F1F5F9]">
-                                        <td className="p-2">{u.name || "—"}<div className="text-xs text-[#6B7280]">{u.email} · {u.number}</div></td>
-                                        <td className="p-2">{u.seats}</td><td className="p-2">{formatINR(u.total || 0)}</td><td className="p-2 text-xs">{when(u.at)}</td>
-                                        <td className="p-2"><Consent c={u.consent} /></td>
-                                        <td className="p-2 text-right whitespace-nowrap">{u.reminded_at ? <span className="text-xs text-[#6B7280]">Reminded {when(u.reminded_at)}</span>
-                                            : <button type="button" className={BTN} disabled={!u.can_market} title={u.can_market ? "" : "No marketing consent — can't be emailed"} onClick={() => remind(u)}>Send reminder</button>}
-                                            <button type="button" className="ml-3 text-xs text-[#CC0033] underline" onClick={() => hide(u)} title="Test or duplicate — take it off this list (the booking is kept)">Remove</button></td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
+            <Started d={d} load={load} remindBooking={remind} hide={hide} />
+            <Paid rows={d.paid || []} />
+        </div>
+    );
+}
+
+/*
+ * Everyone who filled in step 1 and hasn't paid (backend/academy_starts.py), and
+ * those who pressed Pay and stopped there. A reminder needs their own tick on the
+ * form or marketing consent; the server checks, this only greys the rest out.
+ */
+const REACHED = { register: "Filled in their details", books: "Filled in their details", review: "Reached Review & pay", pay: "Pressed Pay" };
+function Started({ d, load, remindBooking, hide }) {
+    const [busy, setBusy] = useState("");
+    const rows = d.unfinished;
+    const canMail = (u) => (u.start_id ? u.can_remind && !u.emailed_at : u.can_market) && !u.reminded_at;
+    const waiting = rows.filter((u) => u.start_id && canMail(u)).length;
+    const act = async (key, fn) => { setBusy(key); try { await fn(); await load(); } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(""); } };
+    const mail = (u) => {
+        if (!u.start_id) { remindBooking(u); return; }
+        if (window.confirm(`Send one reminder email to ${u.email}? This can only be sent once.`)) act(u.start_id, async () => { await api.post(`/admin/academy-insights/starts/${u.start_id}/remind`); toast.success("Reminder sent."); });
+    };
+    const whatsapp = (u) => {
+        if (!window.confirm(`Message ${u.name || u.email} on WhatsApp? It opens with the text ready, from the WhatsApp you are signed in to. They will be marked as messaged.`)) return;
+        const tab = window.open("", "_blank");   // opened by the click itself, or the browser blocks it
+        act(u.start_id, async () => {
+            try {
+                const r = (await api.post(`/admin/academy-insights/starts/${u.start_id}/whatsapp`)).data;
+                const to = `https://wa.me/${r.phone}?text=${encodeURIComponent(r.text)}`;
+                if (tab) { tab.opener = null; tab.location.href = to; } else window.location.href = to;
+            } catch (e) { tab?.close(); throw e; }
+        });
+    };
+    const all = () => window.confirm(`Email one reminder to everyone here who agreed and hasn't had one (${waiting})? Anyone who was on the form in the last hour is left for later.`)
+        && act("all", async () => { const r = (await api.post("/admin/academy-insights/starts/remind-all")).data; toast.success(`Sent ${r.sent}.${r.failed ? ` ${r.failed} could not be sent; try again.` : ""}`); });
+    const remove = (u) => {
+        if (!u.start_id) { hide(u); return; }
+        if (window.confirm(`Delete ${u.name || u.email}'s details now? This can't be undone.`)) act(u.start_id, async () => { await api.delete(`/admin/academy-insights/starts/${u.start_id}`); if (u.booking_id) await api.post(`/admin/academy-insights/hide/${u.booking_id}`); toast.success("Deleted."); });
+    };
+    return (
+        <div className="border border-[#E5E7EB] bg-white" data-testid="academy-started">
+            <div className="px-4 py-3 border-b border-[#E5E7EB] flex flex-wrap items-center gap-x-3 gap-y-2">
+                <div className="flex-1 min-w-[240px]"><b className="text-[#002B5C]">Started registering, didn&apos;t pay</b>
+                    <div className="text-xs text-[#6B7280]">People who filled in the first step. One reminder each by email and WhatsApp, only if they agreed. Details are deleted after 30 days.</div></div>
+                <button type="button" className={BTN_P} disabled={!waiting || !!busy} onClick={all} data-testid="academy-remind-all">{busy === "all" ? "Sending…" : `Email everyone who agreed (${waiting})`}</button>
             </div>
+            {rows.length === 0 ? <p className="text-sm text-[#6B7280] p-4">None in this period. Someone who opened the form and left without pressing Continue isn&apos;t listed: we don&apos;t know who they are.</p> : (
+                <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                        <thead><tr className="text-left text-[11px] uppercase tracking-wider text-[#6B7280] bg-[#F9FAFB]"><th className="p-2">Person</th><th className="p-2">Seats</th><th className="p-2">Got to</th><th className="p-2">When</th><th className="p-2">Agreed to a reminder</th><th className="p-2" /></tr></thead>
+                        <tbody>
+                            {rows.map((u) => (
+                                <tr key={u.booking_id || u.start_id} className="border-t border-[#F1F5F9] align-top">
+                                    <td className="p-2">{u.name || "—"}<div className="text-xs text-[#6B7280]">{u.email}{u.whatsapp ? ` · ${u.whatsapp}` : ""}{u.number ? ` · ${u.number}` : ""}</div></td>
+                                    <td className="p-2">{u.seats}{u.total ? <div className="text-xs text-[#6B7280]">{formatINR(u.total)}</div> : null}</td><td className="p-2">{REACHED[u.step] || "Pressed Pay"}</td><td className="p-2 text-xs whitespace-nowrap">{when(u.at)}</td>
+                                    <td className="p-2 text-xs">{u.remind ? "Yes, on the form" : u.can_market ? "Marketing email only" : "No"}</td>
+                                    <td className="p-2 text-right whitespace-nowrap">
+                                        {u.emailed_at || u.reminded_at ? <span className="text-xs text-[#6B7280]">Emailed {when(u.emailed_at || u.reminded_at)}</span>
+                                            : <button type="button" className={BTN} disabled={!canMail(u) || !!busy} title={canMail(u) ? "" : "They didn't agree to a reminder"} onClick={() => mail(u)}>Email</button>}
+                                        {u.wa_at ? <span className="text-xs text-[#6B7280] ml-3">Messaged {when(u.wa_at)}</span>
+                                            : u.start_id && <button type="button" className={`${BTN} ml-2`} disabled={!u.remind || !!busy} title={u.remind ? "" : "They didn't agree to a reminder"} onClick={() => whatsapp(u)}>WhatsApp</button>}
+                                        <button type="button" className="ml-3 text-xs text-[#CC0033] underline" onClick={() => remove(u)}>{u.start_id ? "Delete" : "Remove"}</button></td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </div>
+    );
+}
+
+function Paid({ rows }) {
+    return (
+        <div className="border border-[#E5E7EB] bg-white" data-testid="academy-paid">
+            <div className="px-4 py-3 border-b border-[#E5E7EB]"><b className="text-[#002B5C]">Paid ({rows.length})</b><span className="text-xs text-[#6B7280] ml-2">Attendees, invoices and eBook codes are under Workshops → Bookings.</span></div>
+            {rows.length === 0 ? <p className="text-sm text-[#6B7280] p-4">None in this period.</p> : (
+                <div className="divide-y divide-[#F1F5F9] text-sm">
+                    {rows.map((b) => <div key={b.number} className="px-4 py-2.5 flex flex-wrap gap-x-4 gap-y-1"><b>{b.name}</b><span className="text-[#6B7280]">{b.email}</span><span>{b.seats} seat{b.seats === 1 ? "" : "s"}</span><span>{formatINR(b.total || 0)}</span><span className="font-mono text-xs self-center">{b.number}</span><span className="text-xs text-[#6B7280] self-center">{when(b.at)}</span></div>)}
+                </div>
+            )}
         </div>
     );
 }
