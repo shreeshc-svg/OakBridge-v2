@@ -293,7 +293,13 @@ export default function Home() {
     useEffect(() => {
         fetchSiteContent().then(setSite).catch(() => {});
         fetchFeatured().then(setFeatured).catch(() => {});
-        fetchNewReleases(HOT_BATCH).then((d) => { setNewRel(d); setHotMore(d.length === HOT_BATCH); }).catch(() => {});
+        // The row may already have asked for its second batch: refresh the first one and
+        // keep the rest. Replacing the row took those books away and fetched them again.
+        fetchNewReleases(HOT_BATCH).then((d) => {
+            const fresh = new Set(d.map((b) => b.id));
+            setNewRel((cur) => [...d, ...cur.slice(d.length).filter((b) => !fresh.has(b.id))]);
+            setHotMore((more) => more && d.length === HOT_BATCH);
+        }).catch(() => {});
         fetchBestsellers(12).then(setBestsellers).catch(() => {});
         fetchSettings().then(setSettings).catch(() => {});
         fetchCollection("home_testimonials").then((d) => setTestimonials((d?.items || []).filter((t) => t && t.enabled !== false && t.quote))).catch(() => {});
