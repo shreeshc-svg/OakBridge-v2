@@ -75,10 +75,16 @@ export function CartProvider({ children }) {
     // the first render: the dates depend on today, so they never belong in
     // the prerendered page.
     const [podSchedule, setPodSchedule] = useState(null);
+    // Its two on/off switches ARE part of the page ("NEW" labels, the Explore
+    // strip above the bookstore): loaded late, the strip pushed every book down
+    // 68px on each visit (30 Dec 2026).
+    const [podFlags, setPodFlags] = useBootState("cart:pod", null);
     useEffect(() => {
-        if (isPrerender()) return;
-        fetchPodSchedule().then(setPodSchedule).catch(() => setPodSchedule({ holidays: [] }));
-    }, []);
+        fetchPodSchedule().then((d) => {
+            setPodFlags({ show_new: d?.show_new === true, explore_strip: d?.explore_strip === true });
+            if (!isPrerender()) setPodSchedule(d);
+        }).catch(() => { if (!isPrerender()) setPodSchedule({ holidays: [] }); });
+    }, [setPodFlags]);
     useEffect(() => {
         if (isPrerender()) return;
         try {
@@ -262,10 +268,11 @@ export function CartProvider({ children }) {
             site,
             promo,
             podSchedule,
+            podFlags,
             itemKey,
             ...totals,
         }),
-        [items, isOpen, addItem, removeItem, updateQty, clear, coupon, setCoupon, clearCoupon, settings, site, promo, podSchedule, totals],
+        [items, isOpen, addItem, removeItem, updateQty, clear, coupon, setCoupon, clearCoupon, settings, site, promo, podSchedule, podFlags, totals],
     );
 
     return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

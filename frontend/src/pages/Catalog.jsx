@@ -226,7 +226,7 @@ const ebooksOn = (site) => String(site?.ebook_enabled ?? "on").toLowerCase() !==
 
 export default function Catalog() {
     // Print on Demand flags ("NEW" labels, Explore strip) — Admin → Orders.
-    const { podSchedule } = useCart();
+    const { podFlags } = useCart();
     const [sp, setSp] = useSearchParams();
     /*
      * Boot state (lib/boot.js). /books is prerendered with the first page of
@@ -775,7 +775,7 @@ export default function Catalog() {
                     active={category}
                     total={catalogueTotal || null}
                     onSelect={(id) => update("category", id)}
-                    showNew={podSchedule?.show_new === true}
+                    showNew={podFlags?.show_new === true}
                 />
             </div>
 
@@ -856,8 +856,8 @@ export default function Catalog() {
                     {/* Someone searching "dpdp" or "workshop" found only books. */}
                     {wantsWorkshop(search) && <WorkshopCallout name="search" soft className="mb-6" />}
                     {/* New service: point readers to the Print on Demand shelf. */}
-                    {category !== "print-on-demand" && podSchedule?.explore_strip === true && (
-                        <PodExplore className="mb-6" showNew={podSchedule?.show_new === true} count={cats.find((c) => c.id === "print-on-demand")?.book_count || 0}
+                    {category !== "print-on-demand" && podFlags?.explore_strip === true && (
+                        <PodExplore className="mb-6" showNew={podFlags?.show_new === true} count={cats.find((c) => c.id === "print-on-demand")?.book_count || 0}
                             onOpen={() => update("category", "print-on-demand")} />
                     )}
 

@@ -34,7 +34,7 @@ check(pdp.includes('"pod-button"') && pdp.includes("Print on Demand") && pdp.inc
 const co = read("pages/Checkout.jsx");
 check(co.includes("pod_ack: Boolean(hasPod && podAck)") && co.includes("(hasPod && !podAck)"), "checkout: confirmation required and sent");
 check(/c && !c\.virtual/.test(read("lib/catalogue.js")), "'All' count doesn't double-count the POD tab");
-check(/if \(isPrerender\(\)\) return;\s*fetchPodSchedule\(\)/.test(read("context/CartContext.jsx")), "dates never in the prerendered page");
+check(/if \(!isPrerender\(\)\) setPodSchedule\(d\);/.test(read("context/CartContext.jsx")) && !/useBootState\("cart:pod", null\);[^]*holidays[^]*setPodFlags\(\{[^}]*holidays/.test(read("context/CartContext.jsx")), "dates never in the prerendered page (only the two on/off switches are)");
 console.log();
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1); }
 console.log("all checks passed");

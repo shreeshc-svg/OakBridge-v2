@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { Link } from "react-router-dom";
 import Breadcrumbs from "../components/Breadcrumbs";
 import Seo from "../components/Seo";
 import { breadcrumbLd, metaDescription } from "../lib/schema";
 import { listHampers, fetchSiteContent, formatINR, mediaUrl } from "../lib/api";
+import { useBootState } from "../lib/boot";
 
 /**
  * The gifting landing page.
@@ -17,21 +18,21 @@ import { listHampers, fetchSiteContent, formatINR, mediaUrl } from "../lib/api";
  * leaving a headline over white space.
  */
 export default function Gifting() {
-    const [hampers, setHampers] = useState(null);
-    const [page, setPage] = useState({});
+    const [hampers, setHampers] = useBootState("gifting:hampers", null);
+    const [page, setPage] = useBootState("gifting:page", {});
 
     useEffect(() => {
         let live = true;
         listHampers()
             .then((d) => live && setHampers(Array.isArray(d) ? d : []))
-            .catch(() => live && setHampers([]));
+            .catch(() => live && setHampers((x) => x || []));
         fetchSiteContent()
             .then((c) => live && setPage(c?.gifting_page || {}))
             .catch(() => {});
         return () => {
             live = false;
         };
-    }, []);
+    }, [setHampers, setPage]);
 
     const eyebrow = page.eyebrow || "Oakbridge Gifting";
     const heading = page.heading || "Books, boxed and ready to give.";

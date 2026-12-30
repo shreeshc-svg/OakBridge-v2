@@ -5,6 +5,7 @@ import HeroCarousel from "../components/HeroCarousel";
 import SmartLink from "../components/SmartLink";
 import { fetchSiteContent, fetchCollection, fetchSettings, fetchAlbumPhotos, mediaUrl } from "../lib/api";
 import { hiddenSet } from "../lib/sections";
+import { useBootState } from "../lib/boot";
 
 /**
  * Media & Gallery.
@@ -108,15 +109,15 @@ const SectionHead = ({ overline, title }) => (
 
 /* ------------------------------------------------------------------ page -- */
 export default function MediaGallery() {
-    const [site, setSite] = useState({});
-    const [settings, setSettings] = useState(null);
-    const [hero, setHero] = useState([]);
-    const [recent, setRecent] = useState([]);
-    const [albums, setAlbums] = useState([]);
-    const [photos, setPhotos] = useState([]);
-    const [videos, setVideos] = useState([]);
-    const [socials, setSocials] = useState([]);
-    const [downloads, setDownloads] = useState([]);
+    const [site, setSite] = useBootState("media:site", {});
+    const [settings, setSettings] = useBootState("media:settings", null);
+    const [hero, setHero] = useBootState("media:hero", []);
+    const [recent, setRecent] = useBootState("media:recent", []);
+    const [albums, setAlbums] = useBootState("media:albums", []);
+    const [photos, setPhotos] = useBootState("media:photos", []);
+    const [videos, setVideos] = useBootState("media:videos", []);
+    const [socials, setSocials] = useBootState("media:socials", []);
+    const [downloads, setDownloads] = useBootState("media:downloads", []);
     const [lightbox, setLightbox] = useState(null);
     // Album opened from the occasions rail: { album, photos, loading, error }
     const [album, setAlbumRaw] = useState(null);
@@ -141,7 +142,7 @@ export default function MediaGallery() {
         grab("media_videos", setVideos);
         grab("media_socials", setSocials);
         grab("media_downloads", setDownloads);
-    }, []);
+    }, [setSite, setSettings, setHero, setRecent, setAlbums, setPhotos, setVideos, setSocials, setDownloads]);
 
     useEffect(() => {
         if (!album) return undefined;

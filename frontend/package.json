@@ -21,6 +21,7 @@
     "start": "craco start",
     "build": "craco build && node scripts/app-shell.js",
     "test": "craco test",
+    "test:hydration": "node scripts/run-hydration.js",
     "sanity": "node scripts/sanity-check.js",
     "sitemap": "node scripts/generate-sitemap.js",
     "prerender": "node scripts/prerender.js",

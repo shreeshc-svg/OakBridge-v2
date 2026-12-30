@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { fetchSiteContent, fetchCollection, mediaUrl } from "../lib/api";
 import Breadcrumbs from "../components/Breadcrumbs";
 import Seo from "../components/Seo";
@@ -7,6 +7,7 @@ import { isComingSoon } from "../lib/comingSoon";
 import { Link, useParams } from "react-router-dom";
 import { ArrowUpRight, Check } from "lucide-react";
 import { breadcrumbLd, metaDescription } from "../lib/schema";
+import { useBootState } from "../lib/boot";
 
 // Defaults mirror what was live. Every text field is now editable in Admin →
 // Pages → Solutions (collection "page_solutions"); images stay on the
@@ -81,14 +82,14 @@ function mergeSolutions(collItems) {
 }
 
 function useSolutions() {
-    const [site, setSite] = useState({});
-    const [items, setItems] = useState(SOLUTION_DEFAULTS);
+    const [site, setSite] = useBootState("solutions:site", {});
+    const [items, setItems] = useBootState("solutions:items", SOLUTION_DEFAULTS);
     useEffect(() => {
         fetchSiteContent().then(setSite).catch(() => {});
         fetchCollection("page_solutions")
             .then((d) => setItems(mergeSolutions(d?.items)))
             .catch(() => {});
-    }, []);
+    }, [setSite, setItems]);
     return { site, items };
 }
 

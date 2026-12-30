@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { fetchSiteContent, fetchCollection, resolveCollection, mediaUrl } from "../lib/api";
 import Breadcrumbs from "../components/Breadcrumbs";
 import Seo from "../components/Seo";
 import { Link } from "react-router-dom";
 import { BookOpen, Calendar, Cpu, GraduationCap, ArrowUpRight } from "lucide-react";
 import { breadcrumbLd } from "../lib/schema";
+import { useBootState } from "../lib/boot";
 import { WorkshopBadge } from "../components/academy/WorkshopCallout";
 
 // Icons are referenced by name so admin-editable cards can pick one.
@@ -152,14 +153,14 @@ function VerticalCard({ v, reverse, site }) {
 }
 
 export default function Verticals() {
-    const [site, setSite] = useState({});
-    const [cardsData, setCardsData] = useState(null);
+    const [site, setSite] = useBootState("wwd:site", {});
+    const [cardsData, setCardsData] = useBootState("wwd:cards", null);
     useEffect(() => {
         fetchSiteContent().then(setSite).catch(() => {});
         fetchCollection("page_verticals")
             .then(setCardsData)
             .catch(() => {});
-    }, []);
+    }, [setSite, setCardsData]);
 
     const hero = {
         overline: site.wwd_overline || DEFAULT_HERO.overline,

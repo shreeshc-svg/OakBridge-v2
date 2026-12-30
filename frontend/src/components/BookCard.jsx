@@ -14,7 +14,7 @@ import { podActive } from "../lib/pod";
 const LOW_STOCK = 5;
 
 export default function BookCard({ book, index = 0, compact = false, toEbook = false }) {
-    const { addItem, settings, site, podSchedule } = useCart();
+    const { addItem, settings, site, podFlags } = useCart();
 
     /*
      * Where the cover and title lead.
@@ -129,7 +129,7 @@ export default function BookCard({ book, index = 0, compact = false, toEbook = f
     const pod = podActive(book, preorder.active);
     // "NEW" while the service is new — switched off in Admin → Orders (pod.py).
     // False until the schedule loads, so the prerendered page never has it.
-    const showPodNew = podSchedule?.show_new === true;
+    const showPodNew = podFlags?.show_new === true;
     const oos = stock <= 0 && !preorder.active && !pod;
     /*
      * Out of print, not out of reach: what the price row shows instead of the

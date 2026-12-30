@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Play, X } from "lucide-react";
 import { api, mediaUrl } from "../lib/api";
+import { useBootState } from "../lib/boot";
 
 /*
  * Photos and YouTube videos from an event (Dec 2026; backend/event_highlights.py).
@@ -95,13 +96,13 @@ function Viewer({ items, at, onClose, onMove }) {
 }
 
 export default function EventHighlights({ event = "law-ai-tech-summit", overline = "Highlights", title = "Moments from the summit." }) {
-    const [items, setItems] = useState(null);
+    const [items, setItems] = useBootState(`highlights:${event}`, null);   // prerendered on /events: the first render must have them
     const [open, setOpen] = useState(-1);
     useEffect(() => {
         let live = true;
-        api.get(`/events/${event}/highlights`).then((r) => live && setItems(r.data.items || [])).catch(() => live && setItems([]));
+        api.get(`/events/${event}/highlights`).then((r) => live && setItems(r.data.items || [])).catch(() => live && setItems((x) => x || []));   // a blip keeps what is on screen
         return () => { live = false; };
-    }, [event]);
+    }, [event, setItems]);
     const close = useCallback(() => setOpen(-1), []);
     const n = items?.length || 0;
     const move = useCallback((d) => setOpen((i) => (i < 0 || !n ? i : (i + d + n) % n)), [n]);

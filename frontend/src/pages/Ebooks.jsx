@@ -7,6 +7,7 @@ import { metaDescription, breadcrumbLd } from "../lib/schema";
 import { ebookEdition } from "../lib/ebook";
 import { fold } from "../lib/bookSearch";
 import { track } from "../lib/analytics";
+import { useBootState } from "../lib/boot";
 
 /**
  * /ebooks — storefront-first redesign (Nov 2026).
@@ -74,12 +75,21 @@ const PAGE = 24;
 const SORTS = { featured: "Featured", new: "Newest", low: "Price: low to high", high: "Price: high to low", title: "Title A–Z" };
 const PAD = "px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40";
 
+/*
+ * What this page uses of a book. The list is stored in the prerendered page (so
+ * the first render matches it: the shelf used to vanish and come back), and the
+ * whole catalogue with every description would have added megabytes to it.
+ */
+const FIELDS = ["id", "title", "subtitle", "author", "isbn", "subject", "category", "price", "ebook_price", "ebook_url", "cover_image",
+    "bestseller", "new_release", "publication_year", "product_type", "enabled"];
+const slim = (list) => (list || []).filter((b) => (b.ebook_url || "").trim()).map((b) => Object.fromEntries(FIELDS.filter((k) => b[k] !== undefined && b[k] !== null).map((k) => [k, b[k]])));
+
 export default function Ebooks() {
-    const [site, setSite] = useState({});
-    const [printData, setPrintData] = useState(null);
-    const [ebookData, setEbookData] = useState(null);
-    const [books, setBooks] = useState(null);
-    const [cats, setCats] = useState([]);
+    const [site, setSite] = useBootState("ebooks:site", {});
+    const [printData, setPrintData] = useBootState("ebooks:print", null);
+    const [ebookData, setEbookData] = useBootState("ebooks:ebook", null);
+    const [books, setBooks] = useBootState("ebooks:books", null);
+    const [cats, setCats] = useBootState("ebooks:cats", []);
     const [q, setQ] = useState("");
     const [cat, setCat] = useState("all");
     const [sort, setSort] = useState("featured");
@@ -89,9 +99,9 @@ export default function Ebooks() {
         fetchSiteContent().then(setSite).catch(() => {});
         fetchCollection("page_eb_print").then(setPrintData).catch(() => {});
         fetchCollection("page_eb_ebook").then(setEbookData).catch(() => {});
-        fetchBooks({ limit: 1000 }).then(setBooks).catch(() => setBooks([]));
+        fetchBooks({ limit: 1000 }).then((d) => setBooks(slim(d))).catch(() => setBooks((x) => x || []));
         fetchCategories().then(setCats).catch(() => {});
-    }, []);
+    }, [setSite, setPrintData, setEbookData, setBooks, setCats]);
 
     // The same master switch every other eBook surface reads, written the same
     // way on purpose — one switch turns off every eBook CTA on the site.

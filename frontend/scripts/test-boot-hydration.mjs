@@ -48,8 +48,8 @@ ok(JSON.stringify(JSON.parse(enc)) === JSON.stringify(sample), "escape: JSON.par
 // ── 3. boot.js: reads the element, writes only while prerendering ────────────
 const boot = code("src/lib/boot.js");
 ok(/getElementById\("__BOOT__"\)/.test(boot), "boot: reads #__BOOT__");
-ok(/if \(typeof window === "undefined" \|\| !isPrerender\(\)\) return;/.test(boot), "boot: bootWrite is a no-op outside prerender");
-ok(/useLayoutEffect\(\(\) => \{\s*bootWrite\(key, value\);/.test(boot), "boot: useBootState records in a layout effect");
+ok(/window\.__BOOT_DATA__ = window\.__BOOT_DATA__ \|\| \{\}/.test(boot) && /if \(!isPrerender\(\)\) \{ remember\(key, value\); return; \}/.test(boot), "boot: only the prerender writes window.__BOOT_DATA__");
+ok(/useLayoutEffect\(\(\) => \{\s*if \(last\.current === key \|\| isPrerender\(\)\) bootWrite\(key, value\);/.test(boot), "boot: useBootState records in a layout effect");
 ok(/catch \{\s*snapshot = \{\};/.test(boot), "boot: a corrupt snapshot falls back to empty");
 
 // ── 4. Every consumer, with a unique key per consumer ────────────────────────
@@ -92,7 +92,7 @@ const home = code("src/pages/Home.jsx");
 for (const k of ["home:newRow", "home:carousel"]) {
     ok(home.includes(`bootRead("${k}")`) && home.includes(`bootWrite("${k}"`), `Home: reads and writes "${k}"`);
 }
-ok(/bootWrite\("home:newRow", newReleasesRow\)/.test(home), "Home: newRow snapshot is the rendered row");
+ok(/bootWrite\("home:newRow", isPrerender\(\) \? newReleasesRow : newReleasesRow\.slice\(0, HOT_BATCH\)\)/.test(home), "Home: newRow snapshot is the rendered row");
 ok(/bootWrite\("home:carousel", carouselBooks\)/.test(home), "Home: carousel snapshot is the rendered carousel");
 ok(/\[\.\.\.bootPool, \.\.\.bestsellers/.test(home), "Home: bootPool first so live copies override it");
 ok(/setCurated\(d\);\s*setBootPool\(\[\]\);/.test(home), "Home: bootPool dropped once the live pool arrives");
@@ -154,6 +154,46 @@ const reviews = code("src/components/ReviewsSection.jsx");
 ok(/useBootState\(`reviews:\$\{bookId\}`, \[\]\)/.test(reviews) && /if \(!quiet\) setLoading\(true\);/.test(reviews), "ReviewsSection: snapshot + quiet first load");
 const ebook = code("src/components/EbookCta.jsx");
 ok(/useBootState\(`ebookcta:\$\{variant\}`/.test(ebook), "EbookCta: snapshot per placement");
+
+// ── 9. Coming back to a page shows its LATEST data, not the last deploy's ────
+// boot.js run for real, with React's hooks reduced to what one component needs.
+{
+    const src = read("src/lib/boot.js").replace(/^import .*$/gm, "").replace(/^export /gm, "");
+    const rt = { prerender: false, slots: [], i: 0, fx: [] };
+    const hook = (init) => { const n = rt.i++; if (!(n in rt.slots)) rt.slots[n] = init(); return n; };
+    const env = {
+        useState: (v) => { const n = hook(() => (typeof v === "function" ? v() : v)); return [rt.slots[n], (x) => { rt.slots[n] = typeof x === "function" ? x(rt.slots[n]) : x; }]; },
+        useRef: (v) => { const n = hook(() => ({ current: v })); return rt.slots[n]; },
+        useLayoutEffect: (fn, deps) => { const n = hook(() => null); const was = rt.slots[n]; if (!was || deps.some((d, k) => d !== was[k])) rt.fx.push(fn); rt.slots[n] = deps; },
+        useEffect: () => {}, isPrerender: () => rt.prerender,
+        window: {}, document: { getElementById: () => ({ textContent: JSON.stringify({ "p:title": "Old title", "book:A": { n: "A" } }) }) },
+    };
+    const m = new Function(...Object.keys(env), `${src}; return { useBootState, bootHas, bootRead };`)(...Object.values(env));
+    const mount = () => { rt.slots = []; };
+    const render = (key, init) => { rt.i = 0; rt.fx = []; const r = m.useBootState(key, init); rt.fx.forEach((f) => f()); return r; };
+    mount(); let [v, set] = render("p:title", "");
+    ok(v === "Old title", "first visit: exactly what the saved page shows (hydration)");
+    set("New title"); render("p:title", "");
+    mount(); ok(render("p:title", "")[0] === "New title", "back again: today's version, not the last deploy's");
+    mount(); render("list:x", []);
+    ok(!m.bootHas("list:x"), "nothing loaded yet is not remembered as loaded");
+    mount(); [v, set] = render("book:A", null); [v, set] = render("book:B", null);
+    ok(m.bootRead("book:B") === undefined, "book A's data is never filed under book B");
+    set({ n: "B" }); render("book:B", null);
+    ok(m.bootRead("book:B").n === "B" && m.bootRead("book:A").n === "A", "each book keeps its own");
+}
+// Any page saved at build time that loads into plain useState is drawn twice (#418).
+{
+    const pages = ["Home", "Catalog", "Authors", "Events", "About", "Contact", "Submissions", "Academy", "DigitalSolutions", "Verticals", "Ebooks", "Catalogues",
+        "Solutions", "Gifting", "Careers", "MediaGallery", "LegalPage", "ReadingLists", "ReadingList", "BookDetail", "HamperDetail"].map((p) => `src/pages/${p}.jsx`);
+    for (const f of [...pages, "src/components/EventHighlights.jsx", "src/components/EbookCta.jsx", "src/components/ReviewsSection.jsx"]) {
+        // The bookstore's search box loads its suggestion index: a drop-down, not page content.
+        const c = code(f).replace(/function CatalogSearch\([\s\S]*?\n\}\n/, "");
+        const plain = [...c.matchAll(/const \[\w+, (set\w+)\] = useState\(/g)].map((x) => x[1]);
+        const late = plain.filter((s) => new RegExp(`\\.then\\(${s}\\)`).test(c) && !["setFeatured", "setBestsellers"].includes(s));   // Home feeds these two into the saved carousel
+        ok(late.length === 0, `${path.basename(f)}: everything it loads starts from the saved page${late.length ? ` (${late.join(", ")})` : ""}`);
+    }
+}
 
 // Events, and the bookstore opened with a query (29 Dec 2026).
 const ev = code("src/pages/Events.jsx");

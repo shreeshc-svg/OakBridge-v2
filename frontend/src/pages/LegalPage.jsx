@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import Breadcrumbs from "../components/Breadcrumbs";
 import Seo from "../components/Seo";
 import { fetchLegalPage } from "../lib/api";
+import { bootHas, useBootState } from "../lib/boot";
 
 // --- minimal, safe markdown renderer (headings, lists, bold, italic, links) ---
 const INLINE = /(\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|_[^_]+_)/g;
@@ -91,18 +92,22 @@ function renderMarkdown(md) {
 
 export default function LegalPage({ slug }) {
     const { pathname } = useLocation();
-    const [page, setPage] = useState(null);
-    const [loading, setLoading] = useState(true);
+    // Boot state: prerendered, so the first render is the text, not "Loading…" (lib/boot.js).
+    const warm = useRef(bootHas(`legal:${slug}:page`));
+    const [page, setPage] = useBootState(`legal:${slug}:page`, null);
+    const [loading, setLoading] = useBootState(`legal:${slug}:loading`, true);
     const [notFound, setNotFound] = useState(false);
 
     useEffect(() => {
-        setLoading(true);
+        const quiet = warm.current;
+        warm.current = false;
+        if (!quiet) setLoading(true);
         setNotFound(false);
         fetchLegalPage(slug)
             .then(setPage)
-            .catch(() => setNotFound(true))
+            .catch(() => { if (!quiet) setNotFound(true); })   // the text on screen outlives a blip
             .finally(() => setLoading(false));
-    }, [slug]);
+    }, [slug, setPage, setLoading]);
 
     const title = page?.title || "Legal";
 

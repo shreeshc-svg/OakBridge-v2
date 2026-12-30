@@ -6,6 +6,7 @@ import Breadcrumbs from "../components/Breadcrumbs";
 import Seo from "../components/Seo";
 import { breadcrumbLd, metaDescription } from "../lib/schema";
 import { getHamper, formatINR, mediaUrl } from "../lib/api";
+import { useBootState } from "../lib/boot";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 
@@ -76,7 +77,7 @@ function ContentsRow({ item, badge }) {
 }
 
 export default function HamperDetail({ id }) {
-    const [h, setH] = useState(null);
+    const [h, setH] = useBootState(`hamper:${id}`, null);
     const [err, setErr] = useState(false);
     const [qty, setQty] = useState(1);
     const [shot, setShot] = useState(0);
@@ -92,7 +93,7 @@ export default function HamperDetail({ id }) {
         return () => {
             live = false;
         };
-    }, [id]);
+    }, [id, setH]);
 
     const copy = h?.hamper_copy || {};
     const shots = useMemo(() => {

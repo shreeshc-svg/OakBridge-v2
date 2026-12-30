@@ -1,6 +1,7 @@
 import { PromoBar } from "../components/PromoBits";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { bootRead, bootWrite, useBootState } from "../lib/boot";
+import { isPrerender } from "../lib/runtime";
 import Seo from "../components/Seo";
 import HamperBanner from "../components/HamperBanner";
 import { Link } from "react-router-dom";
@@ -387,7 +388,8 @@ export default function Home() {
     // a no-op in every real browser). Layout effect, so it lands in the same
     // task as the DOM it describes.
     useLayoutEffect(() => {
-        bootWrite("home:newRow", newReleasesRow);
+        // Coming back to the homepage starts with the first batch, as a fresh visit does.
+        bootWrite("home:newRow", isPrerender() ? newReleasesRow : newReleasesRow.slice(0, HOT_BATCH));
         bootWrite("home:carousel", carouselBooks);
     });
 

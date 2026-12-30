@@ -11,11 +11,12 @@ import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import { breadcrumbLd } from "../lib/schema";
 import { useFormShield, HoneypotField } from "../lib/formShield";
+import { useBootState } from "../lib/boot";
 
 export default function Careers() {
-    const [jobs, setJobs] = useState([]);
-    const [site, setSite] = useState({});
-    const [settings, setSettings] = useState({});
+    const [jobs, setJobs] = useBootState("careers:jobs", []);
+    const [site, setSite] = useBootState("careers:site", {});
+    const [settings, setSettings] = useBootState("careers:settings", {});
     const [form, setForm] = useState({ name: "", phone: "", email: "", role: "" });
     const [cv, setCv] = useState(null);
     const [done, setDone] = useState(false);
@@ -31,7 +32,7 @@ export default function Careers() {
         fetchJobs().then((d) => setJobs((d?.items || []).filter((j) => j && j.enabled !== false))).catch(() => {});
         fetchSiteContent().then(setSite).catch(() => {});
         fetchSettings().then(setSettings).catch(() => {});
-    }, []);
+    }, [setJobs, setSite, setSettings]);
 
     const hidden = hiddenSet(settings);
     const careersOrder = resolveSectionOrder(CAREERS_DEFAULT_ORDER, settings?.careers_section_order);

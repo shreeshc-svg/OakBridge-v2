@@ -7,6 +7,7 @@ import { submitManuscript, fetchSiteContent, fetchSettings, formatApiError } fro
 import { hiddenSet } from "../lib/sections";
 import { toast } from "sonner";
 import { useFormShield, HoneypotField } from "../lib/formShield";
+import { useBootState } from "../lib/boot";
 import { breadcrumbLd } from "../lib/schema";
 
 const asLines = (v, fallback) => {
@@ -43,13 +44,13 @@ export default function Submissions() {
     });
     const [done, setDone] = useState(false);
     const [submitting, setSubmitting] = useState(false);
-    const [site, setSite] = useState({});
-    const [settings, setSettings] = useState({});
+    const [site, setSite] = useBootState("submissions:site", {});
+    const [settings, setSettings] = useBootState("submissions:settings", {});
 
     useEffect(() => {
         fetchSiteContent().then(setSite).catch(() => {});
         fetchSettings().then(setSettings).catch(() => {});
-    }, []);
+    }, [setSite, setSettings]);
 
     const hidden = hiddenSet(settings);
 

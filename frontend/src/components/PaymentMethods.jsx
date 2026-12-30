@@ -21,14 +21,16 @@ import { isPrerender } from "../lib/runtime";
  * Logos: the official acceptance marks go in public/payments/<file> (Razorpay
  * and the card networks publish them for merchants). Until a file is there,
  * or if it fails to load, the badge shows the method's name instead, so the
- * strip is never a row of broken images. No third-party "secure" seal is
+ * strip is never a row of broken images. `file` stays null until its logo is
+ * really there: four missing files meant four wasted requests on every page,
+ * each answered with the whole app shell (30 Dec 2026). No third-party "secure" seal is
  * shown: we don't hold one, and a seal we don't hold is a false claim.
  */
 export const PAYMENT_METHODS = [
-    { key: "upi", label: "UPI", file: "upi.svg" },
-    { key: "visa", label: "Visa", file: "visa.svg" },
-    { key: "mastercard", label: "Mastercard", file: "mastercard.svg" },
-    { key: "rupay", label: "RuPay", file: "rupay.svg" },
+    { key: "upi", label: "UPI", file: null },
+    { key: "visa", label: "Visa", file: null },
+    { key: "mastercard", label: "Mastercard", file: null },
+    { key: "rupay", label: "RuPay", file: null },
     { key: "netbanking", label: "Net banking", file: null },
     { key: "wallets", label: "Wallets", file: null },
 ];

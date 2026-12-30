@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isPrerender } from "./runtime";
 
 /**
@@ -99,9 +99,28 @@ export function bootHas(key) {
     return bootRead(key) !== undefined;
 }
 
-/** Record `value` for `key` — a no-op anywhere but the prerender pass. */
+/*
+ * In a real browser the snapshot is kept UP TO DATE with what is on screen.
+ *
+ * It used to stay as the last deploy left it. So Home → a book → back to Home
+ * started again from build-time content and swapped to today's a moment later:
+ * every return visit to a page flickered through an older version of it
+ * (reported 30 Dec 2026). Now a page reopens with what it last showed.
+ *
+ * Empty values are forgotten, not remembered: "nothing yet" recorded under a
+ * key would make bootHas() say the data is already on screen.
+ */
+const isEmpty = (v) => v === undefined || v === null || (typeof v === "object" && Object.keys(v).length === 0);
+function remember(key, value) {
+    const s = readSnapshot();
+    if (isEmpty(value)) delete s[key];
+    else s[key] = value;
+}
+
+/** Record `value` for `key`: into the page being prerendered, or (browser) for the next visit to this page. */
 export function bootWrite(key, value) {
-    if (typeof window === "undefined" || !isPrerender()) return;
+    if (typeof window === "undefined") return;
+    if (!isPrerender()) { remember(key, value); return; }
     const store = (window.__BOOT_DATA__ = window.__BOOT_DATA__ || {});
     if (value === undefined) delete store[key];
     else store[key] = value;
@@ -117,8 +136,12 @@ export function useBootState(key, initial) {
         if (b !== undefined) return b;
         return typeof initial === "function" ? initial() : initial;
     });
+    // When only the KEY changed (book A's page becoming book B's), `value` is
+    // still A's: writing it would file A under B. Wait for B's own value.
+    const last = useRef(key);
     useLayoutEffect(() => {
-        bootWrite(key, value);
+        if (last.current === key || isPrerender()) bootWrite(key, value);
+        last.current = key;
     }, [key, value]);
     return [value, setValue];
 }

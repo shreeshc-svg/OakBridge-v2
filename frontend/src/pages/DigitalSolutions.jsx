@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { Sparkles, Database, Bot, Cpu } from "lucide-react";
 import ComingSoon from "./ComingSoon";
 import { fetchSiteContent, fetchCollection, resolveCollection } from "../lib/api";
+import { useBootState } from "../lib/boot";
 
 // Icons referenced by name so admin-editable features can pick one.
 const ICONS = { Sparkles, Database, Bot, Cpu };
@@ -26,15 +27,15 @@ const DEFAULT_STATS = [
 ];
 
 export default function DigitalSolutions() {
-    const [site, setSite] = useState({});
-    const [featData, setFeatData] = useState(null);
-    const [statsData, setStatsData] = useState(null);
+    const [site, setSite] = useBootState("ds:site", {});
+    const [featData, setFeatData] = useBootState("ds:features", null);
+    const [statsData, setStatsData] = useBootState("ds:stats", null);
 
     useEffect(() => {
         fetchSiteContent().then(setSite).catch(() => {});
         fetchCollection("page_ds_features").then(setFeatData).catch(() => {});
         fetchCollection("page_ds_stats").then(setStatsData).catch(() => {});
-    }, []);
+    }, [setSite, setFeatData, setStatsData]);
 
     const resolvedFeatures = resolveCollection(featData, DEFAULT_FEATURES).map((f) => ({
         ...f,
