@@ -60,7 +60,7 @@ check(server.includes("if category == RETIRED_CATEGORY:"),
       "?category=professional is aliased rather than left to 200 with an empty shelf");
 check(server.includes('query["category"] = {"$in": list(PROFESSIONAL_SPLIT.values())}'),
       "and it resolves to both halves, which is what it always meant");
-check(home.includes('link: "/books?category=professional"'),
+check(readFileSync(join(SRC, "lib", "homeCards.js"), "utf8").includes('link: "/books?category=professional"'),
       "so the homepage imprint tile can keep its existing link");
 check(footer.includes('{ to: "/books?category=law", label: "Law" }') &&
       footer.includes('{ to: "/books?category=tax", label: "Taxation" }'),

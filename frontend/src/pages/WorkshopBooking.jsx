@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import NoIndex from "../components/NoIndex";
 import { api, formatApiError, formatINR } from "../lib/api";
+import { readTicket, ticketId, writeTicket } from "../lib/workshopTicket";
 
 /*
  * /academy/booking/:id?t=… — the "You're booked" ticket after paying for an
@@ -26,6 +27,8 @@ export default function WorkshopBooking() {
         let timer;
         const load = () => api.get(`/workshops/booking/${id}`, { params: { t } }).then((r) => {
             setB(r.data);
+            // They have their seat: no more ticket pop-up or tab in this browser.
+            if (r.data.status === "paid") writeTicket(window.localStorage, { ...readTicket(window.localStorage, ticketId(r.data.workshop)), booked: true });
             if (r.data.status === "pending" && tries++ < 8) timer = setTimeout(load, 3000);
         }).catch((e) => setErr(formatApiError(e)));
         load();

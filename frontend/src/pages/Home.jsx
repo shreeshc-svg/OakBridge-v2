@@ -5,11 +5,13 @@ import { isPrerender } from "../lib/runtime";
 import Seo from "../components/Seo";
 import HamperBanner from "../components/HamperBanner";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, BookOpen, GraduationCap, Building2, Calendar, Cpu, Briefcase, Users, ChevronLeft, ChevronRight, ChevronDown, Star } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, ChevronDown, Star } from "lucide-react";
 import BestsellerCarousel from "../components/BestsellerCarousel";
 import StoreStrip from "../components/StoreStrip";
-import HeroTorch from "../components/HeroTorch";
-import { track } from "../lib/analytics";
+import HomeHero from "../components/HomeHero";
+import HomeIcon from "../components/HomeIcon";
+import HomeCustomSection from "../components/HomeCustomSection";
+import { cardsOf, customKey, safeLink } from "../lib/homeCards";
 import BookRail from "../components/BookRail";
 import {
     fetchBooks,
@@ -22,9 +24,11 @@ import {
     mediaUrl,
     api,
 } from "../lib/api";
-import { responsiveImage } from "../lib/img";
 import { hiddenSet, resolveSectionOrder, HOME_DEFAULT_ORDER, HOME_ANCHORS } from "../lib/sections";
 import AsteriskStrip from "../components/AsteriskStrip";
+import renderRich from "../components/StarText";
+import { TicketSection, useTicket } from "../components/academy/WorkshopTicket";
+import { popupStyle } from "../lib/workshopTicket";
 import ReadingListCard from "../components/ReadingListCard";
 import EbookCta from "../components/EbookCta";
 import HeroFullscreen, { parseIst } from "../components/HeroFullscreen";
@@ -32,6 +36,7 @@ import HeroBento from "../components/HeroBento";
 import MarketingPopup from "../components/MarketingPopup";
 import { WorkshopBadge } from "../components/academy/WorkshopCallout";
 import WhatsNew from "../components/WhatsNew";
+import CONTENT_DEFAULTS from "../lib/contentDefaults";
 
 // How many titles the "Hot Off the Press" rail will hold. The API is asked for
 // the same number, so raising one without the other quietly does nothing.
@@ -48,71 +53,6 @@ const fmtMonth = (ym) => {
 };
 const HOT_OFF_PRESS_MAX = 60;
 
-// The five homepage "Imprint" tiles. Each is fully editable in Admin → Pages
-// (name + image + link). Defaults below mirror what was live so nothing changes
-// visually until an admin overrides a field. Image slots read site content;
-// coffee_table/curated keep their original slot keys for backward-compat.
-//
-// Those two still point at the whole shop, not at ?category=coffee-table or
-// ?category=bespoke. The categories now exist, but they have no titles yet, and
-// the entire tile is a link -- so aiming it at its own category would land the
-// visitor on an empty shelf, which is the one thing the bookstore's category row
-// is careful never to do. When there is stock, point them at their categories
-// from Admin -> Pages: `home_imprint_coffee_table_link` overrides this value
-// without a deploy (see the `site[...] || imp.link` lookup below), and the
-// Explore label unhides itself once the link is no longer the bare shop.
-const IMPRINT_TILES = [
-    { key: "academic", name: "Academic", link: "/books?category=academic", imgSlot: "home_imprint_academic_img", image: "https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=800&q=80" },
-    { key: "professional", name: "Law & Tax", link: "/books?category=professional", imgSlot: "home_imprint_professional_img", image: "https://images.unsplash.com/photo-1589994965851-a8f479c573a9?auto=format&fit=crop&w=800&q=80" },
-    { key: "bgr", name: "Business & General", link: "/books?category=bgr", imgSlot: "home_imprint_bgr_img", image: "https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=800&q=80" },
-    { key: "coffee_table", name: "Coffee Table Books", link: "/books", imgSlot: "home_imprint_coffee_table", image: "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=800&q=80" },
-    { key: "curated", name: "Bespoke and Curated Works", link: "/books", imgSlot: "home_imprint_curated", image: "https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=800&q=80" },
-];
-
-const VERTICALS = [
-    {
-        id: "publishing",
-        num: "01",
-        icon: BookOpen,
-        title: "Publishing",
-        tagline: "Scholarly & professional books",
-        lede: "Authoritative titles across Academic, Professional, General, Coffee Table and Bespoke Works programmes.",
-        to: "/books",
-        cta: "Browse bookstore",
-    },
-    {
-        id: "events",
-        num: "02",
-        icon: Calendar,
-        title: "Events",
-        tagline: "Seminars and conferences",
-        lede: "India Legal Tech & AI Summit, Vidhi Utsav, book launches and roundtables with scholars and policymakers.",
-        to: "/what-we-do#events",
-        cta: "Upcoming events",
-    },
-    {
-        id: "digital-solutions",
-        num: "03",
-        icon: Cpu,
-        title: "Digital Solutions",
-        tagline: "AI-powered knowledge products",
-        lede: "Semantic search, research copilots and licensed APIs built on our scholarly content for law firms, universities and Corporate & Judiciary.",
-        to: "/digital-solutions",
-        cta: "Get early access",
-        comingSoon: true,
-    },
-    {
-        id: "training",
-        num: "04",
-        icon: GraduationCap,
-        title: "Training & Certification",
-        tagline: "Training programmes for practitioners",
-        lede: "Certification tracks and in-house workshops in Law, Tax and Corporate Governance — delivered by our authors and Subject Matter experts.",
-        to: "/academy",
-        cta: "See the Academy",
-    },
-];
-
 // Renders admin copy where *text* becomes the red accent, and \n a line break.
 /* A hero highlight with "show from" / "show until" dates (YYYY-MM-DD, or a
    full date-time) is live only inside that window. "Until" is inclusive of the
@@ -124,18 +64,6 @@ function slideLive(s, now = Date.now()) {
     if (Number.isFinite(from) && now < from) return false;
     if (Number.isFinite(until) && now > until) return false;
     return true;
-}
-
-function renderRich(text) {
-    return String(text || "")
-        .split(/(\*[^*]+\*)/g)
-        .map((p, i) =>
-            p.length > 2 && p.startsWith("*") && p.endsWith("*") ? (
-                <em key={i} className="text-[#CC0033] not-italic">{p.slice(1, -1)}</em>
-            ) : (
-                <React.Fragment key={i}>{p}</React.Fragment>
-            ),
-        );
 }
 
 // Auto-rotating testimonials carousel. Advances one card per tick, loops at the
@@ -280,6 +208,10 @@ export default function Home() {
     // What's new at Oakbridge (Dec 2026, components/WhatsNew.jsx): above the
     // hero. Boot state, so the prerendered cards hydrate without a jump.
     const [whatsNew, setWhatsNew] = useBootState("home:whatsNew", null);
+    // Numbers, Business / Solutions / Imprint cards and the team's own sections
+    // (lib/homeCards.js). null inside = never saved: today's defaults.
+    const [bundle, setBundle] = useBootState("home:bundle", null);
+    const cards = (kind) => cardsOf(kind, bundle, site);
     /*
      * Which business descriptions are expanded, on mobile only.
      *
@@ -306,6 +238,7 @@ export default function Home() {
         api.get("/reader-feedback").then((r) => setReaderFb((r.data?.items || []).filter((t) => t && t.quote && t.rating >= 4)
             .map((t) => ({ quote: t.quote, name: t.name, rating: t.rating, month: t.month, verified: true,
                 added: !!t.added, verifiedPurchase: !!t.verified_purchase, book: t.book || null })))).catch(() => {});
+        fetchCollection("home-bundle").then((d) => setBundle(d?.bundle || null)).catch(() => {});
         api.get("/whats-new").then((r) => setWhatsNew(r.data || null)).catch(() => {});
         api.get("/reading-lists").then((r) => setRlists(Array.isArray(r.data) ? r.data : [])).catch(() => {});
         fetchCollection("home_stores").then((d) => setStores((d?.items || []).filter((x) => x && x.enabled !== false && x.logo))).catch(() => {});
@@ -326,7 +259,7 @@ export default function Home() {
                 setBootPool([]);
             })
             .catch(() => {});
-    }, [setSite, setSettings, setTestimonials, setReaderFb, setStores, setHeroSlides, setRlists, setWhatsNew]);
+    }, [setSite, setSettings, setTestimonials, setReaderFb, setStores, setHeroSlides, setRlists, setWhatsNew, setBundle]);
 
     // "What leaders are reading" shows ONLY the books the admin has explicitly
     // selected (home_bestsellers), in the admin's order — never the whole catalogue.
@@ -344,21 +277,21 @@ export default function Home() {
     const bestsellersEnabled = settings?.home_bestsellers_enabled !== false; // default on
     const bestsellersSpeed = Number(settings?.home_bestsellers_speed) || 40; // px/sec
     const hidden = hiddenSet(settings); // admin section show/hide
-    const homeOrder = resolveSectionOrder(HOME_DEFAULT_ORDER, settings?.home_section_order, [], HOME_ANCHORS);
+    const custom = cards("sections");
+    const homeOrder = resolveSectionOrder([...HOME_DEFAULT_ORDER, ...custom.map((x) => customKey(x.id))], settings?.home_section_order, [], HOME_ANCHORS);
     const homeOrd = (k) => { const i = homeOrder.indexOf(k); return i === -1 ? 99 : i; };
 
     /*
-     * The hero carousel is the one orderable section that can outrank the hero.
-     *
-     * homeOrd() only ever returns 0 or more, and the hero is pinned at -1, so a
-     * normally-ordered section can never reach the top of the page. Dragged to
-     * first place the carousel therefore renders at -3 — ahead of the gift
-     * hamper banner's "above hero" -2 and the hero's -1 — and anywhere else it
-     * behaves like every other section and slots in below the hero. That is the
-     * behaviour the admin help text describes.
+     * First in the order, the carousel renders at -3: ahead of the gift hamper
+     * banner's "above hero" -2. Anywhere else it is a section like the others.
+     * (The main hero was pinned at -1 until Dec 2026; now it has its own place.)
      */
     const heroCarouselOrd = homeOrder[0] === "hero_carousel" ? -3 : homeOrd("hero_carousel");
-    const hasWhatsNew = (whatsNew?.items || []).length > 0;
+    // While a workshop is on sale its ticket is the news: the section sits under Asterisk
+    // and carries the other entries. Otherwise What's new is above the hero, as before.
+    const { ws: ticket, known: ticketKnown } = useTicket("home");
+    const showTicket = !!ticket && !hidden.has("home.workshop_ticket");
+    const hasWhatsNew = !showTicket && (whatsNew?.items || []).length > 0;
     const showHeroCarousel = !hidden.has("home.hero_carousel") && heroSlides.length > 0;
 
     // "Hot Off the Press" = strictly the most recently PUBLISHED titles, in
@@ -405,7 +338,8 @@ export default function Home() {
                 people mid-task — on a product page, or in the middle of
                 checkout. It renders nothing unless an admin has switched it on
                 and saved a creative. */}
-            <MarketingPopup site={site} />
+            {/* The ticket pop-up lives in Layout; the picture waits until we know it isn't needed. */}
+            <MarketingPopup site={ticketKnown && popupStyle(site, ticket) === "picture" ? site : null} />
             <Seo
                 /* Kept inside Google's limits on purpose.
                  *
@@ -449,186 +383,13 @@ export default function Home() {
                 </section>
             )}
 
-            {/* ============== HERO ============== */}
-            <section style={{ order: -1 }} className="relative overflow-hidden border-b border-[#002B5C]/10">
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-0">
-                    <div className="lg:col-span-7 px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 pt-12 pb-12 lg:pt-32 lg:pb-36 relative">
-                        <div className="overline fade-up">
-                            {site.home_hero_overline || "Est. 2017 · A Scholarly Press"}
-                        </div>
-                        <h1 className="font-serif text-[2.6rem] sm:text-6xl lg:text-7xl leading-[0.98] sm:leading-[0.95] mt-4 sm:mt-6 text-[#002B5C] whitespace-pre-line fade-up" style={{ animationDelay: "100ms" }}>
-                            {renderRich(site.home_hero_title || "A library for\nthe *intellectually*\nrestless.")}
-                        </h1>
-                        <p className="mt-5 sm:mt-8 max-w-lg text-base text-[#4B5563] leading-relaxed whitespace-pre-line fade-up" style={{ animationDelay: "200ms" }}>
-                            {site.home_hero_body ||
-                                "Oakbridge produces authoritative, reliable and opinion-influencing reference titles, legal commentaries, thematic books across various genres, and thought-leadership curated works for students, professionals and curious minds across the globe."}
-                        </p>
-                        <div className="mt-6 sm:mt-10 flex flex-wrap gap-3 sm:gap-4 fade-up" style={{ animationDelay: "300ms" }}>
-                            <Link
-                                to="/books"
-                                data-testid="hero-browse-books-link"
-                                className="inline-flex items-center gap-2 bg-[#002B5C] text-[#FFFFFF] px-7 py-4 text-sm font-medium hover:bg-[#001F42] transition-all"
-                            >
-                                Browse the Bookstore
-                                <ArrowUpRight size={16} strokeWidth={1.5} />
-                            </Link>
-                            <Link
-                                to="/what-we-do"
-                                data-testid="hero-solutions-link"
-                                className="inline-flex items-center gap-2 border border-[#002B5C] px-7 py-4 text-sm font-medium hover:bg-[#F5F7FA] transition-all"
-                            >
-                                What We Do
-                            </Link>
-                        </div>
-
-                        <div className="mt-20 grid grid-cols-3 gap-8 max-w-xl pt-8 border-t border-[#002B5C]/15">
-                            <div>
-                                <div className="font-serif text-3xl text-[#002B5C]">
-                                    {site.home_stat1_value || "230+"}
-                                </div>
-                                <div className="overline mt-1 !text-[10px]">
-                                    {site.home_stat1_label || "Titles in print"}
-                                </div>
-                            </div>
-                            <div>
-                                <div className="font-serif text-3xl text-[#002B5C]">
-                                    {site.home_stat2_value || "320K"}
-                                </div>
-                                <div className="overline mt-1 !text-[10px]">
-                                    {site.home_stat2_label || "Students served"}
-                                </div>
-                            </div>
-                            <div>
-                                <div className="font-serif text-3xl text-[#002B5C]">
-                                    {site.home_stat3_value || "Global"}
-                                </div>
-                                <div className="overline mt-1 !text-[10px]">
-                                    {site.home_stat3_label || "Reach"}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* 420px of decorative photograph was a third of a phone
-                        screen and, since the density pass pulled it up the
-                        page, the largest thing in the first viewport — which
-                        makes it the LCP. Smaller box, smaller file, sooner. */}
-                    <div className="lg:col-span-5 relative min-h-[260px] sm:min-h-[420px] lg:min-h-[720px] bg-[#002B5C]">
-                        <img
-                            {...responsiveImage(
-                                mediaUrl(site.home_hero) ||
-                                    "https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1600&q=85",
-                                /*
-                                 * Under-declared on purpose below the split.
-                                 *
-                                 * A phone at DPR 2.6 asking for 100vw makes the
-                                 * browser fetch the 1200px candidate for a
-                                 * 390px-wide box — for a photograph behind a
-                                 * gradient, on the slowest connection any of
-                                 * our visitors are on, as the LCP. 60vw picks
-                                 * the 800px file instead. Desktop is unaffected:
-                                 * the first clause still describes its box
-                                 * exactly.
-                                 */
-                                "(min-width: 1024px) 42vw, 60vw",
-                                /*
-                                 * Priority only while this really is the LCP.
-                                 *
-                                 * When the banner carousel is switched on it
-                                 * sits above the hero, and its first slide
-                                 * becomes the largest thing in the first
-                                 * viewport. Two images both declaring
-                                 * fetchpriority="high" make the browser split
-                                 * bandwidth between them and neither arrives
-                                 * first, so this one steps down to normal
-                                 * priority whenever the carousel is showing.
-                                 */
-                                !showHeroCarousel,
-                            )}
-                            /* Decorative: a mood image behind a gradient, with the
-                               headline beside it carrying the actual meaning. An
-                               empty alt is the correct answer — a screen reader
-                               should skip it, not read a caption. It was also
-                               hardcoded while the image is admin-replaceable, so
-                               the description became a lie the moment anyone
-                               uploaded a different banner. */
-                            alt=""
-                            className="absolute inset-0 w-full h-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#002B5C]/95 via-[#002B5C]/30 to-transparent" />
-                        {/* Reading-lamp torch over the photo (components/HeroTorch.jsx).
-                            Badge, quote and CTA ride on top of the dark layer. */}
-                        <HeroTorch to="/books">
-                            {/* Admin → Pages → Main hero. Blank = the default
-                                wording; a single "-" hides that line. */}
-                            {(site.home_hero_badge || "").trim() !== "-" && (
-                                <div className="absolute top-6 right-6 z-[2] bg-[#CC0033] text-white font-mono uppercase tracking-widest text-[10px] px-3 py-1.5">
-                                    {site.home_hero_badge || "Spring 2026 catalogue"}
-                                </div>
-                            )}
-                            {/* Quote + CTA at the TOP of the photo (Oct 2026): read first,
-                                beside the headline, with the lit shelf below it.
-                                top-20 clears the "Spring 2026 catalogue" badge. */}
-                            <div className="absolute top-20 left-8 right-8 z-[2] text-[#FFFFFF]">
-                                {(site.home_hero_quote_label || "").trim() !== "-" && (
-                                    <div className="overline !text-white/60">
-                                        {site.home_hero_quote_label || "Featured Publication"}
-                                    </div>
-                                )}
-                                {(site.home_hero_quote || "").trim() !== "-" && (
-                                    <div className="font-serif text-xl sm:text-2xl mt-2 leading-tight">
-                                        {site.home_hero_quote || "\"A publisher's job is to ask the question the classroom has not yet thought of.\""}
-                                    </div>
-                                )}
-                                <Link
-                                    to="/books"
-                                    onClick={() => track("hero_bookstore_click", { via: "torch", where: "cta" })}
-                                    data-testid="hero-torch-cta"
-                                    className="ht-cta mt-4 sm:mt-6"
-                                >
-                                    {site.home_hero_torch_cta || "Find your next read"} <span aria-hidden="true">→</span>
-                                </Link>
-                            </div>
-                            {/* Second text block at the BOTTOM of the photo, same
-                                style as the top one (Admin → Pages → Main hero,
-                                "bottom" rows; "-" hides a line). Desktop only
-                                (lg, where the photo is 720px tall): on phones and
-                                tablets the photo is 260–420px and two blocks
-                                would overlap. The link must be one of our own
-                                pages ("/…"); anything else falls back to new
-                                releases, so a typo can't send shoppers off-site. */}
-                            {(() => {
-                                const show = (v) => (v || "").trim() !== "-";
-                                const label = site.home_hero_bottom_label || "New this season";
-                                const text = site.home_hero_bottom_text || "Fresh titles in Law, Tax and English — straight from the press.";
-                                const cta = site.home_hero_bottom_cta || "See new releases";
-                                const raw = (site.home_hero_bottom_link || "").trim();
-                                // No "//" or "/\\" start: browsers read both as another site.
-                                const to = /^\/(?![/\\])[^\s\\]*$/.test(raw) ? raw : "/books?new_release=true";
-                                if (![site.home_hero_bottom_label, site.home_hero_bottom_text, site.home_hero_bottom_cta].some(show)) return null;
-                                return (
-                                    <div className="hidden lg:block absolute bottom-8 left-8 right-8 z-[2] text-[#FFFFFF]" data-testid="hero-torch-bottom">
-                                        {show(site.home_hero_bottom_label) && <div className="overline !text-white/60">{label}</div>}
-                                        {show(site.home_hero_bottom_text) && (
-                                            <div className="font-serif text-xl sm:text-2xl mt-2 leading-tight">{text}</div>
-                                        )}
-                                        {show(site.home_hero_bottom_cta) && (
-                                            <Link
-                                                to={to}
-                                                onClick={() => track("hero_bookstore_click", { via: "torch", where: "bottom_cta" })}
-                                                data-testid="hero-torch-cta-bottom"
-                                                className="ht-cta mt-4 sm:mt-6"
-                                            >
-                                                {cta} <span aria-hidden="true">→</span>
-                                            </Link>
-                                        )}
-                                    </div>
-                                );
-                            })()}
-                        </HeroTorch>
-                    </div>
-                </div>
-            </section>
+            {/* ============== MAIN HERO (components/HomeHero.jsx) ==============
+                Its own place in the order since Dec 2026; it was pinned to the top. */}
+            {hidden.has("home.main_hero") ? <h1 className="sr-only">Oakbridge Publishing</h1> : (
+                <section style={{ order: homeOrd("main_hero") }} className="relative overflow-hidden border-b border-[#002B5C]/10">
+                    <HomeHero site={site} stats={cards("stats")} rich={renderRich} priority={!showHeroCarousel} />
+                </section>
+            )}
 
             {/* ============== BUSINESS VERTICALS (prominent, directly after hero) ============== */}
             {!hidden.has("home.businesses") && (
@@ -653,13 +414,9 @@ export default function Home() {
                     </Link>
                 </div>
 
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-5">
-                    {VERTICALS.map((v, i) => {
-                        const n = i + 1;
-                        const tagline = site[`home_biz${n}_tagline`] || v.tagline;
-                        const title = site[`home_biz${n}_title`] || v.title;
-                        const lede = site[`home_biz${n}_lede`] || v.lede;
-                        const cta = site[`home_biz${n}_cta`] || v.cta;
+                <div className={`grid grid-cols-2 ${cards("biz").length % 3 === 0 ? "lg:grid-cols-3" : "lg:grid-cols-4"} gap-3 md:gap-5`}>
+                    {cards("biz").map((v, i) => {
+                        const { tagline, title, text: lede, cta } = v;
                         const open = !!openBiz[v.id];
                         return (
                         <article
@@ -680,7 +437,7 @@ export default function Home() {
                                 aria-hidden="true"
                                 className="absolute top-2 right-3 md:top-3 md:right-5 font-mono text-[40px] md:text-[64px] leading-none font-semibold text-[#002B5C]/[0.04] group-hover:text-[#002B5C]/[0.07] transition-colors select-none"
                             >
-                                {v.num}
+                                {String(i + 1).padStart(2, "0")}
                             </span>
 
                             {/* Stacked on mobile, side by side from md.
@@ -689,7 +446,7 @@ export default function Home() {
                                 that space wraps to four lines. */}
                             <div className="relative flex flex-col gap-2 md:flex-row md:items-start md:gap-4">
                                 <div className="w-9 h-9 md:w-11 md:h-11 bg-[#002B5C] text-white flex items-center justify-center flex-shrink-0 transition-colors duration-300 group-hover:bg-[#CC0033]">
-                                    <v.icon size={20} strokeWidth={1.75} />
+                                    <HomeIcon name={v.icon} size={20} strokeWidth={1.75} />
                                 </div>
                                 <div className="overline !text-[10px] !text-[#CC0033] md:mt-1">
                                     {tagline}
@@ -709,14 +466,14 @@ export default function Home() {
                              */}
                             <h3 className="relative font-sans font-bold text-lg md:text-2xl text-[#002B5C] mt-4 md:mt-7 tracking-tight leading-tight">
                                 <Link
-                                    to={v.to}
+                                    to={safeLink(v.link) || "/what-we-do"}
                                     className="after:absolute after:inset-0 after:content-[''] hover:text-[#CC0033] transition-colors"
                                 >
                                     {title}
                                 </Link>
                             </h3>
 
-                            {v.comingSoon && (
+                            {v.coming_soon === "yes" && (
                                 <span
                                     data-testid={`home-vertical-coming-soon-${v.id}`}
                                     className="relative mt-2 md:mt-3 inline-flex items-center gap-1.5 bg-[#F59E0B] text-[#002B5C] font-mono uppercase tracking-widest text-[10px] px-2 py-1 self-start"
@@ -809,22 +566,22 @@ export default function Home() {
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 md:gap-5">
-                    {IMPRINT_TILES.map((imp) => {
-                        const name = site[`home_imprint_${imp.key}_name`] || imp.name;
-                        const link = site[`home_imprint_${imp.key}_link`] || imp.link;
-                        const image = mediaUrl(site[imp.imgSlot]) || imp.image;
+                    {cards("imprints").map((imp) => {
+                        const name = imp.title;
+                        const link = safeLink(imp.link) || "/books";
+                        const image = mediaUrl(imp.image) || imp.image;
                         return (
                             <Link
-                                key={imp.key}
+                                key={imp.id || name}
                                 to={link}
-                                data-testid={`imprint-tile-${imp.key}`}
+                                data-testid={`imprint-tile-${imp.id}`}
                                 className="group relative block overflow-hidden bg-[#002B5C] border border-[#E5E7EB] aspect-[3/4] hover:border-[#002B5C] transition-colors"
                             >
-                                <img
+                                {image && <img
                                     src={image}
                                     alt={name}
                                     className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                                />
+                                />}
                                 <div className="absolute inset-0 bg-gradient-to-t from-[#002B5C]/90 via-[#002B5C]/30 to-transparent" />
                                 {/* Titles and Explore links line up across all five tiles:
                                     the title box reserves two lines and bottom-aligns its text
@@ -883,7 +640,19 @@ export default function Home() {
             {/* ============== MEET ASTERISK (AI agent strip) ============== */}
             {!hidden.has("home.asterisk") && (
                 <div style={{ order: homeOrd("asterisk") }}>
-                    <AsteriskStrip />
+                    <AsteriskStrip site={site} />
+                </div>
+            )}
+
+            {/* ============== SECTIONS THE TEAM ADDED (Admin → Pages → Homepage) ============== */}
+            {custom.map((x) => (hidden.has(`home.${customKey(x.id)}`) ? null : (
+                <div key={x.id} style={{ order: homeOrd(customKey(x.id)) }}><HomeCustomSection s={x} rich={renderRich} /></div>
+            )))}
+
+            {/* ============== WORKSHOP TICKET + WHAT'S NEW ============== */}
+            {showTicket && (
+                <div style={{ order: homeOrd("workshop_ticket") }}>
+                    <TicketSection ws={ticket} site={site} heading={whatsNew?.heading} items={(whatsNew?.items || []).filter((x) => !x.live)} />
                 </div>
             )}
 
@@ -934,19 +703,12 @@ export default function Home() {
                         </Link>
                     </div>
                     <div className="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-5">
-                        {[
-                            { icon: Briefcase, title: "For Firms", tagline: "Bespoke & branded", text: "Bespoke handbooks, corporate histories and practitioner references — co-created with your in-house teams for training, compliance and brand building." },
-                            { icon: Building2, title: "For Institutions", tagline: "Adoption & licensing", text: "Whole-campus adoption programmes, library-grade editions and custom imprints for schools, universities and research bodies." },
-                            { icon: Users, title: "For Professionals", tagline: "Practice references", text: "Authoritative Law, Tax, Business and Technology titles — ready-reckoners and updates written by leading practitioners." },
-                            { icon: GraduationCap, title: "For Educators", tagline: "Classroom-ready", text: "Instructor review copies, lesson plans and classroom-ready ancillaries mapped to current curricula, plus customized bundle offerings." },
-                        ].map((s, i) => {
+                        {cards("solutions").map((s, i) => {
                             const n = i + 1;
-                            const tagline = site[`home_sol${n}_tagline`] || s.tagline;
-                            const title = site[`home_sol${n}_title`] || s.title;
-                            const text = site[`home_sol${n}_text`] || s.text;
+                            const { tagline, title, text } = s;
                             return (
                             <div
-                                key={s.title}
+                                key={s.id || s.title}
                                 data-testid={`solution-card-${s.title.toLowerCase().replace(/\s+/g, "-")}`}
                                 className="group relative bg-white border border-[#E5E7EB] p-8 pt-9 flex flex-col overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:border-[#002B5C] hover:shadow-[0_24px_48px_-20px_rgba(0,43,92,0.25)] fade-up"
                                 style={{ animationDelay: `${i * 80}ms` }}
@@ -964,7 +726,7 @@ export default function Home() {
 
                                 <div className="relative flex items-start gap-4">
                                     <div className="w-11 h-11 bg-[#002B5C] text-white flex items-center justify-center transition-colors duration-300 group-hover:bg-[#CC0033]">
-                                        <s.icon size={20} strokeWidth={1.75} />
+                                        <HomeIcon name={s.icon} size={20} strokeWidth={1.75} />
                                     </div>
                                     <div className="overline !text-[10px] !text-[#CC0033] mt-1">
                                         {tagline}
@@ -993,8 +755,8 @@ export default function Home() {
                 <section style={{ order: homeOrd("reading_lists") }} className="py-10 md:py-20 border-t border-[#E5E7EB]" data-testid="home-reading-lists">
                     <div className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 flex items-end justify-between gap-4 mb-6 md:mb-10">
                         <div>
-                            <div className="overline">Browse by need</div>
-                            <h2 className="font-serif text-3xl md:text-5xl text-[#002B5C] mt-2 leading-tight">Reading lists</h2>
+                            <div className="overline">{site.home_rlists_overline || "Browse by need"}</div>
+                            <h2 className="font-serif text-3xl md:text-5xl text-[#002B5C] mt-2 leading-tight">{site.home_rlists_title || "Reading lists"}</h2>
                         </div>
                         <Link to="/reading-lists" className="hidden md:inline-flex items-center gap-1 text-sm font-medium border-b border-[#002B5C] pb-0.5 hover:text-[#CC0033] hover:border-[#CC0033]">
                             All reading lists <ArrowUpRight size={14} strokeWidth={1.5} />
@@ -1078,16 +840,12 @@ export default function Home() {
              * both places. */
             <section style={{ order: homeOrd("manifesto") }} className="relative px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 pt-14 pb-10 md:pt-32 md:pb-16 bg-[#002B5C] text-[#FFFFFF] overflow-hidden">
                 <div className="relative z-10 max-w-3xl">
-                    <div className="overline !text-white/50">Manifesto</div>
-                    <p className="font-serif text-2xl md:text-5xl mt-4 md:mt-6 leading-tight">
-                        "We believe a{" "}
-                        <span className="text-[#F59E0B]">book</span> is a
-                        conversation, not a monument. It should change with its
-                        readers — and the country they are inheriting."
+                    <div className="overline !text-white/50">{site.home_manifesto_overline || "Manifesto"}</div>
+                    {/* *word* lights up amber here, red elsewhere: red on navy is unreadable. */}
+                    <p className="font-serif text-2xl md:text-5xl mt-4 md:mt-6 leading-tight whitespace-pre-line">
+                        {renderRich(site.home_manifesto_text || CONTENT_DEFAULTS.home_manifesto_text, "text-[#F59E0B] not-italic")}
                     </p>
-                    <div className="mt-5 md:mt-8 font-mono text-sm text-white/60">
-                        — The Oakbridge Editorial Charter, 2017
-                    </div>
+                    <div className="mt-5 md:mt-8 font-mono text-sm text-white/60">{site.home_manifesto_by || CONTENT_DEFAULTS.home_manifesto_by}</div>
                 </div>
                 <div className="absolute inset-0 opacity-20 pointer-events-none">
                     <div className="grid grid-cols-12 h-full">

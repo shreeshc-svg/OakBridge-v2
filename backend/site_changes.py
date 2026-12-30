@@ -40,5 +40,8 @@ CHANGES = (
     ("2612-64", "2026-12-29", "upgrade", "Academy", "Shorter speaker cards", "Speakers on the Academy page now show in small cards, with Read more for longer bios."),
     ("2612-13", "2026-12-30", "new", "Academy", "See who started registering and stopped", "People who fill in the first step of a workshop registration are listed in Admin. Those who agree can be sent one reminder."),
     ("2612-66", "2026-12-30", "upgrade", "Academy", "Editable heading above the speakers", "The heading and line above the speaker cards can be changed in Admin."),
+    ("2612-14", "2026-12-30", "new", "Academy", "Workshop ticket across the website", "The workshop has its own section on the homepage, a ticket pop-up (at most 5 times per person, once a day) and a small tab on shop pages."),
     ("2612-65", "2026-12-30", "upgrade", "Website", "Steadier pages", "Pages such as Events, eBooks, Gifting, Careers and the policies no longer blink while loading, and going back to a page no longer shows an older version first."),
+    ("2612-67", "2026-12-30", "upgrade", "Website", "Shorter opening on the homepage", "The main picture and headline take about half the height, so the next section shows sooner. The three numbers are bold."),
+    ("2612-15", "2026-12-30", "new", "Admin", "The whole homepage from one list", "Every homepage section can be searched, moved, switched on or off and edited in one place. New sections and cards can be added, and anything deleted can be restored for 30 days."),
 )

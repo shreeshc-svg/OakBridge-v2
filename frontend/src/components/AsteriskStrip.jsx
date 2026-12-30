@@ -2,6 +2,7 @@ import React from "react";
 import { ArrowRight, Package, Search, Clock } from "lucide-react";
 import Aster from "./Aster";
 import { openAsterisk } from "./AskAsterisk";
+import CONTENT_DEFAULTS from "../lib/contentDefaults";
 
 /*
  * Homepage "Meet Asterisk" strip (Dec 2026) — under the hero, so the first
@@ -12,7 +13,8 @@ import { openAsterisk } from "./AskAsterisk";
  * Every line here must be true: Asterisk is an AI agent we built in-house (the
  * language model under it is an outside provider's — never "our own model");
  * it shows order status and the courier tracking number, not a live map.
- * The chips double as one-tap questions.
+ * The chips double as one-tap questions. The three lines of text can be changed
+ * in Admin → Pages → Homepage.
  */
 const ASKS = [
     [Package, "Where's my order?", "Where is my order?"],
@@ -20,7 +22,8 @@ const ASKS = [
     [Clock, "Shipping & returns", "What are your shipping charges and return policy?"],
 ];
 
-export default function AsteriskStrip() {
+export default function AsteriskStrip({ site = {} }) {
+    const t = (k) => site[k] || CONTENT_DEFAULTS[k];
     return (
         <section className="bg-[#002B5C] text-white px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 py-7 md:py-8" data-testid="home-asterisk">
             <div className="flex flex-col md:flex-row md:items-center gap-5 md:gap-8">
@@ -29,9 +32,9 @@ export default function AsteriskStrip() {
                         <Aster size={38} />
                     </span>
                     <div className="min-w-0">
-                        <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#F59E0B]">New · AI-enabled</div>
-                        <h2 className="font-serif text-2xl md:text-3xl leading-tight mt-1">Meet Asterisk, our in-house AI agent.</h2>
-                        <p className="text-sm text-[#C7D2FE] mt-1">Checks your order status, finds the right book and answers in seconds — day or night.</p>
+                        <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#F59E0B]">{t("home_asterisk_overline")}</div>
+                        <h2 className="font-serif text-2xl md:text-3xl leading-tight mt-1">{t("home_asterisk_title")}</h2>
+                        <p className="text-sm text-[#C7D2FE] mt-1">{t("home_asterisk_text")}</p>
                     </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

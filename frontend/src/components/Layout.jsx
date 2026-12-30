@@ -13,6 +13,7 @@ import CookieConsent from "./CookieConsent";
 import PolicyUpdateNotice from "./PolicyUpdateNotice";
 import { Toaster } from "./ui/sonner";
 import { trackPageview } from "../lib/analytics";
+import { TicketFollower } from "./academy/WorkshopTicket";
 
 export default function Layout() {
     const loc = useLocation();
@@ -55,6 +56,7 @@ export default function Layout() {
                 home-indicator inset on notched phones (a flat 4rem left content hidden). */}
             <div className="h-tray md:hidden" aria-hidden="true" />
             <BackToTop />
+            <TicketFollower />
             <ChatWidget />
             <BottomTray />
             <CookieConsent />

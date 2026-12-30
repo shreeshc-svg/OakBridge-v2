@@ -152,8 +152,8 @@ check(home.includes('homeOrd("hero_carousel")'),
       "dragged anywhere else it uses its ordinary index and sits below the hero like every other section");
 check(home.includes('hidden.has("home.hero_carousel")'),
       "and the eye toggle in the visibility panel actually hides it");
-check(/order:\s*-1/.test(home) && /order:\s*heroCarouselOrd/.test(home),
-      "the hero is still pinned at -1 — the carousel clears it rather than replacing it");
+check(!/order:\s*-1\b/.test(home) && home.includes('homeOrd("main_hero")') && /order:\s*heroCarouselOrd/.test(home),
+      "the main hero has its own place in the order (it was pinned at -1 until Dec 2026)");
 
 console.log("\n-- it renders nothing until there is something to show --");
 check(home.includes('fetchCollection("home_hero_slides")'),
@@ -165,9 +165,20 @@ check(/heroSlides\.length\s*>\s*0/.test(home),
 check(home.includes("!showHeroCarousel"),
       "the hero image drops to normal fetch priority when the carousel is above it, so two images do not both claim to be the LCP");
 
+{
+    // The live order on 30 Dec 2026, saved before the main hero could be moved: nothing may shift.
+    const { HOME_ANCHORS } = await import(pathToFileURL(SECTIONS).href);
+    const live = ["hero_carousel", "asterisk", "hot_off_press", "reading_lists", "stores", "reader_feedback", "bestsellers", "businesses", "gifting_banner", "imprints", "solutions", "manifesto", "testimonials"];
+    const o = resolveSectionOrder(HOME_DEFAULT_ORDER, live, [], HOME_ANCHORS);
+    check(eq(o.slice(0, 4), ["hero_carousel", "main_hero", "asterisk", "workshop_ticket"]) && eq(o.filter((k) => live.includes(k)), live), `the live order keeps the main hero right under the banner (${o.slice(0, 4).join(", ")})`);
+    check(resolveSectionOrder(HOME_DEFAULT_ORDER, [...live.slice(1), "hero_carousel"], [], HOME_ANCHORS)[0] === "main_hero", "without a leading banner the main hero stays on top");
+    check(eq(resolveSectionOrder(HOME_DEFAULT_ORDER, ["asterisk", "main_hero", ...o.filter((k) => !["asterisk", "main_hero"].includes(k))], [], HOME_ANCHORS).slice(0, 2), ["asterisk", "main_hero"]), "and once placed by the team it stays where they put it");
+}
+
 console.log("\n-- the admin panel orders rows the same way the page does --");
-check(adminPages.includes("resolveSectionOrder("),
-      "SectionVisibility uses the storefront resolver rather than a second sort of its own");
+const homeAdmin = code(join("components", "admin", "HomeSections.jsx"));
+check(adminPages.includes("resolveSectionOrder(") && /resolveSectionOrder\(\[\.\.\.HOME_DEFAULT_ORDER, [^\n]*st\.order, \[\], HOME_ANCHORS\)/.test(homeAdmin),
+      "both Admin lists use the storefront resolver rather than a second sort of its own");
 check(!/if\s*\(ia\s*===\s*-1\)\s*return\s*1;/.test(adminPages),
       "the old 'unknown keys sort to the bottom' branch is gone — it is what demoted a new section on first Save");
 check(adminPages.includes('collectionKey="home_hero_slides"'),

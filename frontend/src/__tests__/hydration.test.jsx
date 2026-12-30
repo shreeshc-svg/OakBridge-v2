@@ -16,11 +16,14 @@ const reply = (u) => {
     if (/highlights/.test(u)) return { items };
     if (/site-content/.test(u)) return { eb_headline: "Live headline", wwd_title: "Live title", gifting_page: { title: "Live gifting" }, careers_title: "Live careers", ds_title: "Live DS", media_title: "Live media", events_title: "Live events" };
     if (/legal/.test(u)) return { slug: "terms", title: "Terms & Conditions", body: "<p>Hello</p>", content: "Hello", updated_at: "2026-12-01T00:00:00Z", sections: [] };
+    if (/home-bundle/.test(u)) return { bundle: { stats: [{ id: "a", value: "530+", label: "Titles in print" }], biz: null, solutions: [], imprints: null, sections: [{ id: "s1", heading: "A *new* section", text: "Hello", layout: "right", image: "/x.jpg", button_label: "Go", button_link: "/books" }] } };
     if (/collection/.test(u)) return { items };
     if (/hampers\/|gifting\//.test(u)) return { ...book(1), product_type: "hamper", hamper_items: [], hamper_copy: {} };
     if (/hampers/.test(u)) return [{ ...book(1), product_type: "hamper", hamper_items: [] }];
     if (/categories/.test(u)) return [{ id: "law", name: "Law", book_count: 3 }];
     if (/authors|reading-lists/.test(u)) return items;
+    if (/workshops\/current/.test(u)) return { workshop: { title: "DPDP Readiness Lab", date: "2027-02-05", time_text: "4 PM", venue: "Club, New Delhi", state: "open", tier: { name: "Early Bird", price: 4500 }, ladder: [{ price: 7500 }], trainers: [{ name: "A Rao", role: "Advocate" }], benefits: [], agenda: [], faqs: [] } };
+    if (/whats-new/.test(u)) return { heading: "What's new", items: [{ id: "n1", title: "News", link: "/books", cta_label: "See" }] };
     if (/pod/.test(u)) return { show_new: true, explore_strip: true, holidays: [] };
     if (/books/.test(u)) return [book(1), book(2), book(3)];
     if (/settings/.test(u)) return { hidden_sections: [] };

@@ -11,9 +11,11 @@ export const SECTION_REGISTRY = [
         // September 2026: the registry led with the gift hamper banner and the
         // page led with Our Businesses. test-section-order.mjs now asserts it.
         items: [
-            { key: "home.hero_carousel", label: "Hero banner carousel" },
+            { key: "home.hero_carousel", label: "Book banner (hero highlights)" },
+            { key: "home.main_hero", label: "Main hero (headline, photo, numbers)" },
             { key: "home.stores", label: "Available on — store logos" },
             { key: "home.asterisk", label: "Meet Asterisk — AI agent strip" },
+            { key: "home.workshop_ticket", label: "Workshop ticket + What's new (while a workshop is on sale)" },
             { key: "home.businesses", label: "Our Businesses" },
             { key: "home.gifting_banner", label: "Gift Hamper Banner" },
             { key: "home.imprints", label: "Imprints (Five Imprints)" },
@@ -88,8 +90,10 @@ export const SECTION_REGISTRY = [
  */
 export const HOME_DEFAULT_ORDER = [
     "hero_carousel",
+    "main_hero",
     "stores",
     "asterisk",
+    "workshop_ticket",
     "businesses",
     "gifting_banner",
     "imprints",
@@ -114,7 +118,10 @@ export const HOME_DEFAULT_ORDER = [
  */
 // Meet Asterisk (Dec 2026): straight under the hero on a site whose saved order
 // predates it — the live order puts Hot Off the Press second.
-export const HOME_ANCHORS = { reading_lists: { before: "bestsellers" }, asterisk: { before: "hot_off_press" } };
+export const HOME_ANCHORS = { reading_lists: { before: "bestsellers" }, asterisk: { before: "hot_off_press" },
+    // The main hero was pinned right under a leading carousel, else on top (until Dec 2026).
+    // An order saved before it could be moved must keep showing exactly that.
+    main_hero: { top: "hero_carousel" } };
 /*
  * Events (Dec 2026): each event's highlights sit directly ABOVE its speakers,
  * i.e. below that event's listing card. The live saved order runs
@@ -146,6 +153,11 @@ export function resolveSectionOrder(defaultBareKeys, saved, flagshipKeys = [], a
      */
     for (const key of defaultBareKeys) {
         if (order.includes(key)) continue;
+        const lead = anchors[key]?.top;
+        if (lead) {
+            order.splice(order[0] === lead ? 1 : 0, 0, key);
+            continue;
+        }
         const before = anchors[key]?.before;
         if (before && order.includes(before)) {
             order.splice(order.indexOf(before), 0, key);

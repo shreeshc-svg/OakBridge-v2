@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ArrowUp, ArrowDown, Trash2, Plus, Upload, Eye, EyeOff } from "lucide-react";
+import { ArrowUp, ArrowDown, Copy, Trash2, Plus, Upload, Eye, EyeOff } from "lucide-react";
 import {
-    fetchCollection,
+    freshCollection,
     adminSaveCollection,
     adminUploadMedia,
     adminUploadDoc,
     mediaUrl,
 } from "../../lib/api";
+import { safeLink } from "../../lib/homeCards";
 
 /**
  * Repeatable-item editor for the Media & Gallery page.
@@ -17,7 +18,10 @@ import {
  * enable/disable toggle per row, and select fields — everything the new page's
  * carousels, albums, videos and downloads need.
  *
- * `fields` entries: { key, label, type?: text|textarea|image|file|select, options? }
+ * `fields` entries: { key, label, type?: text|textarea|image|file|select, options?, link? }
+ * (link: warns when the page would refuse the address.)
+ * `defaults`: what the page shows while this list has never been saved.
+ * Items removed here can be brought back for 30 days (backend/content_trash.py).
  */
 export default function MediaListEditor({
     collectionKey,
@@ -26,21 +30,28 @@ export default function MediaListEditor({
     addLabel = "Add item",
     help,
     max,
+    defaults,
 }) {
     const [items, setItems] = useState(null);
+    const [failed, setFailed] = useState(false);
+    const [dirty, setDirty] = useState(false);
+    const first = useRef(defaults);   // read once: later renders must not reset the list
     const [saving, setSaving] = useState(false);
 
     useEffect(() => {
-        fetchCollection(collectionKey)
-            .then((d) => setItems(Array.isArray(d?.items) ? d.items : []))
-            .catch(() => setItems([]));
+        freshCollection(collectionKey)
+            .then((d) => setItems(d?.configured === false && first.current ? first.current : Array.isArray(d?.items) ? d.items : []))
+            // Never an empty list here: pressing Save on it would wipe the page.
+            .catch(() => setFailed(true));
     }, [collectionKey]);
 
+    if (failed) return <p className="text-sm text-[#CC0033]">Could not load this list. Reload the page to try again.</p>;
     if (!items) return <p className="font-mono text-xs text-[#4B5563]">Loading…</p>;
 
-    const set = (i, k, v) => setItems((a) => a.map((it, x) => (x === i ? { ...it, [k]: v } : it)));
+    const change = (fn) => { setDirty(true); setItems(fn); };
+    const set = (i, k, v) => change((a) => a.map((it, x) => (x === i ? { ...it, [k]: v } : it)));
     const move = (i, d) =>
-        setItems((a) => {
+        change((a) => {
             const j = i + d;
             if (j < 0 || j >= a.length) return a;
             const c = [...a];
@@ -48,13 +59,15 @@ export default function MediaListEditor({
             return c;
         });
     const add = () =>
-        setItems((a) => [...a, { id: `m-${Date.now()}`, enabled: true, ...blank }]);
-    const remove = (i) => setItems((a) => a.filter((_, x) => x !== i));
+        change((a) => [...a, { id: `m-${Date.now()}`, enabled: true, ...blank }]);
+    const copy = (i) => change((a) => [...a.slice(0, i + 1), { ...a[i], id: `m-${Date.now()}` }, ...a.slice(i + 1)]);
+    const remove = (i) => change((a) => a.filter((_, x) => x !== i));
 
     const save = async () => {
         setSaving(true);
         try {
             await adminSaveCollection(collectionKey, items);
+            setDirty(false);
             toast.success("Saved — live on the site.");
         } catch {
             toast.error("Could not save.");
@@ -72,7 +85,8 @@ export default function MediaListEditor({
                     {help || "Order here is the order on the page."}
                     {max ? ` Up to ${max}.` : ""}
                 </p>
-                <div className="flex gap-2">
+                <div className="flex items-center gap-2">
+                    {dirty && <span className="text-xs text-[#B45309]" role="status">Not saved yet</span>}
                     <button
                         onClick={add}
                         disabled={atMax}
@@ -109,6 +123,7 @@ export default function MediaListEditor({
                                 </button>
                                 <button onClick={() => move(i, -1)} disabled={i === 0} className="border border-[#E5E7EB] p-1.5 hover:bg-[#F5F7FA] disabled:opacity-30" aria-label="Move up"><ArrowUp size={13} /></button>
                                 <button onClick={() => move(i, 1)} disabled={i === items.length - 1} className="border border-[#E5E7EB] p-1.5 hover:bg-[#F5F7FA] disabled:opacity-30" aria-label="Move down"><ArrowDown size={13} /></button>
+                                <button onClick={() => copy(i)} disabled={atMax} className="border border-[#E5E7EB] p-1.5 hover:bg-[#F5F7FA] disabled:opacity-30" aria-label="Copy"><Copy size={13} /></button>
                                 <button onClick={() => remove(i)} className="border border-[#CC0033] text-[#CC0033] p-1.5 hover:bg-[#CC0033]/5" aria-label="Remove"><Trash2 size={13} /></button>
                             </div>
                         </div>
@@ -131,7 +146,7 @@ export default function MediaListEditor({
     );
 }
 
-function Field({ field, value, onChange, onMeta }) {
+export function Field({ field, value, onChange, onMeta }) {
     const ref = useRef(null);
     const [busy, setBusy] = useState(false);
     const wide = field.type === "textarea" || field.type === "image" || field.type === "file";
@@ -229,6 +244,7 @@ function Field({ field, value, onChange, onMeta }) {
         <div>
             <div className="overline !text-[9px] mb-1">{field.label}</div>
             <input value={value || ""} onChange={(e) => onChange(e.target.value)} placeholder={field.placeholder || ""} className={box} />
+            {field.link && value && !safeLink(value) && <p className="text-xs text-[#CC0033] mt-1">This link won&apos;t work. Use a page on this site (/books) or a full https:// address.</p>}
         </div>
     );
 }

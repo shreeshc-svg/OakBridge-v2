@@ -1,9 +1,10 @@
 import React, { useEffect, useState, useRef } from "react";
 import WhatsNewEditor from "../../components/admin/WhatsNewEditor";
+import TicketSettings from "../../components/admin/TicketSettings";
 import { Link } from "react-router-dom";
 import { UploadCloud, ArrowUp, ArrowDown, X, Plus, Eye, EyeOff, GripVertical } from "lucide-react";
 import { toast } from "sonner";
-import { SECTION_REGISTRY, resolveSectionOrder, HOME_ANCHORS, EVENTS_ANCHORS } from "../../lib/sections";
+import { SECTION_REGISTRY, resolveSectionOrder, EVENTS_ANCHORS } from "../../lib/sections";
 import {
     fetchSiteContent,
     adminSetSiteContent,
@@ -12,7 +13,7 @@ import {
     fetchCollection,
     adminSaveCollection,
     adminUploadMedia,
-    fetchSettings,
+    freshSettings,
     adminSetSetting,
     mediaUrl,
 } from "../../lib/api";
@@ -30,6 +31,8 @@ import {
 import MediaListEditor from "../../components/admin/MediaListEditor";
 import StoresEditor from "../../components/admin/StoresEditor";
 import HeroStyleEditor from "../../components/admin/HeroStyleEditor";
+import HomeSections from "../../components/admin/HomeSections";
+import { BUNDLE_KEYS, HERO_DEFAULT, HERO_MAX, HERO_MIN, ICONS, defaultsFor, heroHeight } from "../../lib/homeCards";
 
 // Tab bar targets — label shown, title must match the PageGroup title exactly.
 const PAGE_TABS = [
@@ -57,10 +60,13 @@ function scrollToGroup(title) {
 export default function AdminPages() {
     const [cats, setCats] = useState([]);
     const [site, setSite] = useState({});
+    // The homepage lists start from these texts, so they wait for them: opened too
+    // early (or after a failed load) a Save would put the old defaults on the page.
+    const [siteOk, setSiteOk] = useState(null);
 
     useEffect(() => {
         fetchCategories().then(setCats).catch(() => {});
-        fetchSiteContent().then(setSite).catch(() => {});
+        fetchSiteContent().then((d) => { setSite(d); setSiteOk(true); }).catch(() => setSiteOk(false));
     }, []);
 
     const saveSite = async (key, value) => {
@@ -72,6 +78,263 @@ export default function AdminPages() {
         await adminUpdateCategoryImage(id, image);
         setCats((cs) => cs.map((c) => (c.id === id ? { ...c, image } : c)));
         toast.success("Category image saved.");
+    };
+
+    // One editor per homepage section, keyed as in lib/sections.js. HomeSections
+    // shows each under its own row of the list.
+    const words = (key, label, multiline) => (
+        <TextSlotRow key={key} label={label} value={site[key]} defaultValue={CONTENT_DEFAULTS[key]} multiline={multiline} onSave={(v) => saveSite(key, v)} />
+    );
+    const note = (children) => <p className="text-sm text-[#4B5563]">{children}</p>;
+    const cardList = (kind, addLabel, help, fields, blank) => (
+        <MediaListEditor collectionKey={BUNDLE_KEYS[kind]} defaults={defaultsFor[kind](site)} addLabel={addLabel} help={help} fields={fields} blank={blank} />
+    );
+    const cardFields = [
+        { key: "title", label: "Title" },
+        { key: "tagline", label: "Tagline (small red label)" },
+        { key: "text", label: "Description", type: "textarea" },
+        { key: "icon", label: "Icon", type: "select", options: ICONS.map((v) => ({ value: v, label: v.replace(/2$/, "").replace(/([a-z])([A-Z])/g, "$1 $2") })) },
+    ];
+    const homeEditors = {
+        hero_carousel: (
+            <>
+                {/* Layout (Dec 2026): bento grid (all books at once) or the
+                    full-screen slider. Same highlights either way. */}
+                <label className="flex flex-wrap items-center gap-3 text-sm mb-3" data-testid="hero-layout">
+                    <span className="text-[#4B5563]">Hero layout</span>
+                    <select value={site.hero_layout === "fullscreen" ? "fullscreen" : "bento"} onChange={(e) => saveSite("hero_layout", e.target.value)}
+                        className="border border-[#E5E7EB] px-2 py-1.5 bg-white">
+                        <option value="bento">Bento grid — up to 4 highlights at once (recommended)</option>
+                        <option value="fullscreen">Full-screen slider — one highlight at a time</option>
+                    </select>
+                    <span className="text-[11px] text-[#6B7280]">The first highlight is the big card. The style settings below apply to the full-screen slider.</span>
+                </label>
+                <HeroStyleEditor value={site.hero_style} />
+                <MediaListEditor
+                    collectionKey="home_hero_slides"
+                    addLabel="Add highlight"
+                    max={6}
+                    help={
+                        "The full-screen highlights at the top of the homepage — they fill the first screen on every " +
+                        "phone, tablet and monitor. Type a HEADLINE and the words are shown as real text over your " +
+                        "background, so nothing is ever cut off (put *stars* around the word to light up). With no " +
+                        "headline, the image is treated as a finished banner and shown whole. Background: a wide photo, " +
+                        "at least 2400px across; pick the part that must always stay visible under “Keep in view”. " +
+                        "Rotates every 7 seconds; hidden or moved in “Section order & visibility”."
+                    }
+                    fields={[
+                        {
+                            key: "bg",
+                            label: "Background",
+                            type: "select",
+                            options: [
+                                { value: "photo", label: "My background image (below)" },
+                                { value: "cover", label: "Glow from the book cover (no photo needed)" },
+                            ],
+                        },
+                        { key: "image", label: "Background image (wide photo, 2400px+; or a finished banner if no headline)", type: "image" },
+                        { key: "image_mobile", label: "Phone banner / background (optional — shown on phones instead of the one above; 1080×1350, keep text away from the top and bottom)", type: "image" },
+                        {
+                            key: "focus",
+                            label: "Keep in view when cropped",
+                            type: "select",
+                            options: [
+                                { value: "50% 50%", label: "Centre" },
+                                { value: "50% 20%", label: "Top" },
+                                { value: "50% 80%", label: "Bottom" },
+                                { value: "25% 50%", label: "Left" },
+                                { value: "75% 50%", label: "Right" },
+                                { value: "25% 25%", label: "Top left" },
+                                { value: "75% 25%", label: "Top right" },
+                                { value: "25% 75%", label: "Bottom left" },
+                                { value: "75% 75%", label: "Bottom right" },
+                            ],
+                        },
+                        {
+                            key: "fit",
+                            label: "Finished banner (no headline) — how it fits",
+                            type: "select",
+                            options: [
+                                { value: "whole", label: "Show it whole (a blurred copy fills the edges)" },
+                                { value: "fill", label: "Fill the whole screen (edges trimmed — best with a 2400×1200 banner, text away from the edges)" },
+                            ],
+                        },
+                        { key: "eyebrow", label: "Label (e.g. New release, Event · 28 Nov 2026)" },
+                        { key: "title", label: "Headline — *stars* light up a word (e.g. Gendering Climate *Futures*)" },
+                        { key: "subtitle", label: "Subtitle (one or two sentences)", type: "textarea" },
+                        { key: "chips", label: "Info chips, separated by | (e.g. Puneet Bhasin | 2nd edition)" },
+                        { key: "cover3d", label: "3D book render (PNG — transparent or white background; white is removed automatically)", type: "image" },
+                        { key: "cover", label: "Flat book cover (optional — used for the glow background, and shown in 3D if there is no render)", type: "image" },
+                        { key: "cta_label", label: "Main button text (e.g. Order now)" },
+                        { key: "link", label: "Main button opens (e.g. /books/…, or a full https:// address)" },
+                        { key: "cta2_label", label: "Second button text (optional)" },
+                        { key: "cta2_link", label: "Second button opens (optional)" },
+                        {
+                            key: "accent",
+                            label: "Accent colour",
+                            type: "select",
+                            options: [
+                                { value: "#38bdf8", label: "Sky blue" },
+                                { value: "#F59E0B", label: "Amber" },
+                                { value: "#fb7185", label: "Rose" },
+                                { value: "#34d399", label: "Emerald" },
+                                { value: "#a78bfa", label: "Violet" },
+                                { value: "#22d3ee", label: "Cyan" },
+                            ],
+                        },
+                        { key: "event_date", label: "Event date & time for a countdown (optional, e.g. 2026-11-28 09:30)" },
+                        { key: "starts_at", label: "Show from (optional, YYYY-MM-DD)" },
+                        { key: "ends_at", label: "Show until (optional, YYYY-MM-DD — hides itself after)" },
+                        { key: "alt", label: "Alt text (finished banners only: what the banner says)" },
+                    ]}
+                />
+            </>
+        ),
+        main_hero: (
+            <div className="space-y-3">
+                <HeroHeight value={heroHeight(site)} onSave={(v) => saveSite("home_hero_height", String(v))} />
+                <div className="overline !text-[10px] pt-3">Words</div>
+                <TextSlotRow label="Overline (Est. 2017 · …)" value={site.home_hero_overline} defaultValue={CONTENT_DEFAULTS.home_hero_overline} onSave={(v) => saveSite("home_hero_overline", v)} />
+                <TextSlotRow label="Headline (wrap a word in *stars* for red; use line breaks)" value={site.home_hero_title} defaultValue={CONTENT_DEFAULTS.home_hero_title} onSave={(v) => saveSite("home_hero_title", v)} multiline />
+                <TextSlotRow label="Intro paragraph" value={site.home_hero_body} defaultValue={CONTENT_DEFAULTS.home_hero_body} onSave={(v) => saveSite("home_hero_body", v)} multiline />
+                <div className="overline !text-[10px] pt-3">Buttons — type - as the text to hide one</div>
+                {words("home_hero_cta1_label", "First button text")}
+                {words("home_hero_cta1_link", "First button opens (/books or https://…)")}
+                {words("home_hero_cta2_label", "Second button text")}
+                {words("home_hero_cta2_link", "Second button opens")}
+                <div className="overline !text-[10px] pt-3">Numbers under the buttons</div>
+                {cardList("stats", "Add a number", "Two to four read best.", [{ key: "value", label: "Number (e.g. 530+)" }, { key: "label", label: "Words after it (e.g. Titles in print)" }])}
+                <div className="overline !text-[10px] pt-3">Photo</div>
+                <SlotRow label="Hero image" value={site.home_hero} onSave={(v) => saveSite("home_hero", v)} />
+                <TextSlotRow label="Badge on the hero photo (top right) — type - to hide" value={site.home_hero_badge} defaultValue="Spring 2026 catalogue" onSave={(v) => saveSite("home_hero_badge", v)} />
+                <TextSlotRow label="Label above the quote — type - to hide" value={site.home_hero_quote_label} defaultValue="Featured Publication" onSave={(v) => saveSite("home_hero_quote_label", v)} />
+                <TextSlotRow label="Quote on the hero photo — type - to hide" value={site.home_hero_quote} defaultValue={'"A publisher\'s job is to ask the question the classroom has not yet thought of."'} onSave={(v) => saveSite("home_hero_quote", v)} multiline />
+                <TextSlotRow label="Torch button on the hero photo (links to the Bookstore)" value={site.home_hero_torch_cta} defaultValue="Find your next read" onSave={(v) => saveSite("home_hero_torch_cta", v)} />
+                <div className="overline !text-[10px] mt-4">Second message at the foot of the photo (computers) — shows only when the height above is 640 or more</div>
+                <TextSlotRow label="Bottom label" value={site.home_hero_bottom_label} defaultValue="New this season" onSave={(v) => saveSite("home_hero_bottom_label", v)} />
+                <TextSlotRow label="Bottom text" value={site.home_hero_bottom_text} defaultValue="Fresh titles in Law, Tax and English — straight from the press." onSave={(v) => saveSite("home_hero_bottom_text", v)} multiline />
+                <TextSlotRow label="Bottom button" value={site.home_hero_bottom_cta} defaultValue="See new releases" onSave={(v) => saveSite("home_hero_bottom_cta", v)} />
+                <TextSlotRow label="Bottom button link — a page on this site, e.g. /books?category=law" value={site.home_hero_bottom_link} defaultValue="/books?new_release=true" onSave={(v) => saveSite("home_hero_bottom_link", v)} />
+            </div>
+        ),
+        stores: (
+            <>
+                <div className="mt-6">
+                    <StoresEditor />
+                    <div className="mt-3 space-y-3">
+                        <TextSlotRow
+                            label="“Available on” strip heading"
+                            value={site.home_stores_title}
+                            defaultValue="Also available on"
+                            onSave={(v) => saveSite("home_stores_title", v)}
+                        />
+                        <TextSlotRow
+                            label="“Available on” line under the heading"
+                            value={site.home_stores_subtitle}
+                            defaultValue="Find Oakbridge titles on your favourite store"
+                            onSave={(v) => saveSite("home_stores_subtitle", v)}
+                        />
+                        <TextSlotRow
+                            label="Strip scroll speed — pixels per second (default 30; it only scrolls when the logos don't fit)"
+                            value={site.home_stores_speed}
+                            defaultValue="30"
+                            onSave={(v) => saveSite("home_stores_speed", v)}
+                        />
+                    </div>
+                </div>
+            </>
+        ),
+        asterisk: (
+            <div className="space-y-3">
+                {words("home_asterisk_overline", "Small line above the heading")}
+                {words("home_asterisk_title", "Heading")}
+                {words("home_asterisk_text", "Text", true)}
+                {note("The question buttons open the chat, so they stay as they are.")}
+            </div>
+        ),
+        workshop_ticket: (
+            <>
+                <WhatsNewEditor />
+                <TicketSettings site={site} saveSite={saveSite} />
+            </>
+        ),
+        businesses: (
+            <div className="space-y-3">
+                {words("home_biz_overline", "Small line above the heading")}
+                {words("home_biz_title", "Heading", true)}
+                {cardList("biz", "Add a card", "Three or four cards fill a row on a computer.", [...cardFields,
+                    { key: "link", label: "Card opens (/books or https://…)", link: true },
+                    { key: "cta", label: "Button text" },
+                    { key: "coming_soon", label: "“Coming soon” label", type: "select", options: [{ value: "", label: "No" }, { value: "yes", label: "Yes" }] },
+                ], { icon: "BookOpen" })}
+            </div>
+        ),
+        gifting_banner: note(<>The banner&apos;s picture, link and position are edited in <Link to="/admin/hampers" className="underline text-[#002B5C]">Hampers</Link>. When its position is “Very top”, moving it here has no effect.</>),
+        imprints: (
+            <div className="space-y-3">
+                {words("home_imprints_overline", "Small line above the heading")}
+                {words("home_imprints_title", "Heading", true)}
+                {cardList("imprints", "Add a tile", "Five tiles fill a row on a computer. “Explore” is left out on tiles that open the whole shop (/books).", [
+                    { key: "title", label: "Name" },
+                    { key: "link", label: "Tile opens (e.g. /books?category=academic)", link: true },
+                    { key: "image", label: "Picture (portrait)", type: "image" },
+                ])}
+            </div>
+        ),
+        hot_off_press: (
+            <div className="space-y-3">
+                {words("home_hot_overline", "Small line above the heading")}
+                {words("home_hot_title", "Heading", true)}
+                {note("The books are the ones marked as new releases in Books.")}
+            </div>
+        ),
+        solutions: (
+            <div className="space-y-3">
+                {words("home_solutions_overline", "Small line above the heading")}
+                {words("home_solutions_title", "Heading", true)}
+                {words("home_solutions_body", "Introduction", true)}
+                {cardList("solutions", "Add a card", undefined, cardFields, { icon: "Briefcase" })}
+            </div>
+        ),
+        reading_lists: (
+            <div className="space-y-3">
+                {words("home_rlists_overline", "Small line above the heading")}
+                {words("home_rlists_title", "Heading")}
+                {note(<>The lists themselves are edited in <Link to="/admin/pages/reading-lists" className="underline text-[#002B5C]">Reading lists</Link>.</>)}
+            </div>
+        ),
+        bestsellers: (
+            <div className="space-y-3">
+                {words("home_bestsellers_overline", "Small line above the heading")}
+                {words("home_bestsellers_title", "Heading", true)}
+                {note(<>The books, their order and the scroll speed are chosen in <Link to="/admin/page-bookstore" className="underline text-[#002B5C]">Bookstore page</Link>.</>)}
+            </div>
+        ),
+        reader_feedback: (
+            <div className="space-y-3">
+                {words("home_reader_feedback_overline", "Small line above the heading")}
+                {words("home_reader_feedback_title", "Heading")}
+                {note("Shows customer feedback of 4 or 5 stars that your team approved. Without any, the section stays away.")}
+            </div>
+        ),
+        testimonials: (
+            <div className="space-y-3">
+                {words("home_testimonials_overline", "Small line above the heading")}
+                {words("home_testimonials_title", "Heading", true)}
+                <MediaListEditor collectionKey="home_testimonials" addLabel="Add a testimonial" fields={[
+                    { key: "quote", label: "Quote", type: "textarea" },
+                    { key: "name", label: "Name" },
+                    { key: "role", label: "Role / organisation" },
+                ]} />
+            </div>
+        ),
+        manifesto: (
+            <div className="space-y-3">
+                {words("home_manifesto_overline", "Small line above the quote")}
+                {words("home_manifesto_text", "Quote (*word* = amber)", true)}
+                {words("home_manifesto_by", "Line under the quote")}
+            </div>
+        ),
     };
 
     return (
@@ -110,8 +373,6 @@ export default function AdminPages() {
                 </p>
 
                 <PageGroup title="Homepage" path="/">
-                    {/* What's new (Dec 2026, backend/whats_new.py) — above the hero, so first here too. */}
-                    <WhatsNewEditor />
                     {/* Promotional overlay — first, because it is the first
                         thing a visitor sees when it is switched on. */}
                     <div className="border border-[#E5E7EB] bg-[#F5F7FA] p-4 mb-6">
@@ -184,230 +445,9 @@ export default function AdminPages() {
                             silenced by the last.
                         </p>
                     </div>
-
-                    <div className="overline !text-[10px] mt-6 mb-2">Hero banners</div>
-                    {/* Layout (Dec 2026): bento grid (all books at once) or the
-                        full-screen slider. Same highlights either way. */}
-                    <label className="flex flex-wrap items-center gap-3 text-sm mb-3" data-testid="hero-layout">
-                        <span className="text-[#4B5563]">Hero layout</span>
-                        <select value={site.hero_layout === "fullscreen" ? "fullscreen" : "bento"} onChange={(e) => saveSite("hero_layout", e.target.value)}
-                            className="border border-[#E5E7EB] px-2 py-1.5 bg-white">
-                            <option value="bento">Bento grid — up to 4 highlights at once (recommended)</option>
-                            <option value="fullscreen">Full-screen slider — one highlight at a time</option>
-                        </select>
-                        <span className="text-[11px] text-[#6B7280]">The first highlight is the big card. The style settings below apply to the full-screen slider.</span>
-                    </label>
-                    <HeroStyleEditor value={site.hero_style} />
-                    <MediaListEditor
-                        collectionKey="home_hero_slides"
-                        addLabel="Add highlight"
-                        max={6}
-                        help={
-                            "The full-screen highlights at the top of the homepage — they fill the first screen on every " +
-                            "phone, tablet and monitor. Type a HEADLINE and the words are shown as real text over your " +
-                            "background, so nothing is ever cut off (put *stars* around the word to light up). With no " +
-                            "headline, the image is treated as a finished banner and shown whole. Background: a wide photo, " +
-                            "at least 2400px across; pick the part that must always stay visible under “Keep in view”. " +
-                            "Rotates every 7 seconds; hidden or moved in “Section order & visibility”."
-                        }
-                        fields={[
-                            {
-                                key: "bg",
-                                label: "Background",
-                                type: "select",
-                                options: [
-                                    { value: "photo", label: "My background image (below)" },
-                                    { value: "cover", label: "Glow from the book cover (no photo needed)" },
-                                ],
-                            },
-                            { key: "image", label: "Background image (wide photo, 2400px+; or a finished banner if no headline)", type: "image" },
-                            { key: "image_mobile", label: "Phone banner / background (optional — shown on phones instead of the one above; 1080×1350, keep text away from the top and bottom)", type: "image" },
-                            {
-                                key: "focus",
-                                label: "Keep in view when cropped",
-                                type: "select",
-                                options: [
-                                    { value: "50% 50%", label: "Centre" },
-                                    { value: "50% 20%", label: "Top" },
-                                    { value: "50% 80%", label: "Bottom" },
-                                    { value: "25% 50%", label: "Left" },
-                                    { value: "75% 50%", label: "Right" },
-                                    { value: "25% 25%", label: "Top left" },
-                                    { value: "75% 25%", label: "Top right" },
-                                    { value: "25% 75%", label: "Bottom left" },
-                                    { value: "75% 75%", label: "Bottom right" },
-                                ],
-                            },
-                            {
-                                key: "fit",
-                                label: "Finished banner (no headline) — how it fits",
-                                type: "select",
-                                options: [
-                                    { value: "whole", label: "Show it whole (a blurred copy fills the edges)" },
-                                    { value: "fill", label: "Fill the whole screen (edges trimmed — best with a 2400×1200 banner, text away from the edges)" },
-                                ],
-                            },
-                            { key: "eyebrow", label: "Label (e.g. New release, Event · 28 Nov 2026)" },
-                            { key: "title", label: "Headline — *stars* light up a word (e.g. Gendering Climate *Futures*)" },
-                            { key: "subtitle", label: "Subtitle (one or two sentences)", type: "textarea" },
-                            { key: "chips", label: "Info chips, separated by | (e.g. Puneet Bhasin | 2nd edition)" },
-                            { key: "cover3d", label: "3D book render (PNG — transparent or white background; white is removed automatically)", type: "image" },
-                            { key: "cover", label: "Flat book cover (optional — used for the glow background, and shown in 3D if there is no render)", type: "image" },
-                            { key: "cta_label", label: "Main button text (e.g. Order now)" },
-                            { key: "link", label: "Main button opens (e.g. /books/…, or a full https:// address)" },
-                            { key: "cta2_label", label: "Second button text (optional)" },
-                            { key: "cta2_link", label: "Second button opens (optional)" },
-                            {
-                                key: "accent",
-                                label: "Accent colour",
-                                type: "select",
-                                options: [
-                                    { value: "#38bdf8", label: "Sky blue" },
-                                    { value: "#F59E0B", label: "Amber" },
-                                    { value: "#fb7185", label: "Rose" },
-                                    { value: "#34d399", label: "Emerald" },
-                                    { value: "#a78bfa", label: "Violet" },
-                                    { value: "#22d3ee", label: "Cyan" },
-                                ],
-                            },
-                            { key: "event_date", label: "Event date & time for a countdown (optional, e.g. 2026-11-28 09:30)" },
-                            { key: "starts_at", label: "Show from (optional, YYYY-MM-DD)" },
-                            { key: "ends_at", label: "Show until (optional, YYYY-MM-DD — hides itself after)" },
-                            { key: "alt", label: "Alt text (finished banners only: what the banner says)" },
-                        ]}
-                    />
-
-                    <div className="mt-6">
-                        <StoresEditor />
-                        <div className="mt-3 space-y-3">
-                            <TextSlotRow
-                                label="“Available on” strip heading"
-                                value={site.home_stores_title}
-                                defaultValue="Also available on"
-                                onSave={(v) => saveSite("home_stores_title", v)}
-                            />
-                            <TextSlotRow
-                                label="“Available on” line under the heading"
-                                value={site.home_stores_subtitle}
-                                defaultValue="Find Oakbridge titles on your favourite store"
-                                onSave={(v) => saveSite("home_stores_subtitle", v)}
-                            />
-                            <TextSlotRow
-                                label="Strip scroll speed — pixels per second (default 30; it only scrolls when the logos don't fit)"
-                                value={site.home_stores_speed}
-                                defaultValue="30"
-                                onSave={(v) => saveSite("home_stores_speed", v)}
-                            />
-                        </div>
-                    </div>
-
-                    <div className="overline !text-[10px] mt-6 mb-2">Main hero</div>
-                    <SlotRow label="Hero image" value={site.home_hero} onSave={(v) => saveSite("home_hero", v)} />
-                    <div className="mt-3">
-                        <div className="space-y-3">
-                            <TextSlotRow label="Badge on the hero photo (top right) — type - to hide" value={site.home_hero_badge} defaultValue="Spring 2026 catalogue" onSave={(v) => saveSite("home_hero_badge", v)} />
-                            <TextSlotRow label="Label above the quote — type - to hide" value={site.home_hero_quote_label} defaultValue="Featured Publication" onSave={(v) => saveSite("home_hero_quote_label", v)} />
-                            <TextSlotRow label="Quote on the hero photo — type - to hide" value={site.home_hero_quote} defaultValue={'"A publisher\'s job is to ask the question the classroom has not yet thought of."'} onSave={(v) => saveSite("home_hero_quote", v)} multiline />
-                            <TextSlotRow label="Torch button on the hero photo (links to the Bookstore)" value={site.home_hero_torch_cta} defaultValue="Find your next read" onSave={(v) => saveSite("home_hero_torch_cta", v)} />
-                            <div className="overline !text-[10px] mt-4">Bottom of the hero photo (desktop) — type - to hide a line</div>
-                            <TextSlotRow label="Bottom label" value={site.home_hero_bottom_label} defaultValue="New this season" onSave={(v) => saveSite("home_hero_bottom_label", v)} />
-                            <TextSlotRow label="Bottom text" value={site.home_hero_bottom_text} defaultValue="Fresh titles in Law, Tax and English — straight from the press." onSave={(v) => saveSite("home_hero_bottom_text", v)} multiline />
-                            <TextSlotRow label="Bottom button" value={site.home_hero_bottom_cta} defaultValue="See new releases" onSave={(v) => saveSite("home_hero_bottom_cta", v)} />
-                            <TextSlotRow label="Bottom button link — a page on this site, e.g. /books?category=law" value={site.home_hero_bottom_link} defaultValue="/books?new_release=true" onSave={(v) => saveSite("home_hero_bottom_link", v)} />
-                        </div>
-                    </div>
-                    <div className="overline !text-[10px] mt-6 mb-2">Hero text</div>
-                    <div className="space-y-3">
-                        <TextSlotRow label="Overline (Est. 2017 · …)" value={site.home_hero_overline} defaultValue={CONTENT_DEFAULTS.home_hero_overline} onSave={(v) => saveSite("home_hero_overline", v)} />
-                        <TextSlotRow label="Headline (wrap a word in *stars* for red; use line breaks)" value={site.home_hero_title} defaultValue={CONTENT_DEFAULTS.home_hero_title} onSave={(v) => saveSite("home_hero_title", v)} multiline />
-                        <TextSlotRow label="Intro paragraph" value={site.home_hero_body} defaultValue={CONTENT_DEFAULTS.home_hero_body} onSave={(v) => saveSite("home_hero_body", v)} multiline />
-                    </div>
-                    <div className="overline !text-[10px] mt-6 mb-2">Section headings (tip: *word* = red accent)</div>
-                    <div className="space-y-3">
-                        <TextSlotRow label="Our Businesses — overline" value={site.home_biz_overline} defaultValue={CONTENT_DEFAULTS.home_biz_overline} onSave={(v) => saveSite("home_biz_overline", v)} />
-                        <TextSlotRow label="Our Businesses — heading" value={site.home_biz_title} defaultValue={CONTENT_DEFAULTS.home_biz_title} onSave={(v) => saveSite("home_biz_title", v)} multiline />
-                        <TextSlotRow label="Imprints — overline" value={site.home_imprints_overline} defaultValue={CONTENT_DEFAULTS.home_imprints_overline} onSave={(v) => saveSite("home_imprints_overline", v)} />
-                        <TextSlotRow label="Imprints — heading" value={site.home_imprints_title} defaultValue={CONTENT_DEFAULTS.home_imprints_title} onSave={(v) => saveSite("home_imprints_title", v)} multiline />
-                        <TextSlotRow label="Hot Off the Press — overline" value={site.home_hot_overline} defaultValue={CONTENT_DEFAULTS.home_hot_overline} onSave={(v) => saveSite("home_hot_overline", v)} />
-                        <TextSlotRow label="Hot Off the Press — heading" value={site.home_hot_title} defaultValue={CONTENT_DEFAULTS.home_hot_title} onSave={(v) => saveSite("home_hot_title", v)} multiline />
-                        <TextSlotRow label="Solutions — overline" value={site.home_solutions_overline} defaultValue={CONTENT_DEFAULTS.home_solutions_overline} onSave={(v) => saveSite("home_solutions_overline", v)} />
-                        <TextSlotRow label="Solutions — heading" value={site.home_solutions_title} defaultValue={CONTENT_DEFAULTS.home_solutions_title} onSave={(v) => saveSite("home_solutions_title", v)} multiline />
-                        <TextSlotRow label="Solutions — intro paragraph" value={site.home_solutions_body} defaultValue={CONTENT_DEFAULTS.home_solutions_body} onSave={(v) => saveSite("home_solutions_body", v)} multiline />
-                        <TextSlotRow label="Bestsellers — overline" value={site.home_bestsellers_overline} defaultValue={CONTENT_DEFAULTS.home_bestsellers_overline} onSave={(v) => saveSite("home_bestsellers_overline", v)} />
-                        <TextSlotRow label="Bestsellers — heading" value={site.home_bestsellers_title} defaultValue={CONTENT_DEFAULTS.home_bestsellers_title} onSave={(v) => saveSite("home_bestsellers_title", v)} multiline />
-                        <TextSlotRow label="Testimonials — overline" value={site.home_testimonials_overline} defaultValue={CONTENT_DEFAULTS.home_testimonials_overline} onSave={(v) => saveSite("home_testimonials_overline", v)} />
-                        <TextSlotRow label="Testimonials — heading" value={site.home_testimonials_title} defaultValue={CONTENT_DEFAULTS.home_testimonials_title} onSave={(v) => saveSite("home_testimonials_title", v)} multiline />
-                    </div>
-                    <div className="overline !text-[10px] mt-6 mb-2">Hero stats (three)</div>
-                    <div className="space-y-3">
-                        <TextSlotRow label="Stat 1 — value (e.g. 230+)" value={site.home_stat1_value} defaultValue={CONTENT_DEFAULTS.home_stat1_value} onSave={(v) => saveSite("home_stat1_value", v)} />
-                        <TextSlotRow label="Stat 1 — label" value={site.home_stat1_label} defaultValue={CONTENT_DEFAULTS.home_stat1_label} onSave={(v) => saveSite("home_stat1_label", v)} />
-                        <TextSlotRow label="Stat 2 — value (e.g. 320K)" value={site.home_stat2_value} defaultValue={CONTENT_DEFAULTS.home_stat2_value} onSave={(v) => saveSite("home_stat2_value", v)} />
-                        <TextSlotRow label="Stat 2 — label" value={site.home_stat2_label} defaultValue={CONTENT_DEFAULTS.home_stat2_label} onSave={(v) => saveSite("home_stat2_label", v)} />
-                        <TextSlotRow label="Stat 3 — value (e.g. Global)" value={site.home_stat3_value} defaultValue={CONTENT_DEFAULTS.home_stat3_value} onSave={(v) => saveSite("home_stat3_value", v)} />
-                        <TextSlotRow label="Stat 3 — label" value={site.home_stat3_label} defaultValue={CONTENT_DEFAULTS.home_stat3_label} onSave={(v) => saveSite("home_stat3_label", v)} />
-                    </div>
-                    <div className="overline !text-[10px] mt-6 mb-2">Our Businesses cards (Publishing / Events / Digital Solutions / Training)</div>
-                    <div className="space-y-6">
-                        {[
-                            { n: 1, label: "Publishing" },
-                            { n: 2, label: "Events" },
-                            { n: 3, label: "Digital Solutions" },
-                            { n: 4, label: "Training & Certification" },
-                        ].map((c) => (
-                            <div key={c.n} className="space-y-3 border-b border-[#E5E7EB] pb-5 last:border-0">
-                                <div className="overline !text-[10px] !text-[#002B5C]">Card {c.n} — {c.label}</div>
-                                <TextSlotRow label="Tagline (small red label)" value={site[`home_biz${c.n}_tagline`]} onSave={(v) => saveSite(`home_biz${c.n}_tagline`, v)} />
-                                <TextSlotRow label="Title" value={site[`home_biz${c.n}_title`]} onSave={(v) => saveSite(`home_biz${c.n}_title`, v)} />
-                                <TextSlotRow label="Description" value={site[`home_biz${c.n}_lede`]} onSave={(v) => saveSite(`home_biz${c.n}_lede`, v)} multiline />
-                                <TextSlotRow label="Button label" value={site[`home_biz${c.n}_cta`]} onSave={(v) => saveSite(`home_biz${c.n}_cta`, v)} />
-                            </div>
-                        ))}
-                    </div>
-                    <div className="overline !text-[10px] mt-6 mb-2">Solutions cards (For Firms / Institutions / Professionals / Educators)</div>
-                    <div className="space-y-6">
-                        {[
-                            { n: 1, label: "For Firms" },
-                            { n: 2, label: "For Institutions" },
-                            { n: 3, label: "For Professionals" },
-                            { n: 4, label: "For Educators" },
-                        ].map((c) => (
-                            <div key={c.n} className="space-y-3 border-b border-[#E5E7EB] pb-5 last:border-0">
-                                <div className="overline !text-[10px] !text-[#002B5C]">Card {c.n} — {c.label}</div>
-                                <TextSlotRow label="Tagline (small red label)" value={site[`home_sol${c.n}_tagline`]} onSave={(v) => saveSite(`home_sol${c.n}_tagline`, v)} />
-                                <TextSlotRow label="Title" value={site[`home_sol${c.n}_title`]} onSave={(v) => saveSite(`home_sol${c.n}_title`, v)} />
-                                <TextSlotRow label="Description" value={site[`home_sol${c.n}_text`]} onSave={(v) => saveSite(`home_sol${c.n}_text`, v)} multiline />
-                            </div>
-                        ))}
-                    </div>
-                    <div className="overline !text-[10px] mt-6 mb-2">Five Imprint tiles — name, image &amp; link</div>
-                    <div className="space-y-6">
-                        {[
-                            { key: "academic", label: "Academic", imgSlot: "home_imprint_academic_img" },
-                            { key: "professional", label: "Professional", imgSlot: "home_imprint_professional_img" },
-                            { key: "bgr", label: "Business & General", imgSlot: "home_imprint_bgr_img" },
-                            { key: "coffee_table", label: "Coffee Table Books", imgSlot: "home_imprint_coffee_table" },
-                            { key: "curated", label: "Bespoke and Curated Works", imgSlot: "home_imprint_curated" },
-                        ].map((t, i) => (
-                            <div key={t.key} className="space-y-3 border-b border-[#E5E7EB] pb-5 last:border-0">
-                                <div className="overline !text-[10px] !text-[#002B5C]">Tile {i + 1} — {t.label}</div>
-                                <TextSlotRow label="Name" value={site[`home_imprint_${t.key}_name`]} onSave={(v) => saveSite(`home_imprint_${t.key}_name`, v)} />
-                                <TextSlotRow label="Link (e.g. /books?category=academic)" value={site[`home_imprint_${t.key}_link`]} onSave={(v) => saveSite(`home_imprint_${t.key}_link`, v)} />
-                                <SlotRow label="Tile image" value={site[t.imgSlot]} onSave={(v) => saveSite(t.imgSlot, v)} />
-                            </div>
-                        ))}
-                    </div>
-                    <div className="overline !text-[10px] mb-2 mt-8 pt-8 border-t border-[#E5E7EB]">Testimonials (add / edit / reorder)</div>
-                    <ListEditor
-                        collectionKey="home_testimonials"
-                        defaults={HOME_TESTIMONIALS_DEFAULT}
-                        fields={[
-                            { key: "quote", label: "Quote", type: "textarea" },
-                            { key: "name", label: "Name" },
-                            { key: "role", label: "Role / organisation" },
-                        ]}
-                        blank={{ quote: "", name: "", role: "" }}
-                    />
+                    {siteOk === null && <p className="text-sm text-[#4B5563] mt-6">Loading…</p>}
+                    {siteOk === false && <p className="text-sm text-[#CC0033] mt-6">Could not load the homepage texts. Reload the page to try again.</p>}
+                    {siteOk && <HomeSections site={site} editors={homeEditors} />}
                 </PageGroup>
 
                 <PageGroup title="Bookstore — Product Listing (PLP)" path="/books">
@@ -711,20 +751,40 @@ export default function AdminPages() {
     );
 }
 
+/** Height of the homepage's main hero on computers. Saves on release, not on every step. */
+function HeroHeight({ value, onSave }) {
+    const [v, setV] = useState(value);
+    useEffect(() => setV(value), [value]);
+    const done = () => { if (v !== value) Promise.resolve(onSave(v)).catch(() => { setV(value); toast.error("Could not save."); }); };
+    return (
+        <div className="border border-[#E5E7EB] bg-white p-3">
+            <label className="flex flex-wrap items-center gap-3 text-sm text-[#002B5C]">
+                Height on computers
+                <input type="range" min={HERO_MIN} max={HERO_MAX} step={20} value={v} onChange={(e) => setV(Number(e.target.value))} onPointerUp={done} onKeyUp={done} onBlur={done}
+                    className="flex-1 min-w-[180px] accent-[#002B5C]" data-testid="home-hero-height" />
+                <span className="tabular-nums w-16 text-right">{v} px</span>
+            </label>
+            <p className="text-xs text-[#4B5563] mt-1">{HERO_DEFAULT} is the usual height. Lower leaves room for the next section; longer words can still make it taller. Phones are not affected.</p>
+        </div>
+    );
+}
+
 function SectionVisibility() {
     const [pages, setPages] = useState(null);
+    const [failed, setFailed] = useState(false);   // never an editable guess: saving it would switch sections back on
     const [saving, setSaving] = useState(false);
     const drag = useRef(null); // { p: pageIndex, i: rowIndex }
 
     useEffect(() => {
         Promise.all([
-            fetchSettings().catch(() => ({})),
+            freshSettings(),
             fetchCollection("events_flagship").catch(() => ({ items: [] })),
         ]).then(([s, fc]) => {
             const flag = fc && fc.items && fc.items.length ? fc.items : DEFAULT_FLAGSHIP;
             const flagKeys = flag.map((ev) => `flagship:${ev.id}`);
             const hidden = new Set(Array.isArray(s.hidden_sections) ? s.hidden_sections : []);
-            const built = SECTION_REGISTRY.map((g) => {
+            // The homepage has its own list (HomeSections), with sections this panel doesn't know.
+            const built = SECTION_REGISTRY.filter((g) => g.slug !== "home").map((g) => {
                 const rows = [];
                 g.items.forEach((it) => {
                     if (it.key === "events.flagship") {
@@ -747,15 +807,16 @@ function SectionVisibility() {
                  * every row's position, the first Save after a release silently
                  * dragged the new section to the bottom of the page.
                  */
-                // Same anchors as the homepage, so the panel shows what the site shows.
-                const resolved = resolveSectionOrder(rows.map((r) => r.bare), savedRaw, flagKeys, g.slug === "home" ? HOME_ANCHORS : g.slug === "events" ? EVENTS_ANCHORS : {});
+                // Same anchors as the page, so the panel shows what the site shows.
+                const resolved = resolveSectionOrder(rows.map((r) => r.bare), savedRaw, flagKeys, g.slug === "events" ? EVENTS_ANCHORS : {});
                 rows.sort((a, b) => resolved.indexOf(a.bare) - resolved.indexOf(b.bare));
                 return { slug: g.slug, label: g.page, rows: rows.map((r) => ({ ...r, hidden: hidden.has(r.key) })) };
             });
             setPages(built);
-        });
+        }).catch(() => setFailed(true));
     }, []);
 
+    if (failed) return <p className="text-sm text-[#CC0033]">Could not load the section settings. Reload the page to try again.</p>;
     if (!pages) return <div className="font-mono text-xs text-[#4B5563]">Loading…</div>;
 
     const toggle = (p, i) =>
@@ -777,7 +838,10 @@ function SectionVisibility() {
     const save = async () => {
         setSaving(true);
         try {
-            const hidden = [];
+            // This setting is shared with the homepage's list: keep every key this panel doesn't show.
+            const mine = new Set(pages.flatMap((pg) => pg.rows.map((r) => r.key)));
+            const now = (await freshSettings()).hidden_sections;
+            const hidden = (Array.isArray(now) ? now : []).filter((k) => !mine.has(k));
             pages.forEach((pg) => pg.rows.forEach((r) => { if (r.hidden) hidden.push(r.key); }));
             await adminSetSetting("hidden_sections", hidden);
             for (const pg of pages) {
@@ -801,7 +865,7 @@ function SectionVisibility() {
             </div>
             <p className="text-[11px] text-[#4B5563] mt-1">
                 Drag the handle to reorder sections — the order shows on the live page. Click the eye to hide a
-                section without deleting it. Then Save.
+                section without deleting it. Then Save. The homepage has its own list, just below.
             </p>
             <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6">
                 {pages.map((pg, p) => (
@@ -900,14 +964,6 @@ const DS_STATS_DEFAULT = [
     { value: "200+", label: "Titles indexed" },
     { value: "Q3", label: "Beta launch target" },
     { value: "Q4", label: "General availability" },
-];
-
-const HOME_TESTIMONIALS_DEFAULT = [
-    { quote: "Oakbridge's commentaries are now the first reference on our shelves.", name: "Placeholder Name", role: "Designation, Organisation" },
-    { quote: "Rigorous, current and genuinely practitioner-first — a rare combination in Indian legal publishing.", name: "Placeholder Name", role: "Designation, Organisation" },
-    { quote: "Our faculty adopted three Oakbridge titles this year, and the students noticed the difference at once.", name: "Placeholder Name", role: "Designation, Organisation" },
-    { quote: "The editorial quality stands with the best international houses, and the pricing makes it reachable.", name: "Placeholder Name", role: "Designation, Organisation" },
-    { quote: "Clear, authoritative and beautifully produced — exactly what the profession needed.", name: "Placeholder Name", role: "Designation, Organisation" },
 ];
 
 const ABOUT_TEAM_DEFAULT = [

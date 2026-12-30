@@ -513,6 +513,17 @@ export const fetchCollection = (key) => api.get(`/collections/${key}`).then((r) 
 // loading) as `d`.
 export const resolveCollection = (d, defaults = []) =>
     d && d.configured ? (Array.isArray(d.items) ? d.items : []) : (d && Array.isArray(d.items) && d.items.length ? d.items : defaults);
+/*
+ * For Admin screens that read, change and write back. The public copies may be a
+ * minute old in the browser (Cache-Control), so saving on top of one would undo
+ * whatever was saved in that minute. A fresh address is never answered from there.
+ */
+const fresh = (path) => api.get(path, { params: { fresh: Date.now() } }).then((r) => r.data);
+export const freshCollection = (key) => fresh(`/collections/${key}`);
+export const freshSettings = () => fresh("/settings");
+// Page content deleted in the last 30 days (backend/content_trash.py).
+export const adminDeletedContent = (prefix) => api.get("/admin/collections/deleted", { params: { prefix } }).then((r) => r.data);
+export const adminRestoreContent = (id) => api.post(`/admin/collections/deleted/${id}/restore`).then((r) => r.data);
 export const adminSaveCollection = (key, items) =>
     api.put(`/admin/collections/${key}`, { items }).then((r) => r.data);
 /** Per-book store links (Amazon/Flipkart/Kindle…) from a CSV/XLSX: an ISBN

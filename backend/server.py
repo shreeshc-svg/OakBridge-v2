@@ -2243,6 +2243,8 @@ from assistant_campaign import router as assistant_campaign_router  # noqa: E402
 app.include_router(assistant_campaign_router)
 from system_health import router as system_health_router  # noqa: E402  (Admin → System health — super admins, read-only)
 app.include_router(system_health_router)
+from content_trash import router as content_trash_router  # noqa: E402  (page content deleted in Admin, restorable for 30 days)
+app.include_router(content_trash_router)
 from log_cleanup import router as log_cleanup_router  # noqa: E402  (System health → old technical logs)
 app.include_router(log_cleanup_router)
 from reports import router as reports_router  # noqa: E402  (Admin → Reports — super admins; daily sales + monthly reports)

@@ -3106,6 +3106,20 @@ class CollectionSet(BaseModel):
     items: List[dict]
 
 
+# The homepage's five lists in one request (frontend lib/homeCards.js BUNDLE_KEYS):
+# five more calls on the busiest page of the site would have been a poor trade.
+HOME_BUNDLE = {"stats": "home_stats", "biz": "home_biz_cards", "solutions": "home_solution_cards", "imprints": "home_imprint_tiles",
+               "sections": "home_custom_sections"}
+
+
+@public_router.get("/collections/home-bundle")
+async def get_home_bundle():
+    """null = never saved: the page then shows its defaults. [] = cleared on purpose."""
+    docs = await db.content_collections.find({"key": {"$in": list(HOME_BUNDLE.values())}}, {"_id": 0}).to_list(20)
+    saved = {d["key"]: d["items"] for d in docs if isinstance(d.get("items"), list)}
+    return {"key": "home-bundle", "bundle": {k: saved.get(v) for k, v in HOME_BUNDLE.items()}}
+
+
 @public_router.get("/collections/{key}")
 async def get_collection(key: str):
     # "configured" = an admin has saved this collection at least once (even to an
@@ -3118,7 +3132,10 @@ async def get_collection(key: str):
 
 
 @admin_router.put("/collections/{key}")
-async def set_collection(key: str, payload: CollectionSet):
+async def set_collection(key: str, payload: CollectionSet, user: dict = Depends(require_admin)):
+    import content_trash   # what this save removes can be brought back for 30 days
+    old = await db.content_collections.find_one({"key": key}, {"_id": 0, "items": 1}) or {}
+    await content_trash.remember(key, old.get("items") or [], payload.items, user.get("email", ""))
     await db.content_collections.update_one(
         {"key": key}, {"$set": {"key": key, "items": payload.items}}, upsert=True
     )

@@ -32,12 +32,12 @@ const code = (p) =>
 console.log("-- homepage section --");
 const allKeys = JSON.stringify(SECTION_REGISTRY);
 check(allKeys.includes('"home.stores"'), "registered as a homepage section (orderable + hideable)");
-check(HOME_DEFAULT_ORDER.indexOf("stores") === HOME_DEFAULT_ORDER.indexOf("hero_carousel") + 1, "defaults to right under the hero");
+check(HOME_DEFAULT_ORDER.indexOf("stores") === HOME_DEFAULT_ORDER.indexOf("main_hero") + 1, "defaults to right under the hero");
 // A site whose order was saved before the strip existed: it must land under
 // the hero, not at the bottom of the page.
 const saved = HOME_DEFAULT_ORDER.filter((k) => k !== "stores");
 const resolved = resolveSectionOrder(HOME_DEFAULT_ORDER, saved);
-check(resolved.indexOf("stores") === resolved.indexOf("hero_carousel") + 1, "existing saved order -> inserted under the hero");
+check(resolved.indexOf("stores") === resolved.indexOf("main_hero") + 1, "existing saved order -> inserted under the hero");
 
 console.log("-- storefront --");
 const strip = code("components/StoreStrip.jsx");
