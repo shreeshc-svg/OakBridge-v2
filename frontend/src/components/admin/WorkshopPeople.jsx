@@ -116,6 +116,7 @@ export function SpeakersTab({ wid, onSaved }) {
     return (
         <div data-testid="ws-speakers">
             <p className="text-sm text-[#4B5563] mb-4 max-w-3xl">Add speakers as soon as you invite them. Customers see only the <b>confirmed</b> ones: on the Academy page, the registration page and in Asterisk&apos;s answers. {rows.length > 0 && <b className="text-[#002B5C]">{confirmed} of {rows.length} confirmed.</b>}</p>
+            <SpeakersHead key={JSON.stringify(ws.speakers_head || null)} ws={ws} save={save} busy={busy} />
             <div className="flex flex-wrap gap-2 mb-4">
                 <div className="relative"><Search className="w-4 h-4 absolute left-2.5 top-2.5 text-[#9CA3AF]" aria-hidden="true" /><input className={`${IN} !pl-8 w-[240px]`} placeholder="Search name, title, topic" aria-label="Search speakers" value={q} onChange={(e) => setQ(e.target.value)} /></div>
                 <select className={`${IN} !w-auto`} aria-label="Status" value={show} onChange={(e) => setShow(e.target.value)}><option value="all">All</option><option value="confirmed">Confirmed</option><option value="tentative">Not confirmed</option></select>
@@ -182,6 +183,25 @@ export function SpeakersTab({ wid, onSaved }) {
 const NEW_SESSION = { start: "", end: "", time: "", title: "", text: "", speaker_id: "", speaker: "" };
 const clock = (hm) => { const [h, m] = hm.split(":"); return `${h % 12 || 12}:${m} ${h < 12 ? "AM" : "PM"}`; };
 const when = (r) => (r.start ? `${clock(r.start)}${r.end ? ` – ${clock(r.end)}` : ""}` : r.time || "");
+
+/* The two lines above the speaker cards on the Academy page. */
+const HEAD = { title: "Your speakers", text: "Learn from people who work with the DPDP Act" };   // workshops_core.DEFAULT_WORKSHOP
+function SpeakersHead({ ws, save, busy }) {
+    const was = ws.speakers_head || HEAD;
+    const [f, setF] = useState({ title: was.title || "", text: was.text || "" });
+    const dirty = f.title.trim() !== (was.title || "") || f.text.trim() !== (was.text || "");
+    return (
+        <div className="border border-[#E5E7EB] bg-white p-4 mb-4" data-testid="ws-speakers-head">
+            <b className="text-[#002B5C]">Heading above the speakers</b>
+            <div className="grid md:grid-cols-[1fr_1.6fr_auto] gap-3 mt-2 items-end">
+                <label className="block text-xs text-[#4B5563]">Heading<input className={`${IN} mt-1`} maxLength={80} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} data-testid="ws-speakers-title" /></label>
+                <label className="block text-xs text-[#4B5563]">Line below it<input className={`${IN} mt-1`} maxLength={160} value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} data-testid="ws-speakers-text" /></label>
+                <button type="button" className={BTN_P} disabled={busy || !dirty} onClick={() => save({ speakers_head: { title: f.title.trim(), text: f.text.trim() } }, ws.published ? "Saved. It's on the Academy page now." : "Saved.")} data-testid="ws-speakers-head-save">Save</button>
+            </div>
+            <p className="text-xs text-[#6B7280] mt-2">Leave a line empty to hide it. Customers see this only when at least one speaker is confirmed.</p>
+        </div>
+    );
+}
 
 export function AgendaTab({ wid, onSaved }) {
     const { ws, busy, load, save } = useWorkshopPart(wid, onSaved);

@@ -38,7 +38,7 @@ _EMAIL_IN_TEXT = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # public_view keys formatted by name below; anything else is new -> _other_details.
 _KNOWN = {"id", "slug", "preview", "seats_text", "title", "lead", "date", "time_text", "venue", "capacity", "max_per_booking", "state", "few_left",
           "tier", "next_tier", "ladder", "addons", "free_ebook", "benefits", "agenda", "trainers", "faqs", "terms", "consent_text",
-          "seat_gst_rate", "ebook_gst_rate", "layout", "price_card", "agenda_soon"}
+          "seat_gst_rate", "ebook_gst_rate", "layout", "price_card", "agenda_soon", "speakers_head"}
 
 
 def _inr(v) -> str:

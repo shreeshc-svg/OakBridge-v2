@@ -617,6 +617,10 @@ async def main():
     check(rec["attendees"][0]["codes"].get("free") == "FREE-LATE" and any(m["to"] == "early@x.in" and "FREE-LATE" in m["html"] for m in MAILS[m0:]),
           "Send pending codes delivers the late free code + emails them")
 
+    print("-- heading above the speakers --")
+    check(ws_mod.public_view({**core.DEFAULT_WORKSHOP, "speakers_head": None, "id": "x"})["speakers_head"]["title"] == "Your speakers", "never edited: today's wording")
+    up_ = ws_mod.clean_update({"speakers_head": {"title": "  Meet the experts ", "text": "", "junk": 1}}, {})
+    check(up_ == {"speakers_head": {"title": "Meet the experts", "text": ""}} and ws_mod.public_view({**core.DEFAULT_WORKSHOP, **up_, "id": "x"})["speakers_head"]["text"] == "", "edited; an emptied line stays empty")
     print("-- RBAC + wiring --")
     src = open(os.path.join(os.path.dirname(HERE), "workshops.py")).read()
     check('async def adm_publish(wid: str, body: PublishIn, user: dict = Depends(require_superadmin))' in src

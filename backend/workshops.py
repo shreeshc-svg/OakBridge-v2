@@ -136,6 +136,7 @@ def public_view(ws: dict, preview: bool = False, drafts: bool = False) -> dict:
         "layout": core.normalize_layout(ws.get("layout")),
         "price_card": core.clean_price_card(ws.get("price_card")),
         "agenda_soon": ws.get("agenda_soon") or core.DEFAULT_WORKSHOP["agenda_soon"],
+        "speakers_head": ws.get("speakers_head") or core.DEFAULT_WORKSHOP["speakers_head"],
     }
 
 
@@ -691,6 +692,7 @@ class WorkshopIn(BaseModel):
     layout: Optional[list] = None
     price_card: Optional[dict] = None
     agenda_soon: Optional[dict] = None
+    speakers_head: Optional[dict] = None
 
 
 def _txt(v, n=400) -> str:
@@ -765,6 +767,8 @@ def clean_update(body: dict, cur: dict) -> dict:
         out["addons"] = {"books": books, "ebooks": ebooks,
                          "books_bundle_price": int(a["books_bundle_price"]) if a.get("books_bundle_price") not in (None, "") else None,
                          "ebooks_bundle_price": int(a["ebooks_bundle_price"]) if a.get("ebooks_bundle_price") not in (None, "") else None}
+    if body.get("speakers_head") is not None:
+        out["speakers_head"] = {"title": _txt(body["speakers_head"].get("title"), 80), "text": _txt(body["speakers_head"].get("text"), 160)}
     if body.get("agenda_soon") is not None:
         out["agenda_soon"] = {"title": _txt(body["agenda_soon"].get("title"), 120), "text": _txt(body["agenda_soon"].get("text"), 400)}
     if body.get("price_card") is not None:

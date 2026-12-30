@@ -375,11 +375,13 @@ function SpeakerCard({ p }) {
 function Speakers({ ctx }) {
     const people = realPeople(ctx.ws?.trainers);
     if (!people.length) return null;
+    // Editable above the list in Admin → Speakers; a line left empty is not shown.
+    const head = ctx.ws.speakers_head || { title: "Your speakers", text: "Learn from people who work with the DPDP Act" };
     return (
         <Section id="speakers" band="white">
             <Wrap>
-                <Eyebrow className="text-center">Your speakers</Eyebrow>
-                <H2 className="text-center">Learn from people who work with the DPDP Act</H2>
+                {head.title && <Eyebrow className="text-center">{head.title}</Eyebrow>}
+                {head.text && <H2 className="text-center">{head.text}</H2>}
                 <div className="flex flex-wrap justify-center gap-4 mt-6" data-testid="academy-speakers">
                     {people.map((p, i) => <SpeakerCard key={i} p={p} />)}
                 </div>

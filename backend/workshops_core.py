@@ -465,6 +465,8 @@ DEFAULT_WORKSHOP = {
     "layout": [{"key": k, "on": True} for k in PAGE_SECTIONS],
     "price_card": dict(PRICE_CARD_DEFAULT),
     # Shown in place of Agenda & trainers while that section is hidden in Page layout.
+    # The words above the speaker cards (Admin → Speakers). An empty line is not shown.
+    "speakers_head": {"title": "Your speakers", "text": "Learn from people who work with the DPDP Act"},
     "agenda_soon": {"title": "Agenda coming soon", "text": "We're finalising the sessions and speaker line-up — the full agenda will be published here shortly."},
     "few_left": 10,
     "hold_minutes": 20,
