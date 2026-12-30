@@ -44,4 +44,5 @@ CHANGES = (
     ("2612-65", "2026-12-30", "upgrade", "Website", "Steadier pages", "Pages such as Events, eBooks, Gifting, Careers and the policies no longer blink while loading, and going back to a page no longer shows an older version first."),
     ("2612-67", "2026-12-30", "upgrade", "Website", "Shorter opening on the homepage", "The main picture and headline take about half the height, so the next section shows sooner. The three numbers are bold."),
     ("2612-15", "2026-12-30", "new", "Admin", "The whole homepage from one list", "Every homepage section can be searched, moved, switched on or off and edited in one place. New sections and cards can be added, and anything deleted can be restored for 30 days."),
+    ("2612-68", "2026-12-30", "upgrade", "Academy", "Workshop tab on phones", "Tapping the small workshop tab now opens its card on phones and tablets, with a direct link to book a seat."),
 )

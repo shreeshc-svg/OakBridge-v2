@@ -135,6 +135,7 @@ export function TicketFollower() {
     const [mem, setMem] = useState(null);      // this browser's memory; null until read
     const [open, setOpen] = useState(false);
     const [out, setOut] = useState(false);
+    const [peek, setPeek] = useState(false);   // the small tab's card, opened by a tap
     const box = useRef(null);
     const tab = useRef(null);
     const closeBtn = useRef(null);
@@ -201,6 +202,24 @@ export function TicketFollower() {
         return () => { document.removeEventListener("keydown", key); document.body.style.overflow = prev; };
     }, [open, close]);
 
+    /*
+     * The tab's card slid out on hover only, and a phone has no hover: on an
+     * iPhone it never opened, and "Book my seat" on it was a picture of a link
+     * (30 Dec 2026). A tap opens it now; a tap elsewhere, Escape or a new page closes it.
+     */
+    useEffect(() => setPeek(false), [pathname]);
+    useEffect(() => {
+        if (!peek) return undefined;
+        const away = (e) => { if (!tab.current?.contains(e.target)) setPeek(false); };
+        const key = (e) => e.key === "Escape" && setPeek(false);
+        document.addEventListener("pointerdown", away);
+        document.addEventListener("keydown", key);
+        return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
+    }, [peek]);
+    const openTicket = () => { count("Small tab: opened"); setPeek(false); setOpen(true); };
+    // A mouse already sees the card on hover, so its click goes on to the ticket. Touch and keyboard (detail 0) open the card.
+    const face = (e) => { if (e.detail > 0 && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) openTicket(); else setPeek((v) => !v); };
+
     if (!ws || !mem || mem.booked) return null;
     const t = ticketText(site, ws);
     const showTab = tabOn(site) && tabAllowed(pathname) && (open || (!mem.hidden && !wants));
@@ -209,11 +228,15 @@ export function TicketFollower() {
     return (
         <div className="wt">
             {showTab && (
-                <div ref={tab} className="wt-tab bottom-above-tray md:!bottom-auto" style={open ? { visibility: "hidden" } : undefined} data-testid="ticket-tab">
-                    <button type="button" className="wt-open" onClick={() => { count("Small tab: opened"); setOpen(true); }} aria-label={`${ws.title}, ${shortDay(ws.date)}. Show the ticket`}>
-                        <span className="wt-face"><b>{d}</b><small>{m}</small><em>{name.length <= 6 ? name : "Workshop"}</em></span>
-                        <span className="wt-more-in"><span><b>{ws.title}</b>{[ws.time, ws.venue.split(",").pop().trim()].filter(Boolean).join(" · ")}<br /><u>Book my seat, {formatINR(ws.price)}</u></span></span>
-                    </button>
+                <div ref={tab} className={`wt-tab bottom-above-tray md:!bottom-auto ${peek ? "is-open" : ""}`} style={open ? { visibility: "hidden" } : undefined} data-testid="ticket-tab">
+                    <div className="wt-row">
+                        <button type="button" className="wt-face" onClick={face} aria-expanded={peek} aria-label={`${ws.title}, ${shortDay(ws.date)}`} data-testid="ticket-tab-face"><b>{d}</b><small>{m}</small><em>{name.length <= 6 ? name : "Workshop"}</em></button>
+                        <div className="wt-more-in"><div>
+                            <b>{ws.title}</b>{[ws.time, ws.venue.split(",").pop().trim()].filter(Boolean).join(" · ")}
+                            <Link to={REG} onClick={() => count("Small tab: Book my seat")} data-testid="ticket-tab-book">Book my seat, {formatINR(ws.price)}</Link>
+                            <button type="button" onClick={openTicket} data-testid="ticket-tab-open">See the ticket</button>
+                        </div></div>
+                    </div>
                     <button type="button" className="wt-hide" onClick={() => { count("Small tab: hidden"); save({ ...readTicket(window.localStorage, id), hidden: true }); }} data-testid="ticket-hide">Hide</button>
                 </div>
             )}

@@ -42,6 +42,11 @@ check(T.popupStyle({}, ws) === "ticket" && T.popupStyle({ home_popup_style: "pic
 const c = read("components/academy/WorkshopTicket.jsx"), home = read("pages/Home.jsx"), pay = read("pages/WorkshopBooking.jsx");
 check(/<div className="wt-fac-l">Faculty<\/div>/.test(c) && !/Speaker/.test(c), "called Faculty on the ticket");
 check(/ticketKnown && popupStyle\(site, ticket\) === "picture" \? site : null/.test(home), "never two pop-ups");
+{
+    const css = read("components/academy/ticket.css");
+    check(!/\.wt-more-in\{display:none/.test(css) && /\.is-open \.wt-more-in/.test(css) && /@media\(hover:hover\)\{\.wt-row:hover/.test(css), "small tab: its card opens on a tap, not only on hover (iPhone, 30 Dec 2026)");
+    check(/<Link to=\{REG\}.*ticket-tab-book/.test(c), "small tab: Book my seat is a real link");
+}
 check(/<TicketFollower \/>/.test(read("components/Layout.jsx")) && /booked: true/.test(pay), "in the layout; booking ends it");
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");
 process.exit(failed ? 1 : 0);
