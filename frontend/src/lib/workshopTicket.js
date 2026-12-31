@@ -24,9 +24,24 @@ export function ticketFrom(w) {
     return {
         title: w.title || "", date: w.date || "", time: w.time_text || "", venue: w.venue || "",
         tier: w.tier.name || "", price: w.tier.price, was: top > w.tier.price ? top : null,
-        faculty: (w.trainers || []).filter((p) => p?.name && !p.tentative && !/^(speaker|faculty|trainer) name$/i.test(p.name.trim())).slice(0, 3)
+        faculty: (w.trainers || []).filter((p) => p?.name && !p.tentative && !/^(speaker|faculty|trainer) name$/i.test(p.name.trim()))
             .map((p) => ({ name: p.name, role: shortRole(p.role || p.org), photo: p.photo || "" })),
     };
+}
+
+/**
+ * Who fits on the ticket: up to five faces; from six, four and "+2 more". (Until
+ * 31 Dec 2026 it kept the first three and said nothing about the others.)
+ * Titles only up to three people: with more, there is room for names alone, and
+ * the Academy page has the rest. The order is the one in Admin → Speakers.
+ */
+export const MAX_FACES = 5;
+export function facesOf(people) {
+    const all = people || [];
+    const faces = all.length > MAX_FACES ? all.slice(0, MAX_FACES - 1) : all;
+    // A single word too long for a fifth of the row (ticket.css): never cut a name in two.
+    const long = faces.some((p) => p.name.split(/[\s-]+/).some((w) => w.length > 13));
+    return { faces, more: all.length - faces.length, titles: all.length <= 3, long };
 }
 
 /** "Leader - GRC | Data Privacy & AI Governance" is two titles; a ticket has room for the last. */

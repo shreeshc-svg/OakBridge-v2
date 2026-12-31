@@ -25,13 +25,41 @@
 .wt-day{font-size:clamp(54px,6vw,78px);font-weight:700;line-height:.9;letter-spacing:-.04em;margin:18px 0 6px}
 .wt-day small{font-size:.36em;letter-spacing:0;font-weight:600;margin-left:.3em;color:#FCD34D;text-transform:uppercase}
 .wt-where{font-size:14px;line-height:1.45;color:#DAD5F8}
-.wt-fac{margin-top:16px}
+.wt-fac{margin-top:16px;container-type:inline-size}
 .wt-fac-l{font-size:13px;font-weight:700;color:#FCD34D;margin-bottom:7px}
-.wt-fac-p{display:flex;align-items:center;gap:12px;font-size:13px;line-height:1.35;color:#DAD5F8}
-.wt-fac-p b{display:block;color:#fff;font-size:15px}
-.wt-ph{display:flex;flex:none}
-.wt-ph>*{width:54px;height:54px;border-radius:50%;border:2px solid #fff;object-fit:cover;background:#7C73D9;color:#fff;display:grid;place-items:center;font-weight:700}
-.wt-ph>*+*{margin-left:-16px}
+.wt-f{width:54px;height:54px;flex:none;border-radius:50%;border:2px solid #fff;object-fit:cover;background:#6A60CE;color:#fff;display:grid;place-items:center;font-weight:700;font-style:normal;font-size:16px}
+.wt-one{display:flex;align-items:center;gap:12px;font-size:13px;line-height:1.35;color:#DAD5F8}
+.wt-one b{display:block;color:#fff;font-size:15px}
+/* Two or more, narrow (also what a browser without container queries shows): photos
+   overlapped on one line, then every name in full. <li>s step aside so that the
+   photos and the names can each form their own line. */
+.wt-ppl{display:flex;flex-wrap:wrap;font-size:14px;line-height:1.35}
+.wt-ppl li{display:contents}
+.wt-ppl .wt-f{order:1;width:42px;height:42px;font-size:13px}.wt-ppl li+li .wt-f{margin-left:-10px}
+.wt-ppl::before{content:"";order:2;flex:0 0 100%;height:7px}
+.wt-ppl b{order:3;margin-right:.4em}.wt-ppl li:not(:last-child) b::after{content:","}
+.wt-ppl span{display:none}
+@container (max-width:179px){.wt-ppl .wt-f{width:34px;height:34px;font-size:11px}}
+/* Wider: two columns, photo beside name … */
+@container (min-width:340px){
+.wt-ppl{--cols:2;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:11px 10px;font-size:13px;line-height:1.25}
+.wt-ppl::before{display:none}.wt-ppl li{display:flex;align-items:center;gap:10px;min-width:0}
+.wt-ppl .wt-f{width:44px;height:44px;font-size:14px}.wt-ppl li+li .wt-f{margin-left:0}
+.wt-ppl b{display:block;min-width:0;margin:0;overflow-wrap:break-word}.wt-ppl li:not(:last-child) b::after{content:none}
+.wt-ppl span{display:block;margin-top:2px;font-size:12px;color:#DAD5F8}
+.wt-ppl[data-n="3"]{--cols:3}
+.wt-ppl[data-n="2"] li,.wt-ppl[data-n="3"] li{display:block}.wt-ppl[data-n="2"] .wt-f,.wt-ppl[data-n="3"] .wt-f{width:52px;height:52px;margin-bottom:7px}
+}
+/* … and widest: a portrait over each name, in one row. A fifth of it is 99px, enough
+   for Krishnamurthy (92px) but not Lakshminarayanan: [data-long] keeps the columns. */
+@container (min-width:490px){
+.wt-ppl[data-n="4"]{--cols:4}.wt-ppl[data-n="5"]:not([data-long]){--cols:5}
+.wt-ppl[data-n="4"] li,.wt-ppl[data-n="5"]:not([data-long]) li{display:block}
+.wt-ppl[data-n="4"] .wt-f,.wt-ppl[data-n="5"]:not([data-long]) .wt-f{width:52px;height:52px;margin-bottom:7px}
+}
+/* Two or more: a little wider, and the date gives up height so that the button stays in view. */
+.wt-persp .is-many{width:min(100%,600px)}.wt-pop.is-many{width:min(700px,100%)}.wt-pop .wt-t.is-many{width:100%}
+.wt-pop .is-many .wt-day{font-size:clamp(46px,5vw,62px);margin:12px 0 4px}.wt-pop .is-many .wt-fac{margin-top:13px}
 .wt-stub{width:124px;flex:none;background:#fff;color:var(--wi);border-left:2px dashed #B9B2EC;padding:20px 12px 16px;display:flex;flex-direction:column;align-items:center;text-align:center;border-radius:0 14px 14px 0;-webkit-mask-image:radial-gradient(circle var(--c) at 0 0,#0000 97%,#000),radial-gradient(circle var(--c) at 0 100%,#0000 97%,#000);mask-image:radial-gradient(circle var(--c) at 0 0,#0000 97%,#000),radial-gradient(circle var(--c) at 0 100%,#0000 97%,#000)}
 .wt-stub small{font-size:12px;color:#5B5680}.wt-stub b{font-size:22px;margin:2px 0}.wt-stub s{font-size:13px;color:#6B6690}
 .wt-stub p{margin:auto 0;padding:8px 0;font-size:12.5px;line-height:1.35;color:var(--wi2);font-weight:600}
@@ -88,12 +116,15 @@
 .wt-cta{width:100%}.wt-more{display:inline-block;margin:18px 0 0}.wt-also{grid-template-columns:1fr}
 .wt-pts{grid-template-columns:1fr;gap:16px;margin:0}.wt-ln{position:absolute;left:8px;top:6px;bottom:20px;width:4px;height:auto}.wt-ln i{background:linear-gradient(180deg,var(--wl),var(--wa))}.wt-wait .wt-ln i{transform:scaleY(0)}
 .wt-pt,.wt-pt.is-end{padding:0 0 0 36px;text-align:left}.wt-pt.is-end::before{left:0;right:auto}.wt-gap{position:static;order:2;text-align:left;padding-left:36px}
-.wt-pop{padding-top:58px}.wt-pop h2{margin:0 0 22px}
+.wt-pop{padding-top:58px}.wt-pop h2{margin:0 0 22px}.wt-pop.is-many{padding-top:52px}.wt-pop.is-many h2{margin-bottom:16px}.wt-pop.is-many .wt-t+div{margin-top:18px}
 .wt-tab{top:auto;flex-direction:row;align-items:stretch}.wt-face{width:auto;display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:0;border-left:5px solid var(--wa)}.wt-face b{font-size:21px}.wt-face em{margin:0}.wt-face,.wt-hide{min-height:46px}.wt-hide{width:auto;padding:0 14px;border-top:0;border-left:1px solid #E5E7EB}
 /* On a phone the card stands above the tab, full size at once. */
 .wt-more-in{position:absolute;left:0;bottom:calc(100% + 6px);transition:none}.is-open .wt-more-in,.wt-row:hover .wt-more-in{width:min(264px,calc(100vw - 92px))}
 .wt-more-in>div{width:100%;border-left:5px solid var(--wa);padding:14px 16px 6px;font-size:15px}.wt-more-in b{font-size:17px}.wt-more-in a,.wt-more-in button{padding:11px 0;font-size:16px}.wt-more-in a{margin-top:2px}.wt-more-in button{padding-top:4px}
 }
-/* A short screen (a phone on its side): the button matters more than the photo. */
-@media(max-height:600px){.wt-pop .wt-fac,.wt-pop .wt-stub p{display:none}.wt-pop .wt-stub .wt-bar{margin-top:auto}.wt-pop h2{font-size:26px;margin-bottom:14px}}
+/* A short screen: smaller words first. On a small phone, or a phone on its side, the
+   button matters more than the faculty; a short laptop window has room for both. */
+@media(max-height:700px){.wt-pop.is-many h2{font-size:clamp(28px,3vw,36px);margin-bottom:16px}}
+@media(max-height:600px){.wt-pop h2,.wt-pop.is-many h2{font-size:26px;margin-bottom:14px}}
+@media(max-height:600px) and (max-width:767px),(max-height:500px){.wt-pop .wt-fac,.wt-pop .wt-stub p{display:none}.wt-pop .wt-stub .wt-bar{margin-top:auto}}
 @media(prefers-reduced-motion:reduce){.wt *,.wt *::before,.wt *::after,.wt-ov{transition:none!important;animation:none!important}.wt-persp .wt-t{transform:none!important}}

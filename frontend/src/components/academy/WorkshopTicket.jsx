@@ -7,7 +7,7 @@ import { isPrerender } from "../../lib/runtime";
 import { trackAcademy } from "../../lib/academyTrack";
 import { longDay, shortDay } from "../../lib/workshopDay";
 import { useCart } from "../../context/CartContext";
-import { maxShows, mayPopUp, popupOn, popupStyle, readTicket, shown, tabAllowed, tabOn, ticketFrom, ticketId, ticketText, today, writeTicket } from "../../lib/workshopTicket";
+import { facesOf, maxShows, mayPopUp, popupOn, popupStyle, readTicket, shown, tabAllowed, tabOn, ticketFrom, ticketId, ticketText, today, writeTicket } from "../../lib/workshopTicket";
 import "./ticket.css";
 
 /*
@@ -40,24 +40,38 @@ export function useTicket(name) {
 
 const initials = (n) => String(n).split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && !/^(dr|mr|ms|mrs|adv|prof)\.?$/i.test(w)).slice(0, 2).map((w) => w[0]).join("");
 
+const Face = ({ p }) => (p.photo ? <img className="wt-f" src={mediaUrl(p.photo)} alt="" loading="lazy" /> : <i className="wt-f" aria-hidden="true">{initials(p.name)}</i>);
+
+/* One person: photo beside name and title. More: a row of portraits, each over its
+   own name, or two columns; where the ticket is narrow (phones), the photos overlap
+   and every name follows in full. ticket.css decides by the ticket's own width, not the screen's. */
+function Faculty({ people }) {
+    const { faces, more, titles, long } = facesOf(people);
+    if (!faces.length) return null;
+    const n = faces.length + (more ? 1 : 0);
+    return (
+        <div className="wt-fac">
+            <div className="wt-fac-l">Faculty</div>
+            {n === 1 ? <div className="wt-one"><Face p={faces[0]} /><span><b>{faces[0].name}</b>{faces[0].role}</span></div> : (
+                <ul className="wt-ppl" data-n={n} data-long={long || undefined}>
+                    {faces.map((p) => <li key={p.name}><Face p={p} /><b>{p.name}</b>{titles && p.role && <span>{p.role}</span>}</li>)}
+                    {more > 0 && <li><i className="wt-f" aria-hidden="true">+{more}</i><b>{more} more</b></li>}
+                </ul>
+            )}
+        </div>
+    );
+}
+const many = (ws) => (ws.faculty.length > 1 ? "is-many" : "");
+
 export function Ticket({ ws, includes }) {
     const [d, m] = shortDay(ws.date).split(" ");
-    const f = ws.faculty;
     return (
         <>
             <div className="wt-main">
                 <div className="wt-title">{ws.title}</div>
                 {d && <div className="wt-day">{d}<small>{m}</small></div>}
                 <div className="wt-where">{[longDay(ws.date).split(",")[0], ws.time].filter(Boolean).join(", ")}{ws.venue && <div>{ws.venue}</div>}</div>
-                {f.length > 0 && (
-                    <div className="wt-fac">
-                        <div className="wt-fac-l">Faculty</div>
-                        <div className="wt-fac-p">
-                            <span className="wt-ph">{f.map((p) => (p.photo ? <img key={p.name} src={mediaUrl(p.photo)} alt="" loading="lazy" /> : <i key={p.name} aria-hidden="true">{initials(p.name)}</i>))}</span>
-                            <span>{f.length === 1 ? <><b>{f[0].name}</b>{f[0].role}</> : <b>{f.map((p) => p.name).join(", ")}</b>}</span>
-                        </div>
-                    </div>
-                )}
+                <Faculty people={ws.faculty} />
             </div>
             <div className="wt-stub">
                 <small>{ws.tier}</small><b>{formatINR(ws.price)}</b>{ws.was ? <s><span className="sr-only">Standard price </span>{formatINR(ws.was)}</s> : null}
@@ -102,7 +116,7 @@ export function TicketSection({ ws, site, heading, items = [] }) {
                         <Link to="/academy" className="wt-more" onClick={() => count("Home ticket: See what you'll take home")}>See what you&apos;ll take home</Link>
                     </div>
                 </div>
-                <div className="wt-persp"><div ref={card} className="wt-t"><Ticket ws={ws} includes={t.includes} /></div></div>
+                <div className="wt-persp"><div ref={card} className={`wt-t ${many(ws)}`}><Ticket ws={ws} includes={t.includes} /></div></div>
             </div>
             {t.days && (
                 <div className="wt-tl">
@@ -242,9 +256,9 @@ export function TicketFollower() {
             )}
             {open && (
                 <div className={`wt-ov ${out ? "is-out" : ""}`} onClick={(e) => e.target === e.currentTarget && close("x")} data-testid="ticket-popup">
-                    <div ref={box} className="wt-pop" role="dialog" aria-modal="true" aria-labelledby="wt-pop-h">
+                    <div ref={box} className={`wt-pop ${many(ws)}`} role="dialog" aria-modal="true" aria-labelledby="wt-pop-h">
                         <h2 id="wt-pop-h">{t.line1} {t.line2 && <span>{t.line2}</span>}</h2>
-                        <div className="wt-t"><Ticket ws={ws} includes={t.includes} /></div>
+                        <div className={`wt-t ${many(ws)}`}><Ticket ws={ws} includes={t.includes} /></div>
                         <div className="mt-6"><Link to={REG} className="wt-cta" onClick={() => { count("Pop-up: Book my seat"); setOpen(false); }} data-testid="ticket-popup-book">Book my seat, {formatINR(ws.price)}</Link></div>
                         <button type="button" className="wt-no" onClick={() => close("keep")}>Not now, keep my stub</button>
                         <button ref={closeBtn} type="button" className="wt-x" onClick={() => close("x")} aria-label="Close" data-testid="ticket-popup-close"><X size={20} /></button>

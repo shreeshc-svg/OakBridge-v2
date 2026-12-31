@@ -12,6 +12,14 @@ const W = { title: "DPDP Readiness Lab", date: "2027-02-05", time_text: "4 PM", 
     trainers: [{ name: "Anghrija Chakraborty", role: "Leader - GRC | Data Privacy & AI Governance", photo: "/a.jpg" }, { name: "Speaker name" }, { name: "Not Sure", tentative: true }] };
 const ws = T.ticketFrom(W);
 check(ws.price === 4500 && ws.was === 7500 && ws.faculty.length === 1 && ws.faculty[0].role === "Data Privacy & AI Governance", "price, standard price and confirmed faculty from the workshop");
+{
+    const P = ["Anghrija Chakraborty", "A Krishnamurthy", "B Rao", "C Maheshwari", "D Sen", "E Roy", "F Das"].map((name) => ({ name, role: "R" }));
+    const five = T.ticketFrom({ ...W, trainers: P.slice(0, 5) }).faculty;
+    check(five.length === 5 && T.facesOf(five).faces.length === 5 && T.facesOf(five).more === 0 && !T.facesOf(five).titles, "five confirmed people: all five on the ticket, names only");
+    check(T.facesOf(P).faces.length === 4 && T.facesOf(P).more === 3 && T.facesOf(P.slice(0, 6)).more === 2, "from six: four and '+N more', nobody left out in silence");
+    check(T.facesOf(P.slice(0, 3)).titles && !T.facesOf(five).long && T.facesOf([...P.slice(0, 4), { name: "S Lakshminarayanan" }]).long, "titles up to three; a very long surname is noticed");
+    check(T.facesOf(undefined).faces.length === 0, "nobody confirmed yet: no Faculty line");
+}
 check([{ ...W, state: "sold_out" }, { ...W, state: "closed" }, { ...W, tier: null }, null, undefined].every((w) => T.ticketFrom(w) === null), "not on sale: no ticket anywhere");
 check(T.ticketFrom({ ...W, tier: { name: "Standard", price: 7500 } }).was === null, "at the standard price nothing is struck out");
 check(T.daysBetween("2027-02-05", "2027-05-13") === 97 && T.daysBetween("x", "2027-05-13") === null, "97 days, counted");
