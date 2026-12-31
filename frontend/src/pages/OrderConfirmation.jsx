@@ -4,9 +4,11 @@ import { CheckCircle2 } from "lucide-react";
 import { fetchOrder, formatINR, mediaUrl } from "../lib/api";
 import { track } from "../lib/analytics";
 import AskAsterisk from "../components/AskAsterisk";
+import { useAuth } from "../context/AuthContext";
 
 export default function OrderConfirmation() {
     const { id } = useParams();
+    const { user, loading: authLoading } = useAuth();
     const [order, setOrder] = useState(null);
     const [loading, setLoading] = useState(true);
 
@@ -102,6 +104,14 @@ export default function OrderConfirmation() {
                     </span>
                 </div>
             </div>
+
+            {/* Bought without an account: the order appears in one made with this email (extensions.owned_orders). */}
+            {!user && !authLoading && (
+                <p className="mt-6 max-w-lg mx-auto text-center text-sm text-[#4B5563]" data-testid="guest-order-note">
+                    Keep the order number: it is also in your email. To see this order online,{" "}
+                    <Link to="/register" className="underline text-[#002B5C] font-medium">create an account</Link> with the same email address.
+                </p>
+            )}
 
             <div className="mt-16 max-w-3xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div className="border border-[#E5E7EB] p-6 bg-white">

@@ -491,7 +491,7 @@ function Slide({ slide, index, active, priority, warm }) {
                         )}
                         {Number.isFinite(parseIst(slide.event_date)) && <Countdown at={slide.event_date} />}
                         {(link || slide.cta2_link) && (
-                            <div className="hx-ctas hx-reveal" style={{ "--d": "1.05s" }}>
+                            <div data-keep-clear={active || undefined} className="hx-ctas hx-reveal" style={{ "--d": "1.05s" }}>
                                 <SmartLink to={link} className="hx-btn hx-btn-primary" tabIndex={active ? 0 : -1}>
                                     {slide.cta_label || "Learn more"} <span aria-hidden="true">→</span>
                                 </SmartLink>

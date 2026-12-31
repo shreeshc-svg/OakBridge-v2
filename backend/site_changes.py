@@ -46,4 +46,8 @@ CHANGES = (
     ("2612-15", "2026-12-30", "new", "Admin", "The whole homepage from one list", "Every homepage section can be searched, moved, switched on or off and edited in one place. New sections and cards can be added, and anything deleted can be restored for 30 days."),
     ("2612-68", "2026-12-30", "upgrade", "Academy", "Workshop tab on phones", "Tapping the small workshop tab now opens its card on phones and tablets, with a direct link to book a seat."),
     ("2612-69", "2026-12-31", "upgrade", "Academy", "Room for more faculty on the workshop ticket", "The ticket on the homepage and in the pop-up now shows up to five confirmed faculty with photo and name, on phones too. With six or more it shows four and how many more."),
+    ("2612-70", "2026-12-31", "upgrade", "Books", "Clear refund promise", "A book that arrives damaged, defective or incorrect is replaced or refunded if we are told within 7 days. The Refund Policy, the book pages and Asterisk now say the same; the 14-day returns line is gone."),
+    ("2612-16", "2026-12-31", "new", "Website", "Buy without an account", "Customers can check out without signing in. An order appears in their account if they create one later with the same email. A leftover note about test payments was removed from the checkout page."),
+    ("2612-17", "2026-12-31", "new", "Academy", "Send a colleague instead", "Someone who can't attend a workshop can give the seat to a colleague free of charge. Staff change it in Admin and the colleague gets their own confirmation."),
+    ("2612-71", "2026-12-31", "upgrade", "Website", "Nothing covers prices and buttons on phones", "The chat button and the workshop tab step aside for prices and order buttons, and the cart is easier to read on phones."),
 )

@@ -14,6 +14,10 @@ import { BookCheck, Receipt, RotateCcw, Lock, PackageCheck, Truck, BadgeCheck } 
  *     checkout takes no buyer GSTIN, so there is no input credit to promise.
  *   * "Invoice emailed" is real: the receipt email attaches the tax invoice
  *     (emailer.send_order_receipt).
+ *   * "Damaged? Replaced or refunded" is section 3 of the live Refund Policy
+ *     (31 Dec 2026): items that arrive damaged, defective or incorrect, told to
+ *     us within 7 days, and nothing else. "14-day returns" stood here before
+ *     and was never true. Change the policy and this line together.
  * On phones the same lines are a small row of icons with their titles (Dec
  * 2026): it sits right under Buy Now, and a boxed list pushed everything after
  * it a screen down. One DOM for both — the row is only different classes.
@@ -27,7 +31,7 @@ export const DEFAULT_WHY_BUY = {
     items: [
         { title: "Straight from the publisher", text: "the current edition, never old stock", publisher_only: true, enabled: true },
         { title: "Invoice emailed", text: "with every order, ready for reimbursement", enabled: true },
-        { title: "14-day returns", text: "", enabled: true },
+        { title: "Damaged? Replaced or refunded", text: "tell us within 7 days of delivery", enabled: true },
         { title: "Secure payment", text: "UPI, cards, net banking", enabled: true },
     ],
 };

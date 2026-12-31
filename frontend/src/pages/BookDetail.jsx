@@ -113,7 +113,7 @@ export default function BookDetail() {
     // `site` for the eBook copy and toggles below — CartContext already fetches
     // site content once for the whole app, so this costs no extra request.
     const { addItem, setIsOpen, site, podSchedule, podFlags } = useCart();
-    const { user, isAuthenticated } = useAuth();
+    const { user } = useAuth();
     const nav = useNavigate();
     const [notifyEmail, setNotifyEmail] = useState("");
     const [notifyBusy, setNotifyBusy] = useState(false);
@@ -1087,12 +1087,7 @@ export default function BookDetail() {
                                 onClick={() => {
                                     addItem(book, qty, chosenVariant);
                                     setIsOpen(false);
-                                    if (isAuthenticated) {
-                                        nav("/checkout");
-                                    } else {
-                                        toast.info("Please sign in to complete your purchase.");
-                                        nav("/login", { state: { from: { pathname: "/checkout" } } });
-                                    }
+                                    nav("/checkout");
                                 }}
                                 data-testid={preorder.active ? "preorder-button" : pod ? "pod-button" : "buy-now-button"}
                                 className={

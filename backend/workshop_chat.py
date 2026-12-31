@@ -224,7 +224,8 @@ async def chat_context(message: str, history_text: str = "", user: Optional[dict
                   "say it isn't published yet and give info@oakbridge.in.\n"
                   "- Quote prices exactly as above. Never give the dates on which prices change, and never give a seat count unless "
                   "'Only N seats left' appears above.\n"
-                  "- Bookings are final — no refunds if the customer can't come. If OakBridge itself cancels or postpones, follow the FAQ and terms above.\n"
+                  "- Bookings are final — no refunds if the customer can't come, but a colleague can take the seat free of charge: they write to "
+                  "info@oakbridge.in with the booking number and the colleague's name, email and WhatsApp number at least 2 days before the workshop. If OakBridge itself cancels or postpones, follow the FAQ and terms above.\n"
                   "- To book: send them to the page with [[go:/academy]] (the form is under 'Register').\n")
     if lines:
         block += ("\nWORKSHOP BOOKINGS OF THIS CUSTOMER (theirs — share only these; never reveal eBook codes, phone numbers or "

@@ -4,23 +4,13 @@ import React from "react";
 import Breadcrumbs from "../components/Breadcrumbs";
 import { Link, useNavigate } from "react-router-dom";
 import { Minus, Plus, Trash2, ArrowRight } from "lucide-react";
-import { toast } from "sonner";
 import { useCart } from "../context/CartContext";
-import { useAuth } from "../context/AuthContext";
 import { formatINR, mediaUrl, shippingPromise } from "../lib/api";
 import VerifyNotice from "../components/VerifyNotice";
 
 export default function Cart() {
     const nav = useNavigate();
-    const { isAuthenticated } = useAuth();
-    const proceedToCheckout = () => {
-        if (isAuthenticated) {
-            nav("/checkout");
-        } else {
-            toast.info("Please sign in to complete your purchase.");
-            nav("/login", { state: { from: { pathname: "/checkout" } } });
-        }
-    };
+    const proceedToCheckout = () => nav("/checkout");   // no account needed (31 Dec 2026)
     const {
         items,
         itemKey,
@@ -35,10 +25,10 @@ export default function Cart() {
     } = useCart();
 
     return (
-        <div data-testid="cart-page" className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 py-16">
+        <div data-testid="cart-page" className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 py-8 md:py-16">
             <Breadcrumbs inset items={[{ label: "Cart" }]} />
             <div className="overline">Your Order</div>
-            <h1 className="font-serif text-5xl md:text-6xl mt-4 text-[#002B5C] leading-none">
+            <h1 className="font-serif text-4xl md:text-6xl mt-3 md:mt-4 text-[#002B5C] leading-none">
                 Shopping Cart
             </h1>
 
@@ -59,9 +49,9 @@ export default function Cart() {
                     </Link>
                 </div>
             ) : (
-                <div className="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-12">
+                <div className="mt-7 md:mt-12 grid grid-cols-1 lg:grid-cols-12 gap-12">
                     <div className="lg:col-span-8">
-                        <div className="grid grid-cols-12 gap-4 border-b border-[#002B5C] pb-3 text-xs font-mono uppercase tracking-widest text-[#4B5563]">
+                        <div className="hidden md:grid grid-cols-12 gap-4 border-b border-[#002B5C] pb-3 text-xs font-mono uppercase tracking-widest text-[#4B5563]">
                             <div className="col-span-6">Title</div>
                             <div className="col-span-2">Qty</div>
                             <div className="col-span-3 text-right">Total</div>
@@ -71,13 +61,15 @@ export default function Cart() {
                             <div
                                 key={itemKey(i)}
                                 data-testid={`cart-row-${i.book_id}`}
-                                className="grid grid-cols-12 gap-4 py-6 border-b border-[#E5E7EB] items-center"
+                                /* Phones: the book across the whole row, then quantity, total and remove
+                                   under it. Twelve columns at 390px left the title one word wide. */
+                                className="flex flex-wrap items-center gap-4 md:grid md:grid-cols-12 py-6 border-b border-[#E5E7EB]"
                             >
-                                <div className="col-span-6 flex gap-4">
+                                <div className="w-full md:w-auto md:col-span-6 flex gap-4">
                                     <img
                                         src={mediaUrl(i.cover_image)}
                                         alt={i.title}
-                                        className="w-20 h-28 object-cover border border-[#E5E7EB]"
+                                        className="w-20 h-28 flex-shrink-0 object-cover border border-[#E5E7EB]"
                                     />
                                     <div>
                                         <Link
@@ -94,14 +86,15 @@ export default function Cart() {
                                         </p>
                                     </div>
                                 </div>
-                                <div className="col-span-2">
+                                <div className="md:col-span-2">
                                     <div className="flex items-center border border-[#E5E7EB] bg-white w-fit">
                                         <button
                                             onClick={() =>
                                                 updateQty(itemKey(i), i.quantity - 1)
                                             }
                                             data-testid={`cart-page-decrement-${i.book_id}`}
-                                            className="px-2 py-1 hover:bg-[#F5F7FA]"
+                                            aria-label="One fewer"
+                                            className="px-3.5 py-3 md:px-2 md:py-1 hover:bg-[#F5F7FA]"
                                         >
                                             <Minus size={12} strokeWidth={1.5} />
                                         </button>
@@ -113,20 +106,22 @@ export default function Cart() {
                                                 updateQty(itemKey(i), i.quantity + 1)
                                             }
                                             data-testid={`cart-page-increment-${i.book_id}`}
-                                            className="px-2 py-1 hover:bg-[#F5F7FA]"
+                                            aria-label="One more"
+                                            className="px-3.5 py-3 md:px-2 md:py-1 hover:bg-[#F5F7FA]"
                                         >
                                             <Plus size={12} strokeWidth={1.5} />
                                         </button>
                                     </div>
                                 </div>
-                                <div className="col-span-3 text-right font-serif text-xl text-[#002B5C]">
+                                <div data-keep-clear className="ml-auto md:ml-0 md:col-span-3 text-right font-serif text-xl text-[#002B5C]">
                                     {formatINR(i.price * i.quantity)}
                                 </div>
-                                <div className="col-span-1 text-right">
+                                <div className="md:col-span-1 text-right">
                                     <button
                                         onClick={() => removeItem(itemKey(i))}
                                         data-testid={`cart-page-remove-${i.book_id}`}
-                                        className="text-[#4B5563] hover:text-[#CC0033]"
+                                        aria-label={`Remove ${i.title}`}
+                                        className="p-2.5 -mr-2.5 md:p-0 md:mr-0 text-[#4B5563] hover:text-[#CC0033]"
                                     >
                                         <Trash2 size={16} strokeWidth={1.5} />
                                     </button>
@@ -136,7 +131,7 @@ export default function Cart() {
                     </div>
 
                     <aside className="lg:col-span-4">
-                        <div className="sticky top-24 border border-[#002B5C] p-8 bg-white">
+                        <div className="sticky top-24 border border-[#002B5C] p-6 md:p-8 bg-white">
                             <div className="overline">Summary</div>
                             <h3 className="font-serif text-3xl mt-2 text-[#002B5C]">
                                 Order total
@@ -182,7 +177,7 @@ export default function Cart() {
                                     </dd>
                                 </div>
                             </dl>
-                            <div className="mt-5 pt-5 border-t border-[#E5E7EB] flex justify-between items-baseline">
+                            <div data-keep-clear className="mt-5 pt-5 border-t border-[#E5E7EB] flex justify-between items-baseline">
                                 <span className="overline">Total</span>
                                 <span
                                     data-testid="summary-total"

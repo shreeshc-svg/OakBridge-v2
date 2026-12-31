@@ -74,8 +74,9 @@ check(/\(!it\.publisher_only \|\| own\)/.test(whyCode) && /isOwnImprint = \(book
 check(/s\.enabled === false\) return \[\]/.test(whyCode), "admin can switch the block off");
 const be = readFileSync(join(SRC, "..", "..", "backend", "features.py"), "utf8");
 const beWhy = be.slice(be.indexOf('"pdp_why_buy": {'), be.indexOf('"pdp_why_buy": {') + 900);
-const titles = ["Straight from the publisher", "Invoice emailed", "14-day returns", "Secure payment"];
+const titles = ["Straight from the publisher", "Invoice emailed", "Damaged? Replaced or refunded", "Secure payment"];
 check(titles.every((t) => whyCode.includes(`title: "${t}"`) && beWhy.includes(`"title": "${t}"`)), "frontend and backend defaults name the same four lines");
+check(!/14-day returns/.test(whyCode + be), "no '14-day returns' promise: the Refund Policy doesn't offer it");
 check(!/GST/i.test(whyCode) && !/GST/i.test(beWhy), "no GST promise (printed books are nil-rated; no buyer GSTIN is taken)");
 const adm = readFileSync(join(SRC, "pages/admin/AdminPDP.jsx"), "utf8");
 check(/adminSetSetting\("pdp_why_buy", cleanWhy\)/.test(adm) && /\.slice\(0, 6\)/.test(adm), "Admin → Book Page saves the block (trimmed, at most six lines)");

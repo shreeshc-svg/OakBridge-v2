@@ -504,7 +504,9 @@ def _attendee_html(ws: dict, b: dict, a: dict, idx: int) -> str:
     take = "".join(f"<li>{_esc(books.get(k, k))}</li>" for k in a.get("books") or [])
     # Only for bookings that ticked the WhatsApp box (or agreed to the old combined text).
     wa_line = ('<p style="margin:16px 0 0;color:#15803D;">✓ We\'ll add ' + _esc(a["whatsapp"]) +
-               " to the workshop's WhatsApp support group — 30 days of expert support after the workshop.</p>") if wants_whatsapp(b) else ""
+               " to the workshop's WhatsApp support group — 30 days of expert support after the workshop.</p>") if wants_whatsapp(b, a) else ""
+    if a.get("swapped_at"):
+        wa_line = f'<p style="margin:16px 0 0;">You are taking the seat booked for {_esc(a.get("swapped_from") or "a colleague")}. To join the workshop\'s WhatsApp support group, reply to this email.</p>'
     return f"""\
 <!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="margin:0;padding:24px;background:#FFFFFF;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#002B5C;">
@@ -521,7 +523,7 @@ def _attendee_html(ws: dict, b: dict, a: dict, idx: int) -> str:
     {f'<p style="margin:0 0 4px;"><b>Collect at the workshop:</b></p><ul style="margin:0 0 12px;">{take}</ul>' if take else ''}
     {f'<p style="margin:12px 0 4px;"><b>Your eBook codes</b> (redeem on the Oakbridge eReader):</p><table cellpadding="0" cellspacing="0" style="width:100%;font-size:13px;">{"".join(code_rows)}</table>{same}' if code_rows else ''}
     {wa_line}
-    <p style="margin:16px 0 0;color:#6B7280;font-size:12px;">Bookings are final — no refunds once paid. Questions? Reply to this email.</p>
+    <p style="margin:16px 0 0;color:#6B7280;font-size:12px;">{core.SWAP_TEXT} Bookings are final — no refunds once paid. Questions? Reply to this email.</p>
   </td></tr>
 </table></body></html>
 """
@@ -540,7 +542,8 @@ async def send_confirmations(bid: str, only: Optional[int] = None) -> int:
     for i, a in enumerate(b["attendees"]):
         if only is not None and i != only:
             continue
-        att = [(f"Invoice-{str(b.get('invoice_no') or b['number']).replace('/', '-')}.pdf", pdf)] if (i == 0 and pdf) else None
+        # The invoice went to the person who paid; a colleague who took their seat doesn't need it.
+        att = [(f"Invoice-{str(b.get('invoice_no') or b['number']).replace('/', '-')}.pdf", pdf)] if (i == 0 and pdf and not a.get("swapped_at")) else None
         if await send_email(to=a["email"], subject=f"You're booked: {ws.get('title')} — {b['number']}", html=_attendee_html(ws, b, a, i),
                             attachments=att):
             sent += 1
@@ -923,9 +926,12 @@ async def adm_quote(wid: str, body: BookIn):
 # From the preview page (/academy?preview=<id>): see exactly what a booking sends,
 # without a payment and without touching seats, codes, invoice numbers or the
 # bookings list. Everything goes ONLY to the address the admin types, marked TEST.
-def wants_whatsapp(b: dict) -> bool:
+def wants_whatsapp(b: dict, a: Optional[dict] = None) -> bool:
     """Did this booking tick the WhatsApp box? Bookings made before the three
-    boxes (Dec 2026) agreed to one combined text that included the group."""
+    boxes (Dec 2026) agreed to one combined text that included the group.
+    `a`: an attendee who took over a colleague's seat ticked nothing."""
+    if a and a.get("swapped_at"):
+        return False
     c = b.get("consents")
     return True if c is None else bool(c.get("whatsapp"))
 
@@ -1106,13 +1112,18 @@ class AttendeeEdit(BaseModel):
     email: str = ""
     whatsapp: str = ""
     org: str = ""
+    replace: bool = False   # not a correction: a colleague comes instead
 
 
 @admin_router.put("/{wid}/bookings/{bid}/attendee")
 async def adm_edit_attendee(wid: str, bid: str, body: AttendeeEdit, user: dict = Depends(require_admin)):
     """Correct an attendee's name (it goes on the certificate), email, WhatsApp or
     organisation. Not the state, billing name, GSTIN or price: those are on a GST
-    invoice that has already been issued."""
+    invoice that has already been issued.
+
+    replace (31 Dec 2026): somebody else takes the seat, free, as the terms allow.
+    They get their own confirmation. They never ticked the optional boxes, so the
+    WhatsApp group and the partners' list no longer include this seat."""
     b = await db.workshop_bookings.find_one({"id": bid, "workshop_id": wid, "status": "paid"}, {"_id": 0, "attendees": 1, "number": 1})
     if not b or not 0 <= body.attendee < len(b["attendees"]):
         raise HTTPException(status_code=404, detail="Attendee not found.")
@@ -1122,11 +1133,19 @@ async def adm_edit_attendee(wid: str, bid: str, body: AttendeeEdit, user: dict =
         raise HTTPException(status_code=400, detail=why)
     if any(i != body.attendee and str(a.get("email") or "").lower() == c["email"].lower() for i, a in enumerate(b["attendees"])):
         raise HTTPException(status_code=400, detail="Another attendee in this booking already has that email.")
+    if body.replace:
+        if old.get("checked_in_at"):
+            raise HTTPException(status_code=400, detail="This attendee is already checked in, so the seat can't pass to somebody else.")
+        if c["email"].lower() == str(old.get("email") or "").lower() or c["name"].lower() == str(old.get("name") or "").lower():
+            raise HTTPException(status_code=400, detail="Enter the colleague's own name and email. To correct the same person's details, untick “A colleague is coming instead”.")
     new = {k: c[k] for k in ("name", "email", "whatsapp", "org")}
     changed = [k for k, v in new.items() if v != (old.get(k) or "")]
     if changed:
-        await db.workshop_bookings.update_one({"id": bid}, {"$set": {f"attendees.{body.attendee}.{k}": new[k] for k in changed}})
-        await audit_log(db, "WORKSHOP_ATTENDEE_EDITED", email=user.get("email", ""), role=user.get("role", ""),
+        upd = {k: new[k] for k in changed}
+        if body.replace:
+            upd.update(swapped_at=_now().isoformat(), swapped_from=old.get("name") or "", swapped_by=user.get("email", ""))
+        await db.workshop_bookings.update_one({"id": bid}, {"$set": {f"attendees.{body.attendee}.{k}": v for k, v in upd.items()}})
+        await audit_log(db, "WORKSHOP_ATTENDEE_REPLACED" if body.replace else "WORKSHOP_ATTENDEE_EDITED", email=user.get("email", ""), role=user.get("role", ""),
                         meta={"booking": b["number"], "attendee": body.attendee + 1, "fields": ", ".join(changed)})
     new_codes = False
     if "email" in changed and str(old.get("email") or "").lower() != new["email"].lower():
@@ -1134,7 +1153,13 @@ async def adm_edit_attendee(wid: str, bid: str, body: AttendeeEdit, user: dict =
             new_codes = await workshop_ebooks.on_email_changed(bid, body.attendee, old)
         except Exception:  # noqa: BLE001 — the correction itself is saved
             log.exception("workshop: eBook codes not moved for %s", b["number"])
-    return {"ok": True, "changed": changed, "new_codes": new_codes}
+    emailed = False
+    if body.replace:
+        try:
+            emailed = bool(await send_confirmations(bid, only=body.attendee))
+        except Exception:  # noqa: BLE001 — the seat has moved; "Resend confirmation" is there
+            log.exception("workshop: confirmation to the replacement failed for %s", b["number"])
+    return {"ok": True, "changed": changed, "new_codes": new_codes, "emailed": emailed}
 
 
 class CheckinIn(BaseModel):
@@ -1217,10 +1242,10 @@ async def adm_export(wid: str, kind: str, user: dict = Depends(require_admin)):
     async for b in db.workshop_bookings.find({"workshop_id": wid, "status": "paid"}, {"_id": 0}).sort("paid_at", 1):
         for a in b["attendees"]:
             if kind == "whatsapp":
-                if wants_whatsapp(b):   # only people who ticked the WhatsApp box
+                if wants_whatsapp(b, a):   # only people who ticked the WhatsApp box
                     rows.append([a["name"], a["whatsapp"]])
             elif kind == "partners":
-                if (b.get("consents") or {}).get("partners"):   # only people who ticked "share with partners"
+                if (b.get("consents") or {}).get("partners") and not a.get("swapped_at"):   # only people who ticked "share with partners"
                     rows.append([a["name"], a.get("org") or "", a["email"], str((b.get("consents") or {}).get("at") or "")[:16]])
             elif kind == "handover":
                 if a.get("books"):
@@ -1232,7 +1257,7 @@ async def adm_export(wid: str, kind: str, user: dict = Depends(require_admin)):
                              "; ".join(books.get(k, k) for k in a.get("books") or []), "; ".join(ebooks.get(k, k) for k in a.get("ebooks") or []),
                              "; ".join(f"{k}={v}" for k, v in (a.get("codes") or {}).items() if v), b["billing"]["name"], b["billing"].get("gstin") or "",
                              str(b.get("paid_at") or "")[:16], "yes" if a.get("checked_in_at") else "",
-                             "yes" if wants_whatsapp(b) else "no", "yes" if (b.get("consents") or {}).get("partners") else "no"])
+                             "yes" if wants_whatsapp(b, a) else "no", "yes" if (b.get("consents") or {}).get("partners") and not a.get("swapped_at") else "no"])
     heads = {"whatsapp": ["Name", "WhatsApp"], "handover": ["Booking", "Attendee", "Books to hand over", "Checked in"],
              "partners": ["Name", "Designation / organisation", "Email", "Consent given at"]}.get(
         kind, ["Booking", "Invoice", "Seat type", "Name", "Email", "WhatsApp", "Organisation", "Address", "City", "State", "PIN", "Books", "eBooks", "Codes", "Billed to", "GSTIN",

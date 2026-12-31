@@ -285,21 +285,34 @@ export function AgendaTab({ wid, onSaved }) {
 export function AttendeeEditor({ base, booking, index, onDone }) {
     const a = booking.attendees[index];
     const [f, setF] = useState({ name: a.name || "", email: a.email || "", whatsapp: a.whatsapp || "", org: a.org || "" });
+    const [swap, setSwap] = useState(false);   // a colleague takes the seat (the terms allow it, free)
     const [busy, setBusy] = useState(false);
     const save = async () => {
         setBusy(true);
         try {
-            const r = await api.put(`${base}/bookings/${booking.id}/attendee`, { attendee: index, ...f });
+            const r = await api.put(`${base}/bookings/${booking.id}/attendee`, { attendee: index, ...f, replace: swap });
+            if (swap) {
+                toast.success(r.data.emailed ? `${f.name} has the seat now. Their confirmation is sent.` : `${f.name} has the seat now, but the email didn't go. Use “Resend confirmation”.`);
+                onDone(true);
+                return;
+            }
             toast.success(r.data.new_codes ? "Saved. Their eBook codes were for the old address, so new ones are being made and emailed." : r.data.changed.length ? "Saved. Use “Resend confirmation” if they need the email again." : "Nothing changed.");
             onDone(true);
         } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
     };
     return (
-        <Panel title={`Correct ${a.name}`} onClose={() => onDone(false)} onSave={save} busy={busy} testid="ws-attendee-form">
+        <Panel title={swap ? `Give ${a.name}'s seat to a colleague` : `Correct ${a.name}`} onClose={() => onDone(false)} onSave={save} busy={busy} testid="ws-attendee-form">
+            {!a.checked_in_at && (
+                <label className="flex items-center gap-2 text-sm mb-3 cursor-pointer">
+                    <input type="checkbox" checked={swap} data-testid="ws-attendee-swap"
+                        onChange={(e) => { setSwap(e.target.checked); setF(e.target.checked ? { name: "", email: "", whatsapp: "", org: a.org || "" } : { name: a.name || "", email: a.email || "", whatsapp: a.whatsapp || "", org: a.org || "" }); }} />
+                    A colleague is coming instead
+                </label>
+            )}
             <div className="grid md:grid-cols-4 gap-3">
                 {[["name", "Name (on the certificate)"], ["email", "Email"], ["whatsapp", "WhatsApp"], ["org", "Organisation"]].map(([k, l]) => <L key={k} label={l}><input className={IN} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></L>)}
             </div>
-            <p className="text-xs text-[#6B7280] mt-2">State, billing name, GSTIN and price can&apos;t be changed here: they are on a GST invoice already issued.</p>
+            <p className="text-xs text-[#6B7280] mt-2">State, billing name, GSTIN and price can&apos;t be changed here: they are on a GST invoice already issued.{swap ? " Saving emails the colleague their own confirmation and any eBook code. They are left out of the WhatsApp group and the partner list unless they ask." : ""}</p>
         </Panel>
     );
 }

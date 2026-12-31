@@ -331,6 +331,7 @@ function WorkshopCard({ b, ctx, band }) {
                                 {(fill(pc.soon_title) || fill(pc.soon_text)) && <div className="my-4 px-3.5 py-3 border border-[#FCD34D]/45 bg-[#FCD34D]/[.08] text-sm">{fill(pc.soon_title) && <b>{fill(pc.soon_title)}</b>} {fill(pc.soon_text) && <span style={{ color: C.lav2 }}>{fill(pc.soon_text)}</span>}</div>}
                                 {ws.few_left ? <span className="self-start mb-3 bg-[#FEF2F2] text-[#B91C1C] text-xs font-bold px-2.5 py-1 rounded-full" data-testid="academy-few-left">Only {ws.few_left} seat{ws.few_left === 1 ? "" : "s"} left</span> : null}
                                 {ctx.canBook && <button type="button" onClick={() => ctx.openReg()} className={`${BTN} bg-[#F59E0B] mt-auto w-full`} style={{ color: C.ind }} data-testid="academy-register">{fill(pc.button) || "Register now"}</button>}
+                                {fill(pc.swap_text) && <div className="text-sm text-center mt-2.5" data-testid="academy-swap">{fill(pc.swap_text)}</div>}
                                 <div className="text-xs text-center mt-2.5" style={{ color: C.lav2 }}>Up to {ws.max_per_booking || 10} attendees per booking · pay securely by Razorpay</div>
                             </>
                         ) : <div className="font-serif text-3xl py-6">{stateText || "Bookings closed"}</div>}

@@ -97,6 +97,7 @@
 .wt-x{position:absolute;right:0;top:0;width:46px;height:46px;border-radius:50%;border:2px solid #fff;background:#002B5C;color:#fff;display:grid;place-items:center}
 /* the small tab */
 .wt-tab{position:fixed;left:0;top:54%;z-index:38;display:flex;flex-direction:column;align-items:flex-start;filter:drop-shadow(0 8px 16px rgba(42,33,99,.3))}
+.wt-tab{transition:opacity .2s}.wt-tab.is-aside{opacity:0;visibility:hidden}
 .wt-row{display:flex;align-items:stretch;text-align:left}
 .wt-face{width:62px;background:#fff;color:var(--wi);padding:13px 5px 11px;text-align:center;border-top:5px solid var(--wa);line-height:1.05}
 .wt-face b{display:block;font-size:27px;letter-spacing:-.03em}.wt-face small{font-size:13px;font-weight:700;text-transform:uppercase}

@@ -11,11 +11,12 @@ const INLINE = /(\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|_[^_]+_)/g;
 function renderInline(text, kp) {
     return text.split(INLINE).map((p, i) => {
         const key = `${kp}-${i}`;
-        if (/^\*\*[^*]+\*\*$/.test(p)) return <strong key={key}>{p.slice(2, -2)}</strong>;
+        if (/^\*\*[^*]+\*\*$/.test(p)) return <strong key={key}>{renderInline(p.slice(2, -2), key)}</strong>;
         if (/^_[^_]+_$/.test(p)) return <em key={key} className="text-[#4B5563]">{p.slice(1, -1)}</em>;
         const m = p.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
         if (m) {
             const href = m[2];
+            if (/^(mailto|tel):/i.test(href)) return <a key={key} href={href} className="text-[#002B5C] underline">{m[1]}</a>;
             if (/^https?:\/\//.test(href)) {
                 return (
                     <a key={key} href={href} target="_blank" rel="noreferrer" className="text-[#002B5C] underline">

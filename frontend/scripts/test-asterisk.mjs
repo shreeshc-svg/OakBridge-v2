@@ -13,7 +13,7 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 let failed = 0;
 const check = (c, l) => { console.log((c ? "ok   " : "FAIL ") + l); if (!c) failed += 1; };
 const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
-const w = strip(readFileSync(join(SRC, "components", "ChatWidget.jsx"), "utf8"));
+const w = strip(readFileSync(join(SRC, "components", "ChatWidget.jsx"), "utf8")) + strip(readFileSync(join(SRC, "lib", "keepClear.js"), "utf8"));
 const css = readFileSync(join(SRC, "index.css"), "utf8");
 
 console.log("-- once per visit, never after it's closed --");
@@ -27,9 +27,13 @@ for (const id of ["add-to-cart-main-button", "buy-now-button", "preorder-button"
     check(w.includes(`[data-testid="${id}"]`), `guards ${id}`);
 }
 check(w.includes("[data-testid^=\"add-to-cart-\"]"), "guards every tile's Add +");
-check(/if \(nudgeZoneCoversBuy\(launcherRef\.current\)\)/.test(w) && /setYieldBtn\(!open && coversBuyButton\(launcherRef\.current\)\)/.test(w)
-      && /coversBuyButton\(nudgeRef\.current\)\) setNudge\(null\)/.test(w), "card waits / hides, launcher steps aside");
+check(/if \(nudgeZoneCoversBuy\(launcherRef\.current\)\)/.test(w) && /setYieldBtn\(!open && covers\(launcherRef\.current\)\)/.test(w)
+      && /covers\(nudgeRef\.current\)\) setNudge\(null\)/.test(w), "card waits / hides, launcher steps aside");
 check(/\.asterisk-launcher\.is-yielding \{ opacity: \.18; pointer-events: none; \}/.test(css), "a stepped-aside launcher lets taps through to the button");
+
+check(/\(max-width: 767px\)"\)\.matches\) return;/.test(w), "no card on phones: it covered the hero's Order now (31 Dec 2026)");
+check(/\[data-keep-clear\]/.test(w) && ["components/HeroFullscreen.jsx", "components/PromoBits.jsx", "components/DeliveryEstimate.jsx", "pages/Cart.jsx", "pages/Catalog.jsx"]
+    .every((f) => readFileSync(join(SRC, f), "utf8").includes("data-keep-clear")), "hero buttons, offer price, delivery dates, cart total and filters are kept clear");
 
 console.log("-- phones (iPhone / Safari / Chrome) --");
 check(/bottom-above-tray right-\[4\.75rem\]/.test(w) && /w-\[min\(16rem,calc\(100vw-6rem\)\)\]/.test(w), "card sits beside the launcher above the bottom bar, fits a 320 px screen");
@@ -41,7 +45,7 @@ check((css.match(/transform-box: fill-box/g) || []).length >= 2, "SVG transforms
 console.log("-- calm and fast --");
 check(/@media \(prefers-reduced-motion: reduce\) \{\s*\.asterisk-launcher::before, \.asterisk-launcher::after,\s*\.aster-char \.aster-arms, \.aster-char \.aster-eyes \{ animation: none !important; \}/.test(css), "no motion for reduce-motion users");
 check(/animation: asterisk-ring 3\.6s ease-out 3s infinite/.test(css), "rings start after load, not during first paint");
-check(/\{ passive: true \}/.test(w) && /requestAnimationFrame\(check\)/.test(w), "scroll check is passive and once per frame");
+check(/\{ passive: true \}/.test(w) && /requestAnimationFrame\(run\)/.test(w), "scroll check is passive and once per frame");
 
 console.log();
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1); }

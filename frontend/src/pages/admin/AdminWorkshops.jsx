@@ -329,7 +329,7 @@ function PriceCardEditor({ pc, onChange }) {
             {F("soon_title", "Box — bold first words")}
             {F("soon_text", "Box — rest of the sentence (uses {next_price} {next_tier})")}
             {F("button", "Button (e.g. Book my seat at {price})")}
-            <div />
+            {F("swap_text", "Line under the button about sending a colleague (empty = none)")}
             <label className="block text-xs text-[#4B5563] md:col-span-2">Ticks at the bottom — one per line (up to 8)
                 <textarea className={`${IN} mt-1`} rows={3} value={(pc.perks || []).join("\n")} onChange={(e) => set("perks", e.target.value.split("\n"))} data-testid="ws-pc-perks" />
             </label>
@@ -503,7 +503,7 @@ function Bookings({ w, sa }) {
                                         <tbody>
                                             {b.attendees.map((a, i) => (
                                                 <tr key={i} className="border-t border-[#F1F5F9] align-top">
-                                                    <td className="py-1.5">{a.name}{b.status === "paid" && <button type="button" className="ml-2 text-xs underline text-[#002B5C]" onClick={() => setFix({ b: b.id, i })} data-testid="ws-attendee-edit">Edit</button>}<div className="text-xs text-[#6B7280]">{a.email}{a.org ? ` · ${a.org}` : ""}</div>
+                                                    <td className="py-1.5">{a.name}{a.swapped_from && <span className="block text-xs text-[#6B7280]">in place of {a.swapped_from}</span>}{b.status === "paid" && <button type="button" className="ml-2 text-xs underline text-[#002B5C]" onClick={() => setFix({ b: b.id, i })} data-testid="ws-attendee-edit">Edit</button>}<div className="text-xs text-[#6B7280]">{a.email}{a.org ? ` · ${a.org}` : ""}</div>
                                                         {a.address && <div className="text-xs text-[#6B7280]">{[a.address.line, a.address.city, a.address.state, a.address.pin].filter(Boolean).join(", ")}</div>}</td>
                                                     <td className="font-mono text-xs">{a.whatsapp}</td>
                                                     <td className="text-xs">{(a.books || []).map((k) => bookTitle[k] || k).join("; ") || "—"}</td>

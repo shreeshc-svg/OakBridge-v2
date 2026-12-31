@@ -416,7 +416,10 @@ def normalize_layout(layout) -> list:
 #   {tier} {price} {standard} {saving} {next_tier} {next_price} {price2} {price3}
 # A line whose placeholder has no value (no next tier, no group price, no saving)
 # is left out rather than shown half-empty.
+# One rule in one place: the ticket email, the assistant and the default card say it.
+SWAP_TEXT = "Can't come? A colleague can take your seat, free of charge: tell us at least 2 days before the workshop."
 PRICE_CARD_DEFAULT = {
+    "swap_text": "Can't come? A colleague can take your seat, free.",
     "badge": "{tier} | Offer",   # was "{tier} · ON NOW" (Dec 2026, owner's wording)
     "show_strike": True,
     "save_text": "You save {saving} vs the standard seat · incl. GST",
@@ -428,7 +431,7 @@ PRICE_CARD_DEFAULT = {
     "sold_out": "Sold out",
     "closed": "Bookings closed",
 }
-_PC_TEXT = {"badge": 80, "save_text": 200, "group_text": 200, "soon_title": 120, "soon_text": 240, "button": 80, "sold_out": 80, "closed": 80}
+_PC_TEXT = {"badge": 80, "save_text": 200, "group_text": 200, "soon_title": 120, "soon_text": 240, "button": 80, "swap_text": 160, "sold_out": 80, "closed": 80}
 
 
 def clean_price_card(pc) -> dict:
@@ -517,15 +520,15 @@ DEFAULT_WORKSHOP = {
         {"name": "Dr K K Khandelwal", "role": "Designation · one-line bio", "photo": ""},
     ],
     "faqs": [
-        {"q": "Can I get a refund?", "a": "No — bookings are final once paid. You agree to this when you tick the Terms & Conditions before paying."},
+        {"q": "Can I get a refund?", "a": "No — bookings are final once paid. If you can't come, a colleague can take your seat free of charge: write to us at least 2 days before the workshop. You agree to this when you tick the Terms & Conditions before paying."},
         {"q": "When do I get the books and eBooks?", "a": "Print books are handed to you at the workshop. eBook access codes for the Oakbridge eReader are emailed to each attendee with the booking confirmation."},
         {"q": "How does the WhatsApp support work?", "a": "We add every attendee's WhatsApp number to a private support channel. For 30 days after the workshop, Puneet Bhasin, Dr K K Khandelwal and faculty answer your questions there."},
         {"q": "Can I book for my colleagues?", "a": "Yes — up to 10 attendees in one booking, each with their own books and eBooks, on one GST invoice. Book 2 or more together and every seat gets the group price."},
     ],
-    "terms": "Bookings are final: no refunds or cancellations once paid. Seats are not transferable without written confirmation from Oakbridge. Print books are handed over at the workshop only. eBook codes are for the attendee's personal use on the Oakbridge eReader. By booking you agree to be added to the workshop's WhatsApp support group for 30 days after the event.",
+    "terms": "Bookings are final: no refunds or cancellations once paid. If you can't attend, a colleague can take your seat free of charge if you write to us at least 2 days before the workshop; tickets may not be resold. Print books are handed over at the workshop only. eBook codes are for the attendee's personal use on the Oakbridge eReader. By booking you agree to be added to the workshop's WhatsApp support group for 30 days after the event.",
     # The three tick boxes at checkout (Dec 2026, wording from the Academy team). Only the
     # first is required; the other two are optional and unticked (DPDP: consent must be free).
-    "consent_text": "I have read and agree to the Terms and Conditions and the Privacy Policy. I understand that bookings are final once paid and tickets are issued in the attendee’s name and cannot be transferred.",
+    "consent_text": "I have read and agree to the Terms and Conditions and the Privacy Policy. I understand that bookings are final once paid, and that if I can’t attend, a colleague can take my seat.",
     "whatsapp_consent_text": "Add me to the OakBridge Academy WhatsApp support group for 30 days after the workshop. Members cannot see each other’s numbers, and I can leave at any time.",
     "partner_consent_text": "Share my name, designation, organisation and email with the workshop’s partners so they can contact me. I can withdraw this at any time by writing to bhupendra.yadav@oakbridge.in.",
 }

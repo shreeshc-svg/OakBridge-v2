@@ -8,7 +8,6 @@ import { breadcrumbLd, metaDescription } from "../lib/schema";
 import { getHamper, formatINR, mediaUrl } from "../lib/api";
 import { useBootState } from "../lib/boot";
 import { useCart } from "../context/CartContext";
-import { useAuth } from "../context/AuthContext";
 
 /**
  * The hamper product page.
@@ -83,7 +82,6 @@ export default function HamperDetail({ id }) {
     const [shot, setShot] = useState(0);
     const [gift, setGift] = useState({ message: "", recipient: "" });
     const { addItem } = useCart();
-    const { isAuthenticated } = useAuth();
 
     useEffect(() => {
         let live = true;
@@ -168,8 +166,7 @@ export default function HamperDetail({ id }) {
             toast.success(`${h.title} added to your cart.`);
             return;
         }
-        if (isAuthenticated) window.location.assign("/checkout");
-        else window.location.assign("/login");
+        window.location.assign("/checkout");
     };
 
     return (

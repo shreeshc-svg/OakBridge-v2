@@ -458,6 +458,23 @@ async def main():
         except HTTPException as e:
             check(e.status_code == 400, f"bad correction refused {bad}")
     await ws_mod.adm_edit_attendee(wid, fixb["id"], E(), user=SA)   # put it back for the checks below
+    # A colleague comes instead (31 Dec 2026)
+    keep = __import__("copy").deepcopy(await db.workshop_bookings.find_one({"id": fixb["id"]}, {"_id": 0}))
+    for bad, why in (({"name": "New Person"}, "same email"), ({"email": "new@x.in"}, "same name")):
+        try:
+            await ws_mod.adm_edit_attendee(wid, fixb["id"], E(replace=True, **bad), user=SA)
+            check(False, f"a colleague needs their own details ({why})")
+        except HTTPException as e:
+            check(e.status_code == 400, f"a colleague needs their own details ({why})")
+    sr = await ws_mod.adm_edit_attendee(wid, fixb["id"], E(replace=True, name="Meera Iyer", email="meera@x.in", whatsapp="9811112222"), user=SA)
+    sb = await db.workshop_bookings.find_one({"id": fixb["id"]}, {"_id": 0})
+    sa = sb["attendees"][i0]
+    check(sr["emailed"] and sa["name"] == "Meera Iyer" and sa["swapped_from"] == a0["name"] and sb["total"] == fixb["total"] and sb["seats"] == fixb["seats"] and sb["billing"] == fixb["billing"],
+          "the seat moves to the colleague; seats, price and invoice untouched; they are emailed")
+    check(not ws_mod.wants_whatsapp(sb, sa) and all(r[0] != "Meera Iyer" for r in (await ws_mod.adm_export(wid, "whatsapp", user=SA))["rows"])
+          and all(r[0] != "Meera Iyer" for r in (await ws_mod.adm_export(wid, "partners", user=SA))["rows"]), "the colleague ticked nothing: not in the WhatsApp or partners list")
+    check("Meera" in ws_mod._attendee_html(cur_ws := await db.workshops.find_one({"id": wid}, {"_id": 0}), sb, sa, i0) and "taking the seat booked for" in ws_mod._attendee_html(cur_ws, sb, sa, i0), "their email says whose seat it is")
+    await db.workshop_bookings.update_one({"id": fixb["id"]}, {"$set": {"attendees": keep["attendees"]}})
     cur_ = await db.workshops.find_one({"id": wid}, {"_id": 0})
     try:
         await ws_mod.adm_update(wid, ws_mod.WorkshopIn(trainers=[{"name": "Z"}], base_updated_at="older"), user=SA)
@@ -581,7 +598,7 @@ async def main():
     check(len(ws_mod.clean_update({"terms": long_terms}, w)["terms"]) == len(long_terms) > 9000, "Terms: several pages kept in full (no 4,000-character cut-off)")
     check("Privacy Policy" in ws_mod.public_view({**(await db.workshops.find_one({"id": wid}, {"_id": 0})), "consent_text": ""})["consent_text"], "box 1 never blank (empty -> default wording)")
     print("-- checkout tick boxes --")
-    check("Privacy Policy" in pv["consent_text"] and "cannot be transferred" in pv["consent_text"] and "WhatsApp support group" in pv["whatsapp_consent_text"]
+    check("Privacy Policy" in pv["consent_text"] and "a colleague can take my seat" in pv["consent_text"] and "WhatsApp support group" in pv["whatsapp_consent_text"]
           and "partners" in pv["partner_consent_text"], "three tick-box texts on the page (editable; defaults = the Academy team's wording)")
     await db.workshops.update_one({"id": wid}, {"$set": {"capacity": 50}})
     bo = await ws_mod.book(ws_mod.BookIn(slug=w["slug"], attendees=[ws_mod.AttendeeIn(name="Opt In", email="optin@x.in", whatsapp="9876500011", org="DPO, Acme")],

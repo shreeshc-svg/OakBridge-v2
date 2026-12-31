@@ -119,7 +119,7 @@ export function PromoBadge({ book, price = 0 }) {
     // one copy alone doesn't earn it, so no figure is shown.
     const off = promoDiscount(promo, [{ price, quantity: 1, product_type: book.product_type }], Number(price) || 0);
     return (
-        <div data-testid="promo-badge" className={`mt-3 inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 border ${boxTone(promo)} px-3 py-1.5 text-sm text-[#002B5C]`}>
+        <div data-testid="promo-badge" data-keep-clear className={`mt-3 inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 border ${boxTone(promo)} px-3 py-1.5 text-sm text-[#002B5C]`}>
             <span className={`font-semibold ${nameTone(promo)}`}>{promo.label}</span>
             <span>{promo.offer} — taken off at checkout</span>
             {off > 0 && <span className="font-semibold" data-testid="promo-badge-price">You pay {formatINR(Number(price) - off)}</span>}

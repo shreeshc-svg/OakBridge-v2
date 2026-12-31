@@ -3660,7 +3660,6 @@ SETTINGS_DEFAULTS = {
     "ship_flat": 0,
     "pdp_shipping": "Free shipping on all orders",
     "pdp_delivery": "3\u20137 business days",
-    "pdp_returns": "14-day returns",
     # The delivery line under each book tile on the Bookstore and the homepage
     # carousels. The promise itself is `pdp_delivery` above \u2014 this only decides
     # whether the tiles repeat it. Default True: it was always shown before this
@@ -3723,7 +3722,7 @@ SETTINGS_DEFAULTS = {
         "items": [
             {"title": "Straight from the publisher", "text": "the current edition, never old stock", "publisher_only": True, "enabled": True},
             {"title": "Invoice emailed", "text": "with every order, ready for reimbursement", "enabled": True},
-            {"title": "14-day returns", "text": "", "enabled": True},
+            {"title": "Damaged? Replaced or refunded", "text": "tell us within 7 days of delivery", "enabled": True},
             {"title": "Secure payment", "text": "UPI, cards, net banking", "enabled": True},
         ],
     },
@@ -3961,7 +3960,6 @@ async def _chat_system_prompt(orders_ctx: str = "", books_ctx: str = "", ws_fact
     free_thr = s.get("free_ship_threshold", 0)
     ship_flat = s.get("ship_flat", 0)
     delivery = s.get("pdp_delivery", "3-7 business days")
-    returns = s.get("pdp_returns", "14-day returns")
     if orders_ctx:
         order_rule = (
             "- You MAY answer this customer's questions about THEIR OWN orders using the "
@@ -4009,12 +4007,13 @@ async def _chat_system_prompt(orders_ctx: str = "", books_ctx: str = "", ws_fact
         "FACTS ABOUT OAKBRIDGE:\n"
         "- Independent law & academic publishing house. We publish across "
         f"{cat_names}. We also run Events, an Academy (professional training) and Digital Solutions.\n"
-        "- To order: browse the Bookstore (/books), add to cart, sign in or create an account "
-        "(email verified with a one-time code), then pay securely via Razorpay (UPI, cards, "
+        "- To order: browse the Bookstore (/books), add to cart, enter the delivery address "
+        "and pay. No account is needed; signing in keeps orders in one place. Payment is by Razorpay (UPI, cards, "
         "net-banking, wallets).\n"
         f"- Shipping: free on all orders. Delivery about {delivery} after dispatch.\n"
-        "- All sales are final — we do not offer cancellations or refunds except for damaged "
-        "or defective items. Details on /shipping-policy.\n"
+        "- All sales are final — no cancellations, returns or refunds, with one exception: a printed "
+        "book that arrives damaged, defective or incorrect is replaced or refunded, if the customer emails "
+        "info@oakbridge.in with the order number and photos within 7 days of delivery. Details on /refund-policy.\n"
         "- A GST tax invoice (PDF) is emailed with every order confirmation.\n"
         "- Contact: info@oakbridge.in, phone +91 88003 37299, 934, Tower B3, Sohna–Gurgaon Rd, "
         "Sector 49, Spaze iTech Park, Gurugram, Haryana 122018.\n"
@@ -4076,8 +4075,9 @@ async def _user_orders_context(user: dict, message: str = "") -> str:
     put in front of you.
     """
     try:
+        from extensions import owned_orders
         orders = await db.orders.find(
-            {"user_id": user["id"]}, {"_id": 0}
+            owned_orders(user), {"_id": 0}
         ).sort([("created_at", -1)]).to_list(10)
     except Exception:  # noqa: BLE001
         return ""

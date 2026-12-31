@@ -1112,6 +1112,17 @@ async def list_reviews(book_id: str):
     return reviews
 
 
+def owned_orders(user: dict) -> dict:
+    """The orders that are this person's: placed while signed in, or without an
+    account using their email (checkout needs none since 31 Dec 2026). The email
+    counts only once they proved it is theirs: orders carry an address."""
+    mine = {"user_id": user["id"]}
+    email = str(user.get("email") or "").strip()
+    if not (email and user.get("email_verified")):
+        return mine
+    return {"$or": [mine, {"user_id": None, "email": {"$in": sorted({email, email.lower()})}}]}
+
+
 @extras_router.post("/books/{book_id}/reviews", response_model=Review)
 async def create_review(book_id: str, payload: ReviewCreate, user: dict = Depends(get_current_user)):
     book = await db.books.find_one({"id": book_id}, {"_id": 0})
@@ -1119,7 +1130,7 @@ async def create_review(book_id: str, payload: ReviewCreate, user: dict = Depend
         raise HTTPException(status_code=404, detail="Book not found")
     # Require a purchase: the user must have a paid order containing this book.
     purchased = await db.orders.find_one(
-        {"user_id": user["id"], "payment_status": "paid", "items.book_id": book_id},
+        {**owned_orders(user), "payment_status": "paid", "items.book_id": book_id},
         {"_id": 0, "id": 1},
     )
     if not purchased:
@@ -1154,7 +1165,7 @@ async def create_review(book_id: str, payload: ReviewCreate, user: dict = Depend
 @extras_router.get("/my/orders")
 async def my_orders(user: dict = Depends(get_current_user)):
     orders = await db.orders.find(
-        {"user_id": user["id"]}, {"_id": 0}
+        owned_orders(user), {"_id": 0}
     ).sort([("created_at", -1)]).to_list(200)
     return orders
 

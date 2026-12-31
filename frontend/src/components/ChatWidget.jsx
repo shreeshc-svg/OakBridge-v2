@@ -4,6 +4,7 @@ import { X, Send, ArrowRight, ThumbsUp, ThumbsDown, Sparkles, Package, Search, P
 import { sendChat, sendChatFeedback } from "../lib/api";
 import { parseGo, labelFor } from "../lib/chatRoutes";
 import { isPrerender } from "../lib/runtime";
+import { boxCovers, covers, whenPageMoves } from "../lib/keepClear";
 import Aster from "./Aster";
 
 /*
@@ -69,6 +70,8 @@ function readOrderLink() {
  *   - at most once per visit (sessionStorage), and never again once the
  *     visitor closes a card or opens the chat (localStorage "done");
  *   - not before the page has settled (NUDGE_DELAY), never in the prerender;
+ *   - not on phones (31 Dec 2026): there the card covered "Order now" and half
+ *     the headline, beside the workshop tab. The button itself stays;
  *   - never on top of a buy button: it waits while Add to Cart / Buy Now /
  *     checkout is in the corner it would cover, and hides if one scrolls there.
  * Nothing here is a cookie or tracks anyone: two flags on this device.
@@ -106,30 +109,12 @@ function nudgeFor(pathname) {
     return null;
 }
 
-// Buttons the launcher and the card must never sit on top of.
-const BUY_BUTTONS = [
-    '[data-testid="add-to-cart-main-button"]', '[data-testid="buy-now-button"]', '[data-testid="preorder-button"]',
-    '[data-testid="cart-checkout-button"]', '[data-testid="cart-page-checkout-button"]', '[data-testid="place-order-button"]',
-    '[data-testid^="add-to-cart-"]', '[data-testid^="preorder-"]',
-].join(",");
-const overlaps = (a, b) => a && b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-const boxCoversBuyButton = (box) => {
-    for (const b of document.querySelectorAll(BUY_BUTTONS)) {
-        if (overlaps(box, b.getBoundingClientRect())) return true;
-    }
-    return false;
-};
-const coversBuyButton = (el, pad = 8) => {
-    if (!el) return false;
-    const r = el.getBoundingClientRect();
-    return boxCoversBuyButton({ left: r.left - pad, right: r.right + pad, top: r.top - pad, bottom: r.bottom + pad });
-};
 // Where the card WILL sit: to the left of the launcher (so it never covers
 // the back-to-top button stacked above it), up to 18rem wide, ~10rem tall.
 const nudgeZoneCoversBuy = (launcher) => {
     if (!launcher) return false;
     const r = launcher.getBoundingClientRect();
-    return boxCoversBuyButton({ left: r.left - 300, right: r.right + 8, top: r.bottom - 170, bottom: r.bottom + 8 });
+    return boxCovers({ left: r.left - 300, right: r.right + 8, top: r.bottom - 170, bottom: r.bottom + 8 });
 };
 
 const readNudges = () => {
@@ -286,6 +271,7 @@ export default function ChatWidget() {
         if (isPrerender()) return;
         const v = readNudges();
         if (v.done || v.session) return;
+        if (window.matchMedia?.("(max-width: 767px)").matches) return;
         let t;
         const tryShow = () => {
             // Wait while a buy button is in the launcher's corner; try again shortly.
@@ -338,22 +324,10 @@ export default function ChatWidget() {
     // card closes for this visit. Checked once per frame at most.
     useEffect(() => {
         if (isPrerender()) return undefined;
-        let raf = 0;
-        const check = () => {
-            raf = 0;
-            setYieldBtn(!open && coversBuyButton(launcherRef.current));
-            if (nudgeRef.current && coversBuyButton(nudgeRef.current)) setNudge(null);
-        };
-        const onScroll = () => { if (!raf) raf = requestAnimationFrame(check); };
-        window.addEventListener("scroll", onScroll, { passive: true });
-        window.addEventListener("resize", onScroll);
-        const t = setTimeout(check, 600);
-        return () => {
-            window.removeEventListener("scroll", onScroll);
-            window.removeEventListener("resize", onScroll);
-            if (raf) cancelAnimationFrame(raf);
-            clearTimeout(t);
-        };
+        return whenPageMoves(() => {
+            setYieldBtn(!open && covers(launcherRef.current));
+            if (nudgeRef.current && covers(nudgeRef.current)) setNudge(null);
+        });
     }, [open, loc.pathname]);
 
     const closeNudge = () => {

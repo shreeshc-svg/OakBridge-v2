@@ -223,8 +223,7 @@ class TestOrders:
 
         # GET by order_number
         r3 = client.get(f"{API}/orders/{onum}")
-        assert r3.status_code == 200
-        assert r3.json()["id"] == oid
+        assert r3.status_code == 404   # the number is guessable; only the id opens it
 
     def test_get_order_not_found(self, client):
         r = client.get(f"{API}/orders/nonexistent-xyz")

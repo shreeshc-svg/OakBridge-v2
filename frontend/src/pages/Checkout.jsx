@@ -20,14 +20,14 @@ import { toast } from "sonner";
 import { loadRazorpay } from "../lib/razorpay";
 
 const FIELDS = [
-    { name: "full_name", label: "Full Name", type: "text", required: true, col: 2 },
-    { name: "email", label: "Email", type: "email", required: true, col: 1 },
-    { name: "phone", label: "Phone", type: "tel", required: true, col: 1 },
-    { name: "address_line1", label: "Address Line 1", type: "text", required: true, col: 2 },
-    { name: "address_line2", label: "Address Line 2 (optional)", type: "text", required: false, col: 2 },
-    { name: "city", label: "City", type: "text", required: true, col: 1 },
-    { name: "state", label: "State", type: "text", required: true, col: 1 },
-    { name: "pincode", label: "Pincode", type: "text", required: true, col: 1 },
+    { name: "full_name", ac: "name", label: "Full Name", type: "text", required: true, col: 2 },
+    { name: "email", ac: "email", label: "Email", type: "email", required: true, col: 1 },
+    { name: "phone", ac: "tel", label: "Phone", type: "tel", required: true, col: 1 },
+    { name: "address_line1", ac: "address-line1", label: "Address Line 1", type: "text", required: true, col: 2 },
+    { name: "address_line2", ac: "address-line2", label: "Address Line 2 (optional)", type: "text", required: false, col: 2 },
+    { name: "city", ac: "address-level2", label: "City", type: "text", required: true, col: 1 },
+    { name: "state", ac: "address-level1", label: "State", type: "text", required: true, col: 1 },
+    { name: "pincode", ac: "postal-code", label: "Pincode", type: "text", required: true, col: 1 },
 ];
 
 /*
@@ -43,6 +43,20 @@ const DELIVERY_FIELDS = FIELDS.filter((f) => f.name !== "email").map((f) => ({
     name: f.name === "full_name" ? "delivery_name" : `delivery_${f.name}`,
     label: f.name === "full_name" ? "Recipient's name" : f.label,
 }));
+
+/*
+ * What was typed, kept for this browser tab only: after a failed payment "Retry
+ * payment" opens this page again, and a guest has no account to refill it from.
+ * Written when they press Pay, removed once the order is paid.
+ */
+const DRAFT = "oakbridge_checkout";
+const readDraft = () => { try { return JSON.parse(sessionStorage.getItem(DRAFT) || "null") || {}; } catch { return {}; } };
+const writeDraft = (d) => {
+    try {
+        if (d) sessionStorage.setItem(DRAFT, JSON.stringify(d));
+        else sessionStorage.removeItem(DRAFT);
+    } catch { /* private mode: they type it again */ }
+};
 
 export default function Checkout() {
     const {
@@ -87,8 +101,9 @@ export default function Checkout() {
         wa_marketing_optin: false,
         // Marketing email consent (backend/marketing.py) — off until ticked.
         email_marketing_optin: false,
+        ...readDraft().form,
     });
-    const [deliverElsewhere, setDeliverElsewhere] = useState(false);
+    const [deliverElsewhere, setDeliverElsewhere] = useState(() => Boolean(readDraft().deliverElsewhere));
     const [couponCode, setCouponCode] = useState("");
     const [applyingCoupon, setApplyingCoupon] = useState(false);
     const [couponMsg, setCouponMsg] = useState(null);
@@ -96,7 +111,11 @@ export default function Checkout() {
     const [agreed, setAgreed] = useState(false);
     // Print on demand: "printed for me, not cancellable/returnable" (PodBits).
     const [podAck, setPodAck] = useState(false);
-    const { user, refresh } = useAuth();
+    const { user, loading: authLoading, refresh } = useAuth();
+    // Signed in: name, email and phone are known. Never over something typed.
+    useEffect(() => {
+        if (user) setForm((f) => ({ ...f, full_name: f.full_name || user.name || "", email: f.email || user.email || "", phone: f.phone || user.phone || "" }));
+    }, [user]);
     const [otpCode, setOtpCode] = useState("");
     const [verifyingAcc, setVerifyingAcc] = useState(false);
     const notVerified = user && user.email_verified === false;
@@ -192,6 +211,7 @@ export default function Checkout() {
             return;
         }
         setSubmitting(true);
+        writeDraft({ form, deliverElsewhere });
         /*
          * "Checkout started" means the customer committed, not that they landed
          * on this page. Firing on page load would count every browse-and-leave
@@ -284,6 +304,7 @@ export default function Checkout() {
                             razorpay_signature: response.razorpay_signature,
                         });
                         clear();
+                        writeDraft(null);
                         nav(`/order-confirmation/${order.id}`);
                     } catch (err) {
                         toast.error(formatApiError(err) || "Payment verification failed.");
@@ -348,21 +369,25 @@ export default function Checkout() {
     }
 
     return (
-        <div data-testid="checkout-page" className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 py-16">
+        <div data-testid="checkout-page" className="px-6 md:px-12 lg:px-16 2xl:px-24 3xl:px-40 py-8 md:py-16">
             <Breadcrumbs inset items={[{ label: "Cart", to: "/cart" }, { label: "Checkout" }]} />
             <div className="overline">Checkout</div>
-            <h1 className="font-serif text-5xl md:text-6xl mt-4 text-[#002B5C] leading-none">
+            <h1 className="font-serif text-4xl md:text-6xl mt-3 md:mt-4 text-[#002B5C] leading-none">
                 Almost yours.
             </h1>
             <p className="text-sm text-[#4B5563] mt-4 max-w-lg">
                 Pay securely with Razorpay — UPI, cards, net-banking and wallets supported.
-                We currently process test transactions; use a Razorpay test card
-                (e.g. <code className="font-mono text-xs">4111 1111 1111 1111</code>) to verify the flow.
             </p>
+            {!user && !authLoading && (
+                <p className="text-sm text-[#002B5C] mt-3" data-testid="checkout-guest">
+                    No account needed. Already have one?{" "}
+                    <Link to="/login" state={{ from: { pathname: "/checkout" } }} className="underline font-medium inline-block py-1">Sign in</Link>
+                </p>
+            )}
 
             <form
                 onSubmit={onSubmit}
-                className="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-12"
+                className="mt-8 md:mt-12 grid grid-cols-1 lg:grid-cols-12 gap-8 md:gap-12"
             >
                 <div className="lg:col-span-7 space-y-10">
                     <section>
@@ -373,12 +398,15 @@ export default function Checkout() {
                                     key={f.name}
                                     className={f.col === 2 ? "col-span-2" : "col-span-2 sm:col-span-1"}
                                 >
-                                    <label className="overline !text-[10px] block mb-2">
+                                    <label htmlFor={`co-${f.name}`} className="overline !text-[10px] block mb-2">
                                         {f.label}
                                     </label>
                                     <input
                                         type={f.type}
                                         name={f.name}
+                                        id={`co-${f.name}`}
+                                        autoComplete={f.ac}
+                                        inputMode={f.name === "pincode" ? "numeric" : undefined}
                                         required={f.required}
                                         value={form[f.name]}
                                         onChange={onChange}
@@ -427,10 +455,12 @@ export default function Checkout() {
                                             key={f.name}
                                             className={f.col === 2 ? "col-span-2" : "col-span-2 sm:col-span-1"}
                                         >
-                                            <label className="overline !text-[10px] block mb-2">{f.label}</label>
+                                            <label htmlFor={`co-${f.name}`} className="overline !text-[10px] block mb-2">{f.label}</label>
                                             <input
                                                 type={f.type}
                                                 name={f.name}
+                                                id={`co-${f.name}`}
+                                                autoComplete={`shipping ${f.ac}`}
                                                 required={f.required && deliverElsewhere}
                                                 value={form[f.name]}
                                                 onChange={onChange}
@@ -519,7 +549,7 @@ export default function Checkout() {
                 </div>
 
                 <aside className="lg:col-span-5">
-                    <div className="sticky top-24 border border-[#002B5C] p-8 bg-white">
+                    <div className="sticky top-24 border border-[#002B5C] p-5 md:p-8 bg-white">
                         <div className="overline">Order Summary</div>
                         <div className="mt-5 space-y-4 max-h-80 overflow-y-auto pr-2">
                             {items.map((i) => (
@@ -620,7 +650,7 @@ export default function Checkout() {
                                 )}
                             </div>
                         )}
-                        <div className="mt-5 pt-5 border-t border-[#E5E7EB] flex justify-between items-baseline">
+                        <div data-keep-clear className="mt-5 pt-5 border-t border-[#E5E7EB] flex justify-between items-baseline">
                             <span className="overline">Total</span>
                             <span className="font-serif text-3xl text-[#002B5C]">
                                 {formatINR(total)}

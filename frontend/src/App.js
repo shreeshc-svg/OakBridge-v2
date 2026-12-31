@@ -149,13 +149,9 @@ function App() {
                                     path="/checkout"
                                     element={
                                         <>
-                                            {/* Outside ProtectedRoute on purpose: it
-                                                does `return children`, so two children
-                                                would make it return an unkeyed array. */}
+                                            {/* No account needed to buy (31 Dec 2026): sign-in is offered on the page. */}
                                             <NoIndex title="Checkout" />
-                                            <ProtectedRoute>
-                                                <Checkout />
-                                            </ProtectedRoute>
+                                            <Checkout />
                                         </>
                                     }
                                 />

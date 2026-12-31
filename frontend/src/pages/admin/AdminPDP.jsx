@@ -186,7 +186,7 @@ export default function AdminPDP() {
                             <div key={i} data-testid={`pdp-why-row-${i}`}
                                 className={`grid grid-cols-1 sm:grid-cols-[1fr_1.4fr_auto] gap-2 items-center border border-[#E5E7EB] p-2 ${it.enabled === false ? "opacity-50 bg-[#F5F7FA]" : ""}`}>
                                 <input value={it.title ?? ""} onChange={(e) => updateWhy(i, "title", e.target.value)} maxLength={60}
-                                    placeholder="Bold part (e.g. 14-day returns)" aria-label="Line heading" className="border border-[#E5E7EB] px-2 py-1.5 text-sm outline-none focus:border-[#002B5C]" />
+                                    placeholder="Bold part (e.g. Secure payment)" aria-label="Line heading" className="border border-[#E5E7EB] px-2 py-1.5 text-sm outline-none focus:border-[#002B5C]" />
                                 <input value={it.text ?? ""} onChange={(e) => updateWhy(i, "text", e.target.value)} maxLength={120}
                                     placeholder="Rest of the line (optional)" aria-label="Line text" className="border border-[#E5E7EB] px-2 py-1.5 text-sm outline-none focus:border-[#002B5C]" />
                                 <div className="flex items-center gap-1">

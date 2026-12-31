@@ -61,7 +61,7 @@ export default function HomeHero({ site, stats, priority, rich }) {
                             "Oakbridge produces authoritative, reliable and opinion-influencing reference titles, legal commentaries, thematic books across various genres, and thought-leadership curated works for students, professionals and curious minds across the globe."}
                     </p>
                 )}
-                <div className="mt-6 flex flex-wrap gap-3 fade-up" style={{ animationDelay: "300ms" }}>
+                <div data-keep-clear className="mt-6 flex flex-wrap gap-3 fade-up" style={{ animationDelay: "300ms" }}>
                     <Button main to={site.home_hero_cta1_link || "/books"} label={site.home_hero_cta1_label || "Browse the Bookstore"} testId="hero-browse-books-link" />
                     <Button to={site.home_hero_cta2_link || "/what-we-do"} label={site.home_hero_cta2_label || "What We Do"} testId="hero-solutions-link" />
                 </div>

@@ -25,7 +25,7 @@ export default function DeliveryEstimate({ text, freeShipping = false, className
     if (!days) return null;
     const w = now ? deliveryWindow(text, now) : null;
     return (
-        <p className={`mt-2.5 md:mt-4 flex items-start gap-2 text-sm text-[#002B5C] ${className}`} data-testid="pdp-delivery-estimate">
+        <p className={`mt-2.5 md:mt-4 flex items-start gap-2 text-sm text-[#002B5C] ${className}`} data-testid="pdp-delivery-estimate" data-keep-clear>
             <Truck size={16} strokeWidth={1.5} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
             <span>
                 {w ? (

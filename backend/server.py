@@ -1931,7 +1931,6 @@ SETTINGS_DEFAULTS = {
     "ship_flat": 60,
     "pdp_shipping": "Free shipping on orders over \u20b91,500",
     "pdp_delivery": "3\u20137 business days",
-    "pdp_returns": "14-day returns",
     "binding_options": ["Hardcover", "Softcover"],
     "size_options": ["Demi", "Royal", "Crown"],
 }
@@ -1986,7 +1985,14 @@ def _checkout_consents(payload: "OrderCreate", at: str) -> dict:
 
 
 @api_router.post("/orders", response_model=Order)
-async def create_order(payload: OrderCreate, user: Optional[dict] = Depends(get_current_user_optional)):
+async def create_order(payload: OrderCreate, request: Request, user: Optional[dict] = Depends(get_current_user_optional)):
+    # No account needed to buy (31 Dec 2026). A guest is held to a number of
+    # orders an hour per connection: each one writes a row and may email somebody.
+    if not user:
+        from antispam import _too_many, client_ip
+        ip = client_ip(request)
+        if ip and await _too_many(f"ip:{ip}", "guest_order", 20, 3600):
+            raise HTTPException(status_code=429, detail="Too many orders from this connection. Please try again in an hour, or write to info@oakbridge.in.")
     # Fallback verification gate: a signed-in but unverified account must verify
     # (email/phone OTP) before placing an order. Browsing stays fully open.
     if user and not user.get("email_verified"):
@@ -2106,7 +2112,7 @@ async def create_order(payload: OrderCreate, user: Optional[dict] = Depends(get_
         order_number=order_number,
         user_id=(user or {}).get("id"),
         full_name=payload.full_name,
-        email=payload.email,
+        email=payload.email if user else str(payload.email).lower(),   # a guest's is matched to an account later
         phone=payload.phone,
         address_line1=payload.address_line1,
         address_line2=payload.address_line2 or "",
@@ -2169,9 +2175,10 @@ async def create_order(payload: OrderCreate, user: Optional[dict] = Depends(get_
 
 @api_router.get("/orders/{order_id}", response_model=Order)
 async def get_order(order_id: str):
+    """The confirmation page. It holds a name, address and phone, and answers
+    without a sign-in, so ONLY the long random id opens it. The order number did
+    too until 31 Dec 2026: six characters after the date, short enough to guess."""
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
-    if not order:
-        order = await db.orders.find_one({"order_number": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     return order

@@ -922,7 +922,7 @@ export default function Catalog() {
                                 ? "Loading…"
                                 : `${books.length}${hasMore ? "+" : ""} title${books.length === 1 ? "" : "s"}`}
                         </div>
-                        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3">
+                        <div data-keep-clear className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3">
                             <button
                                 onClick={() => setShowFilters((s) => !s)}
                                 data-testid="toggle-filters-mobile"

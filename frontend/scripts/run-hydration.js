@@ -1,4 +1,4 @@
-// yarn test:hydration — src/__tests__/hydration.test.jsx, home-sections.test.jsx and ticket-tab.test.jsx (kept out of the build: it needs a minute).
+// yarn test:hydration — src/__tests__/hydration.test.jsx, home-sections.test.jsx, ticket-tab.test.jsx and guest-checkout.test.jsx (kept out of the build: it needs a minute).
 const { spawnSync } = require("child_process");
 const map = {
     "^@/(.*)$": "<rootDir>/src/$1",
@@ -8,5 +8,5 @@ const map = {
     "\\.(css)$": "<rootDir>/src/__tests__/empty-style.js",
 };
 const r = spawnSync(process.execPath, [require.resolve("@craco/craco/dist/bin/craco.js"), "test", "--watchAll=false", `--moduleNameMapper=${JSON.stringify(map)}`,
-    "--transformIgnorePatterns=node_modules/(?!(posthog-js|dompurify|lucide-react|sonner)/)", "--testPathPattern=(hydration|home-sections|ticket-tab).test.jsx"], { stdio: "inherit", env: { ...process.env, CI: "true" } });
+    "--transformIgnorePatterns=node_modules/(?!(posthog-js|dompurify|lucide-react|sonner)/)", "--testPathPattern=(hydration|home-sections|ticket-tab|guest-checkout).test.jsx"], { stdio: "inherit", env: { ...process.env, CI: "true" } });
 process.exit(r.status ?? 1);

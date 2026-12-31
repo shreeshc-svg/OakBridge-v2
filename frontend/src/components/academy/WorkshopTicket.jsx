@@ -8,6 +8,7 @@ import { trackAcademy } from "../../lib/academyTrack";
 import { longDay, shortDay } from "../../lib/workshopDay";
 import { useCart } from "../../context/CartContext";
 import { facesOf, maxShows, mayPopUp, popupOn, popupStyle, readTicket, shown, tabAllowed, tabOn, ticketFrom, ticketId, ticketText, today, writeTicket } from "../../lib/workshopTicket";
+import { covers, whenPageMoves } from "../../lib/keepClear";
 import "./ticket.css";
 
 /*
@@ -230,6 +231,9 @@ export function TicketFollower() {
         document.addEventListener("keydown", key);
         return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
     }, [peek]);
+    // Steps aside while it would cover a price, a buy button or the page's own buttons.
+    const [aside, setAside] = useState(false);
+    useEffect(() => (mem && !isPrerender() ? whenPageMoves(() => setAside(covers(tab.current?.firstChild) || covers(tab.current?.lastChild))) : undefined), [mem, pathname]);
     const openTicket = () => { count("Small tab: opened"); setPeek(false); setOpen(true); };
     // A mouse already sees the card on hover, so its click goes on to the ticket. Touch and keyboard (detail 0) open the card.
     const face = (e) => { if (e.detail > 0 && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) openTicket(); else setPeek((v) => !v); };
@@ -242,7 +246,7 @@ export function TicketFollower() {
     return (
         <div className="wt">
             {showTab && (
-                <div ref={tab} className={`wt-tab bottom-above-tray md:!bottom-auto ${peek ? "is-open" : ""}`} style={open ? { visibility: "hidden" } : undefined} data-testid="ticket-tab">
+                <div ref={tab} className={`wt-tab bottom-above-tray md:!bottom-auto ${peek ? "is-open" : aside ? "is-aside" : ""}`} style={open ? { visibility: "hidden" } : undefined} data-testid="ticket-tab">
                     <div className="wt-row">
                         <button type="button" className="wt-face" onClick={face} aria-expanded={peek} aria-label={`${ws.title}, ${shortDay(ws.date)}`} data-testid="ticket-tab-face"><b>{d}</b><small>{m}</small><em>{name.length <= 6 ? name : "Workshop"}</em></button>
                         <div className="wt-more-in"><div>
